@@ -819,9 +819,9 @@
       var w = (m.cols[1] - m.cols[0] + 1) * TILE, h = (m.rows[1] - m.rows[0] + 1) * TILE;
 
       var lit = g.createLinearGradient(0, y0, 0, y0 + h);
-      lit.addColorStop(0, "rgba(255,248,228,.13)");
+      lit.addColorStop(0, "rgba(255,248,228,.09)");
       lit.addColorStop(0.42, "rgba(255,248,228,.03)");
-      lit.addColorStop(1, "rgba(4,8,16,.17)");
+      lit.addColorStop(1, "rgba(4,8,16,.12)");
       g.fillStyle = lit;
       g.fillRect(x0, y0, w, h);
 
@@ -885,13 +885,13 @@
 
       /* 접지 그림자 */
       var cx = b.x + b.w / 2 + 1.6, cy = b.y + b.h - 1.2;
-      var rr = Math.max(b.w, b.h) * 0.60 + 3;
+      var rr = Math.max(b.w, b.h) * 0.50 + 2.5;
       g.save();
       g.translate(cx, cy);
       g.scale(1, 0.36);
       var sh = g.createRadialGradient(0, 0, 0.5, 0, 0, rr);
-      sh.addColorStop(0, "rgba(2,5,10,.42)");
-      sh.addColorStop(0.58, "rgba(2,5,10,.19)");
+      sh.addColorStop(0, "rgba(2,5,10,.32)");
+      sh.addColorStop(0.58, "rgba(2,5,10,.14)");
       sh.addColorStop(1, "rgba(2,5,10,0)");
       g.fillStyle = sh;
       g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.fill();
@@ -1422,6 +1422,10 @@
       g.fillStyle = gr;
       roundRect(g, -1.45, -0.7, 2.9, len, 1.45);
       g.fill();
+      g.strokeStyle = "rgba(6,10,16,.35)";
+      g.lineWidth = 0.45;
+      roundRect(g, -1.45, -0.7, 2.9, len, 1.45);
+      g.stroke();
       /* 소매 끝 */
       g.fillStyle = rgbaC(pal.shirt2 || pal.shirt, 0.85);
       roundRect(g, -1.4, len - 1.9, 2.8, 1.15, 0.55);
@@ -1447,6 +1451,10 @@
       g.fillStyle = lg;
       roundRect(g, -1.6, 0, 3.2, 7.0, 1.55);
       g.fill();
+      g.strokeStyle = "rgba(6,10,16,.30)";
+      g.lineWidth = 0.45;
+      roundRect(g, -1.6, 0, 3.2, 7.0, 1.55);
+      g.stroke();
       /* 신발 */
       var sg2 = g.createLinearGradient(-2, 5.8, 2, 8.8);
       sg2.addColorStop(0, lightC(pal.shoe, 0.22));
@@ -1513,8 +1521,12 @@
     /* ---------- 머리 ---------- */
     if (view !== "up") {
       g.fillStyle = darkC(pal.skin, 0.10);
-      g.beginPath(); g.ellipse(-RX + 0.35, hy + 0.9, 1.0, 1.5, 0, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.ellipse(RX - 0.35, hy + 0.9, 1.0, 1.5, 0, 0, Math.PI * 2); g.fill();
+      if (view === "side") {
+        g.beginPath(); g.ellipse(-RX + 0.45, hy + 1.0, 0.85, 1.2, 0, 0, Math.PI * 2); g.fill();
+      } else {
+        g.beginPath(); g.ellipse(-RX + 0.35, hy + 0.9, 0.95, 1.35, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(RX - 0.35, hy + 0.9, 0.95, 1.35, 0, 0, Math.PI * 2); g.fill();
+      }
     }
     var hgr = g.createRadialGradient(-1.7, hy - RY * 0.55, 0.5, -0.4, hy + 0.4, RX * 1.7);
     hgr.addColorStop(0, lightC(pal.skin, 0.36));
@@ -1536,10 +1548,24 @@
 
     if (view === "up") {
       g.beginPath();
-      g.moveTo(-RX - 0.5, hy + RY * 0.78);
-      g.bezierCurveTo(-RX - 0.7, hy - RY * 1.20, RX + 0.7, hy - RY * 1.20, RX + 0.5, hy + RY * 0.78);
-      g.bezierCurveTo(RX * 0.5, hy + RY * 0.99, -RX * 0.5, hy + RY * 0.99, -RX - 0.5, hy + RY * 0.78);
+      g.moveTo(-RX - 0.55, hy + RY * 0.86);
+      g.bezierCurveTo(-RX - 0.9, hy - RY * 1.28, RX + 0.9, hy - RY * 1.28, RX + 0.55, hy + RY * 0.86);
+      g.bezierCurveTo(RX * 0.55, hy + RY * 1.10, -RX * 0.55, hy + RY * 1.10, -RX - 0.55, hy + RY * 0.86);
       g.closePath(); g.fill();
+      /* 목덜미 */
+      g.fillStyle = darkC(pal.skin, 0.28);
+      roundRect(g, -1.5, hy + RY * 0.95, 3.0, 2.4, 1.1);
+      g.fill();
+      /* 정수리 윤기 */
+      g.save();
+      g.globalAlpha = 0.5;
+      g.strokeStyle = "#ffffff";
+      g.lineWidth = 0.8;
+      g.lineCap = "round";
+      g.beginPath();
+      g.arc(0, hy + 0.2, RX * 0.72, Math.PI * 1.12, Math.PI * 1.5);
+      g.stroke();
+      g.restore();
       if (pal.look === "care") {
         g.beginPath();
         g.moveTo(-RX - 0.4, hy + RY * 0.4);
@@ -1548,11 +1574,10 @@
       }
     } else if (view === "side") {
       g.beginPath();
-      g.moveTo(-RX - 0.45, hy + RY * 0.62);
-      g.bezierCurveTo(-RX - 1.05, hy - RY * 1.12, RX * 0.15, hy - RY * 1.36, RX - 0.15, hy - RY * 0.62);
-      g.bezierCurveTo(RX - 1.3, hy - RY * 0.78, RX - 1.5, hy - RY * 0.18, RX - 2.5, hy - RY * 0.42);
-      g.bezierCurveTo(RX - 3.3, hy - RY * 0.52, RX - 3.5, hy - RY * 0.05, RX - 2.7, hy + 0.25);
-      g.bezierCurveTo(RX - 3.5, hy + 1.1, RX - 3.2, hy + RY * 0.72, -RX - 0.45, hy + RY * 0.62);
+      g.moveTo(-RX - 0.5, hy + RY * 0.58);
+      g.bezierCurveTo(-RX - 1.0, hy - RY * 1.16, RX * 0.30, hy - RY * 1.40, RX - 0.15, hy - RY * 0.78);
+      g.bezierCurveTo(RX - 1.35, hy - RY * 0.94, RX - 2.35, hy - RY * 0.72, RX - 3.05, hy - RY * 0.30);
+      g.bezierCurveTo(RX - 3.55, hy - RY * 0.06, RX - 3.45, hy + RY * 0.30, -RX - 0.5, hy + RY * 0.58);
       g.closePath(); g.fill();
     } else {
       g.beginPath();
@@ -1666,7 +1691,7 @@
     if (pal.look === "jarvis") {
       /* 블루투스 이어피스 + 마이크 암 */
       g.save();
-      g.translate(RX - 0.25, hy + 0.75);
+      g.translate(RX + 0.15, hy + 0.85);
       g.rotate(-0.16);
       g.fillStyle = "#151f2b";
       roundRect(g, -0.95, -2.05, 1.95, 4.1, 0.95);
@@ -1739,11 +1764,11 @@
         g.strokeStyle = "#2a2118";
         g.lineWidth = 0.7;
         g.beginPath();
-        g.moveTo(RX - 0.35, hy + 2.5);
-        g.quadraticCurveTo(RX - 0.85, hy + 4.5, RX - 2.45, hy + 4.05);
+        g.moveTo(RX - 0.2, hy + 2.9);
+        g.quadraticCurveTo(RX - 0.5, hy + 5.4, RX - 2.1, hy + 5.1);
         g.stroke();
         g.fillStyle = "#f3bd63";
-        g.beginPath(); g.arc(RX - 2.5, hy + 4.05, 0.58, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(RX - 2.15, hy + 5.1, 0.55, 0, Math.PI * 2); g.fill();
       }
       g.restore();
     } else if (pal.look === "care") {
@@ -1761,7 +1786,7 @@
       g.arc(0, hy + 0.5, RX + 1.05, Math.PI * 1.12, Math.PI * 1.5);
       g.stroke();
       [-1, 1].forEach(function (s) {
-        var ex = s * (RX - 0.15);
+        var ex = s * (RX + 0.45);
         var cg = g.createLinearGradient(ex - 1.6, 0, ex + 1.6, 0);
         cg.addColorStop(0, "#e48aa8");
         cg.addColorStop(0.6, "#c2607f");
@@ -1882,7 +1907,7 @@
     /* ---------- 손에 든 소품 ---------- */
     if (pal.look === "jarvis") {
       /* 손목 홀로그램 태블릿 */
-      var gx = -8.4, gy = sho + 4.0 + Math.sin(t * 1.9 + ph) * 0.9;
+      var gx = -7.3, gy = sho + 5.6 + Math.sin(t * 1.9 + ph) * 0.9;
       g.save();
       g.shadowColor = rgbaC(acc, 0.9);
       g.shadowBlur = 5;
