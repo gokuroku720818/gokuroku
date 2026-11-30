@@ -1134,6 +1134,8 @@
     var W = view.w;
     bx = clamp(bx, 4, Math.max(4, W - bw - 4));
     if (by < 3) by = Math.round(sy + 10);
+    /* 방 이름표와 겹치면 캐릭터 아래로 내린다 */
+    if (overlapsLabel(bx, by, bw, bh)) by = Math.round(sy + 10);
 
     ctx.fillStyle = "rgba(4,8,14,.42)";
     roundRect(ctx, bx + 1, by + 2, bw, bh, 4); ctx.fill();
@@ -1153,26 +1155,48 @@
     ctx.fillText(text, bx + 10, by + bh / 2 + 0.5);
   }
 
-  function drawRoomLabels() {
+  var labelRects = [];
+
+  function measureRoomLabels() {
     var keys = Object.keys(MAP);
     var fontPx = isMobile ? 10 : 11;
+    labelRects = [];
+    ctx.font = "800 " + fontPx + "px " + '"Pretendard", system-ui, -apple-system, "Malgun Gothic", sans-serif';
     for (var i = 0; i < keys.length; i++) {
-      var id = keys[i], m = MAP[id];
-      var x = view.ox + m.cols[0] * TILE * view.s + 5;
-      var y = view.oy + m.rows[0] * TILE * view.s + 5;
+      var m = MAP[keys[i]];
       var label = m.name;
-      ctx.font = "800 " + fontPx + "px " + '"Pretendard", system-ui, -apple-system, "Malgun Gothic", sans-serif';
       var tw = ctx.measureText(label).width;
-      var bw = tw + 18, bh = fontPx + 9;
+      labelRects.push({
+        x: view.ox + m.cols[0] * TILE * view.s + 5,
+        y: view.oy + m.rows[0] * TILE * view.s + 5,
+        w: tw + 18,
+        h: fontPx + 9,
+        label: label,
+        color: m.accent
+      });
+    }
+  }
+
+  function drawRoomLabels() {
+    for (var i = 0; i < labelRects.length; i++) {
+      var r = labelRects[i];
       ctx.fillStyle = "rgba(7,12,20,.66)";
-      roundRect(ctx, x, y, bw, bh, 4); ctx.fill();
-      ctx.fillStyle = m.accent;
-      ctx.fillRect(x + 4, y + 4, 2, bh - 8);
+      roundRect(ctx, r.x, r.y, r.w, r.h, 4); ctx.fill();
+      ctx.fillStyle = r.color;
+      ctx.fillRect(r.x + 4, r.y + 4, 2, r.h - 8);
       ctx.fillStyle = "#dce9f8";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(label, x + 10, y + bh / 2 + 0.5);
+      ctx.fillText(r.label, r.x + 10, r.y + r.h / 2 + 0.5);
     }
+  }
+
+  function overlapsLabel(bx, by, bw, bh) {
+    for (var i = 0; i < labelRects.length; i++) {
+      var r = labelRects[i];
+      if (bx < r.x + r.w + 2 && bx + bw > r.x - 2 && by < r.y + r.h + 2 && by + bh > r.y - 2) return true;
+    }
+    return false;
   }
 
   var dotPattern = null;
@@ -1271,6 +1295,7 @@
     ctx.strokeRect(ox - 1, oy - 1, SCENE_W * s + 2, SCENE_H * s + 2);
 
     /* 말풍선 (화면 좌표) */
+    measureRoomLabels();
     for (var k = 0; k < order.length; k++) {
       var c2 = order[k];
       var sx = view.ox + c2.x * s;
