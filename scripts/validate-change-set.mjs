@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+
+const ALLOWED_EXACT = new Set([
+  "README.md", "index.html", "app.js", "styles.css", "sw.js",
+  "manifest.json", "package.json", "package-lock.json",
+  "data/status.enc.json"
+]);
+const ALLOWED_PATTERNS = [
+  /^icon(?:-[0-9]+)?\.(?:png|svg)$/i,
+  /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
+  /^scripts\/[A-Za-z0-9_./-]+\.mjs$/,
+  /^docs\/[A-Za-z0-9_./-]+\.md$/,
+  /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/,
+  /^\.github\/dependabot\.yml$/
+];
+
+const SENSITIVE_PATHS = [
+  { pattern: /(^|\/)\.env(?:\.|$)/i, reason: "민감정보 위험 경로(.env)" },
+  { pattern: /(^|\/)\.config(\/|$)/i, reason: "민감정보 위험 경로(.config)" },
+  { pattern: /(^|\/)secrets?(\/|$)/i, reason: "민감정보 위험 경로(secrets)" },
+  { pattern: /(^|\/)credentials?(\/|$)/i, reason: "민감정보 위험 경로(credentials)" },
+  { pattern: /(^|\/)status\.json$/i, reason: "민감정보 위험 경로(평문 status.json)" },
+  { pattern: /meeting-raw|meeting-notes/i, reason: "민감정보 위험 경로(회의 원문/노트)" },
+  { pattern: /\.(?:pem|key|p12|pfx|keystore)$/i, reason: "민감정보 위험 경로(개인키/인증서)" },
+  { pattern: /(^|\/)node_modules(\/|$)/i, reason: "생성 의존성 디렉터리는 커밋 금지" }
+];
+
+const SECRET_PATTERNS = [
+  ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/],
+  ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/],
+  ["openai-token", /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/],
+  ["google-api-key", /\bAIza[0-9A-Za-z_-]{30,}\b/],
+  ["aws-access-key", /\bAKIA[0-9A-Z]{16}\b/],
+  ["slack-token", /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/],
+  ["discord-token", /\b[MN][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{20,}\b/]
+];
+
+export function classifyPath(input) {
+  const path = String(input || "").replaceAll("\\", "/").replace(/^\.\//, "");
+  for (const item of SENSITIVE_PATHS) {
+    if (item.pattern.test(path)) return { allowed: false, reason: item.reason };
+  }
+  if (ALLOWED_EXACT.has(path) || ALLOWED_PATTERNS.some(pattern => pattern.test(path))) {
+    return { allowed: true, reason: "허용 목록" };
+  }
+  return { allowed: false, reason: "허용 목록에 없는 경로" };
+}
+
+export function validatePaths(paths) {
+  return paths.map(path => ({ path, ...classifyPath(path) })).filter(item => !item.allowed);
+}
+
+export function findSecretPatterns(text) {
+  const source = String(text || "");
+  return SECRET_PATTERNS.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
+}
+
+function runGit(args) {
+  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+
+function main() {
+  const base = process.argv[2] || "origin/main";
+  let paths;
+  let diff;
+  try {
+    paths = runGit(["diff", "--name-only", "--diff-filter=ACMR", base + "...HEAD"]).split("\n").filter(Boolean);
+    diff = runGit(["diff", "--unified=0", base + "...HEAD", "--", ".", ":(exclude)data/status.enc.json"]);
+  } catch (error) {
+    console.error("변경 파일 검증을 시작할 수 없습니다. 기준 브랜치와 전체 Git 이력을 확인하세요.");
+    console.error(error.stderr?.toString() || error.message);
+    process.exit(2);
+  }
+
+  const violations = validatePaths(paths);
+  const secrets = findSecretPatterns(diff);
+  if (violations.length || secrets.length) {
+    for (const item of violations) console.error(`차단: ${item.path} — ${item.reason}`);
+    for (const name of secrets) console.error(`차단: 변경 diff에서 민감 토큰 패턴 감지 (${name})`);
+    process.exit(1);
+  }
+  console.log(`변경 경로 ${paths.length}개: 허용 목록 및 기본 시크릿 패턴 검사 통과`);
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main();
