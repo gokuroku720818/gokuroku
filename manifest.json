@@ -1,0 +1,48 @@
+{
+  "name": "자비스 비서실",
+  "short_name": "비서실",
+  "description": "오공 님의 비서실 — 5개 전담 방의 업무 현황과 오늘의 타임라인을 한눈에 보는 실시간 현황판.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0a1020",
+  "theme_color": "#0a1020",
+  "categories": ["productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "오늘의 타임라인",
+      "short_name": "타임라인",
+      "url": "./index.html#timeline",
+      "description": "오늘 진행된 업무 기록 보기"
+    }
+  ]
+}
