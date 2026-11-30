@@ -11,7 +11,7 @@ const ALLOWED_PATTERNS = [
   /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
   /^scripts\/[A-Za-z0-9_./-]+\.mjs$/,
   /^docs\/[A-Za-z0-9_./-]+\.md$/,
-  /^selfdev\/[A-Za-z0-9_.-]+\.(?:json|md)$/,
+  /^selfdev\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:json|md)$/,
   /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/,
   /^\.github\/dependabot\.yml$/
 ];
