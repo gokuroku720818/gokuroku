@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261130brain2" />
+<link rel="stylesheet" href="styles.css?v=20261130lock1" />
 <script>
   (function () {
     try {
@@ -26,6 +26,12 @@
       var t = localStorage.getItem("jabis-office-theme");
       if (t === "light" || t === "dark") root.dataset.theme = t;
     } catch (e) {}
+    /* 비밀번호가 저장되어 있지 않으면 처음부터 잠금 화면 (오피스가 비치지 않게) */
+    try {
+      if (!localStorage.getItem("jabis-office-pass")) document.documentElement.classList.add("locked");
+    } catch (e) {
+      document.documentElement.classList.add("locked");
+    }
   })();
 </script>
 </head>
@@ -69,6 +75,7 @@
       <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
       <button type="button" id="brain-btn" class="tool" title="브레인 자문실 (제미나이×그록)" aria-label="브레인 자문실 열기">🧠</button>
       <button type="button" id="tasks-btn" class="tool" title="작업함" aria-label="작업함 열기">📋</button>
+      <button type="button" id="lock-btn" class="tool" title="잠금" aria-label="화면 잠금">🔒</button>
       <button type="button" id="panel-btn" class="tool" title="정보 패널" aria-label="정보 패널">▤</button>
     </div>
   </div>
@@ -128,9 +135,37 @@
   </div>
 </div>
 
+<div class="lock-screen" id="lock-screen">
+  <div class="lock-card" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <div class="lock-glyph" aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="64" height="64" shape-rendering="crispEdges">
+        <rect x="6" y="1" width="4" height="1" fill="#cdeeff"/>
+        <rect x="5" y="2" width="1" height="1" fill="#cdeeff"/>
+        <rect x="10" y="2" width="1" height="1" fill="#cdeeff"/>
+        <rect x="4" y="3" width="1" height="4" fill="#cdeeff"/>
+        <rect x="11" y="3" width="1" height="4" fill="#cdeeff"/>
+        <rect x="2" y="7" width="12" height="7" fill="#5fb4ec"/>
+        <rect x="3" y="7" width="10" height="1" fill="#bde8ff"/>
+        <rect x="3" y="8" width="10" height="5" fill="#7fd4ff"/>
+        <rect x="7" y="9" width="2" height="2" fill="#12253a"/>
+        <rect x="7" y="11" width="2" height="1" fill="#12253a"/>
+      </svg>
+    </div>
+    <h1 id="lock-title">자비스 비서실</h1>
+    <p class="lock-sub">픽셀 오피스 · 잠김</p>
+    <form id="lock-form" autocomplete="off">
+      <label class="sr" for="lock-input">접속 비밀번호</label>
+      <input id="lock-input" type="password" placeholder="접속 비밀번호" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" />
+      <button id="lock-submit" type="submit">잠금 해제</button>
+    </form>
+    <p class="lock-error" id="lock-error" role="alert" hidden></p>
+    <p class="lock-foot">비공개로 운영 중인 비서실입니다.</p>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261130brain2"></script>
+<script src="app.js?v=20261130lock1"></script>
 </body>
 </html>

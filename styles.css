@@ -923,3 +923,77 @@ html[data-layout="mobile"] .panel.brain-wide { flex: initial; max-height: 78%; }
 html[data-layout="mobile"] .mode-btn { padding: 4px 7px; font-size: 10.5px; }
 html[data-layout="mobile"] .route-hint { display: none; }
 html[data-layout="mobile"] .cmd-form button#cmd-send { padding: 7px 11px; font-size: 11.5px; }
+
+/* ---------------- 접속 잠금 ---------------- */
+
+.lock-screen {
+  position: fixed; inset: 0; z-index: 300;
+  display: none; align-items: center; justify-content: center;
+  padding: 22px;
+  background:
+    radial-gradient(900px 520px at 50% -12%, rgba(64, 120, 180, .24), transparent 62%),
+    radial-gradient(700px 420px at 88% 112%, rgba(150, 90, 180, .16), transparent 60%),
+    var(--bg);
+}
+html.locked .lock-screen { display: flex; }
+html.locked body { overflow: hidden; }
+html.locked .hud,
+html.locked .stage-wrap,
+html.locked .cmd,
+html.locked .toast,
+html.locked .task-modal { visibility: hidden !important; }
+
+.lock-card {
+  position: relative; overflow: hidden;
+  width: min(380px, 100%);
+  padding: 30px 26px 22px;
+  background: linear-gradient(180deg, var(--card-2), var(--card));
+  border: 1px solid var(--line-2);
+  border-radius: 18px;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
+  text-align: center;
+}
+html[data-theme="light"] .lock-card { box-shadow: 0 26px 60px rgba(30, 50, 80, .22); }
+.lock-card::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .035) 0 1px, transparent 1px 3px);
+}
+.lock-glyph {
+  display: flex; justify-content: center; margin-bottom: 12px;
+  filter: drop-shadow(0 6px 14px rgba(127, 212, 255, .35));
+}
+.lock-glyph svg { image-rendering: pixelated; }
+.lock-card h1 {
+  margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; color: var(--text);
+}
+.lock-sub {
+  margin: 5px 0 20px; font-family: var(--mono); font-size: 11px;
+  letter-spacing: .12em; text-transform: uppercase; color: var(--muted-2);
+}
+#lock-form { display: flex; flex-direction: column; gap: 9px; }
+#lock-input {
+  width: 100%; height: 46px; padding: 0 14px;
+  border-radius: 11px; border: 1px solid var(--line-2);
+  background: rgba(6, 10, 18, .55); color: var(--text);
+  font-size: 16px; letter-spacing: .16em; text-align: center;
+  font-family: var(--mono);
+  outline: none; transition: border-color .15s, box-shadow .15s;
+}
+html[data-theme="light"] #lock-input { background: #fff; }
+#lock-input::placeholder { letter-spacing: .04em; font-family: var(--sans); color: var(--muted-2); }
+#lock-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(127, 212, 255, .18); }
+#lock-submit {
+  height: 46px; border-radius: 11px; border: 1px solid #2f7fb0;
+  background: linear-gradient(180deg, #3a9dd8, #2278ac);
+  color: #f4fbff; font-size: 14px; font-weight: 800; letter-spacing: .02em;
+  cursor: pointer; transition: filter .15s, transform .06s;
+}
+#lock-submit:hover { filter: brightness(1.07); }
+#lock-submit:active { transform: translateY(1px); }
+#lock-submit:disabled { opacity: .7; cursor: default; }
+.lock-error {
+  margin: 12px 0 0; font-size: 12.5px; line-height: 1.5; color: #ff8f8f;
+}
+.lock-foot {
+  margin: 16px 0 0; font-size: 11px; color: var(--muted-2);
+}

@@ -14,7 +14,7 @@
   var SCENE_W = COLS * TILE;   // 576
   var SCENE_H = ROWS * TILE;   // 384
 
-  var STATUS_URL = "data/status.json";
+  var STATUS_URL = "data/status.enc.json";   /* 암호화된 현황 — 잠금 해제 후 브라우저에서 복호화 */
   /* 작업함(Google Sheets + Apps Script) — 공개 웹앱 주소만 씁니다. 개인정보·키 없음 */
   var TASKS_API = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
   var DEFAULT_BRAIN_API = "https://ai-debate-room.onrender.com";
@@ -23,7 +23,8 @@
   var BRAIN_MODE_KEY = "jabis-office-input-mode-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;
-  var CACHE_KEY = "jabis-office-status-v2";
+  var CACHE_KEY = "jabis-office-status-v3";
+  var PASS_KEY = "jabis-office-pass";
   var THEME_KEY = "jabis-office-theme";
   var SOUND_KEY = "jabis-office-sound";
 
@@ -36,6 +37,91 @@
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
+  }
+
+  /* ===================== 0-b. 접속 잠금 · 비밀번호 ===================== */
+
+  var authSeq = 0;
+  var lockForm = null, lockInput = null, lockBtn = null, lockErr = null;
+  var lockBusy = false;
+  var officeStarted = false;
+
+  function getPass() {
+    try { return localStorage.getItem(PASS_KEY) || ""; } catch (e) { return ""; }
+  }
+  function setPass(p) { try { localStorage.setItem(PASS_KEY, p); } catch (e) {} }
+  function dropPass() { try { localStorage.removeItem(PASS_KEY); } catch (e) {} }
+
+  function lockMessage(text) {
+    if (!lockErr) return;
+    if (text) { lockErr.textContent = text; lockErr.hidden = false; } else { lockErr.textContent = ""; lockErr.hidden = true; }
+  }
+
+  function showLock(text) {
+    document.documentElement.classList.add("locked");
+    lockMessage(text || "");
+    if (lockForm) { try { lockForm.reset(); } catch (e) {} }
+    if (lockInput) setTimeout(function () { try { lockInput.focus(); } catch (e) {} }, 80);
+  }
+
+  function hideLock() {
+    document.documentElement.classList.remove("locked");
+    lockMessage("");
+  }
+
+  /* Apps Script 웹앱에 비밀번호를 보내 실제 검증을 받는다 (인증된 조회 = JSONP) */
+  function verifyPass(pw, done) {
+    if (!TASKS_API) { done(false, "offline"); return; }
+    var name = "__officeAuth" + (++authSeq);
+    var script = document.createElement("script");
+    var finished = false;
+    var timer = setTimeout(function () { finish(false, "timeout"); }, 12000);
+
+    function cleanup() {
+      clearTimeout(timer);
+      try { delete window[name]; } catch (e) { window[name] = undefined; }
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+    function finish(ok, payload) {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      done(ok, payload);
+    }
+
+    window[name] = function (payload) {
+      if (payload && payload.ok === true && payload.tasks) finish(true, payload);
+      else finish(false, (payload && payload.error) || "unauthorized");
+    };
+    script.onerror = function () { finish(false, "network"); };
+    script.src = TASKS_API + "?limit=1&pw=" + encodeURIComponent(pw) +
+      "&callback=" + name + "&t=" + Date.now();
+    document.head.appendChild(script);
+  }
+
+  /* Web Crypto — PBKDF2(SHA-256) + AES-GCM. scripts/encrypt_pickle_office_status.py 와 같은 형식 */
+  function b64Bytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function decryptStatus(pw, env) {
+    if (!window.crypto || !window.crypto.subtle) return Promise.reject(new Error("no-webcrypto"));
+    var enc = new TextEncoder();
+    return crypto.subtle.importKey("raw", enc.encode(pw), { name: "PBKDF2" }, false, ["deriveKey"])
+      .then(function (base) {
+        return crypto.subtle.deriveKey({
+          name: "PBKDF2",
+          salt: b64Bytes(env.salt),
+          iterations: Number(env.iter) || 150000,
+          hash: "SHA-256"
+        }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+      })
+      .then(function (key) {
+        return crypto.subtle.decrypt({ name: "AES-GCM", iv: b64Bytes(env.iv) }, key, b64Bytes(env.ct));
+      })
+      .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
   }
 
   function mulberry32(a) {
@@ -1355,9 +1441,12 @@
     return null;
   }
 
-  function loadStatus() {
+  function loadStatus(pw) {
+    var key = pw || getPass();
+    if (!key) return Promise.resolve(null);
     return fetch(STATUS_URL + "?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (env) { return decryptStatus(key, env); })
       .then(function (j) {
         data = j;
         try { localStorage.setItem(CACHE_KEY, JSON.stringify(j)); } catch (e) {}
@@ -1444,7 +1533,7 @@
   /* 새로고침 */
   $("refresh-btn").addEventListener("click", function () {
     pushToast("현황을 새로 불러오는 중…");
-    loadStatus().then(function () {
+    loadStatus(getPass()).then(function () {
       paintData();
       loadTasks(function (ok) {
         pushToast(ok ? "현황 · 작업함 갱신 완료" : "현황 갱신 완료 (작업함 연결 지연)");
@@ -1546,14 +1635,15 @@
 
     window[name] = function (payload) { finish(true, payload); };
     script.onerror = function () { finish(false); };
-    script.src = TASKS_API + "?limit=" + TASK_LIMIT + "&callback=" + name + "&t=" + Date.now();
+    script.src = TASKS_API + "?limit=" + TASK_LIMIT + "&callback=" + name +
+      "&pw=" + encodeURIComponent(getPass()) + "&t=" + Date.now();
     document.head.appendChild(script);
   }
 
   /* 쓰기는 no-cors POST — 응답은 못 읽고, 등록 여부는 폴링으로 확인한다 */
   function postTask(text, roomId, done) {
     if (!TASKS_API) { if (done) done(false); return; }
-    var body = JSON.stringify({ task: text, room: roomId || "ceo" });
+    var body = JSON.stringify({ task: text, room: roomId || "ceo", pw: getPass() });
     try {
       fetch(TASKS_API, {
         method: "POST",
@@ -2929,36 +3019,93 @@
   }
 
   /* 시작 */
-  loadStatus().then(function (d) {
-    paintData();
-    var boot = $("boot");
-    if (boot) {
-      boot.classList.add("gone");
-      setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 500);
-    }
-    addLive("자비스 · 사무실 문 열었습니다. 업무를 지시해 보세요", "agent");
-    buildMobileStatus();
-    loadTasks();
-    pingBrainStatus();
-    setInterval(function () { loadTasks(); }, TASK_POLL_MS);
-    if (d) {
-      var ag = d.agent || {};
-      elBadge.textContent = ag.state || "가동 중";
-    }
-
-    /* 캐릭터들이 자기 자리로 */
-    setTimeout(function () {
-      chars.forEach(function (ch, i) {
-        setTimeout(function () { goSeat(ch); }, i * 260);
-      });
-    }, 500);
-
-    setTimeout(function () {
-      if (!sel && !isMobile) {
-        openPanel({ type: "agent", id: "jarvis" });
+  function startOffice(pw) {
+    hideLock();
+    loadStatus(pw).then(function (d) {
+      paintData();
+      var boot = $("boot");
+      if (boot) {
+        boot.classList.add("gone");
+        setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 500);
       }
-    }, 900);
-  });
+      addLive("자비스 · 사무실 문 열었습니다. 업무를 지시해 보세요", "agent");
+      buildMobileStatus();
+      loadTasks();
+      pingBrainStatus();
+      setInterval(function () { loadTasks(); }, TASK_POLL_MS);
+      if (d) {
+        var ag = d.agent || {};
+        elBadge.textContent = ag.state || "가동 중";
+      }
+
+      /* 캐릭터들이 자기 자리로 */
+      setTimeout(function () {
+        chars.forEach(function (ch, i) {
+          setTimeout(function () { goSeat(ch); }, i * 260);
+        });
+      }, 500);
+
+      setTimeout(function () {
+        if (!sel && !isMobile) {
+          openPanel({ type: "agent", id: "jarvis" });
+        }
+      }, 900);
+    });
+  }
+
+  /* 잠금 화면 · 잠금 버튼 연결 */
+  lockForm = $("lock-form");
+  lockInput = $("lock-input");
+  lockBtn = $("lock-submit");
+  lockErr = $("lock-error");
+
+  function tryUnlock() {
+    if (lockBusy) return;
+    var pw = (lockInput.value || "").trim();
+    if (!pw) { lockMessage("비밀번호를 입력해 주세요."); lockInput.focus(); return; }
+    lockBusy = true;
+    lockBtn.disabled = true;
+    lockBtn.textContent = "확인 중…";
+    verifyPass(pw, function (ok, payload) {
+      lockBusy = false;
+      lockBtn.disabled = false;
+      lockBtn.textContent = "잠금 해제";
+      if (!ok) {
+        lockMessage(payload === "network" || payload === "timeout"
+          ? "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요."
+          : "비밀번호가 맞지 않습니다.");
+        try { lockInput.select(); } catch (e) {}
+        return;
+      }
+      setPass(pw);
+      hideLock();
+      if (!officeStarted) { officeStarted = true; startOffice(pw); }
+      else loadStatus(pw).then(paintData);
+    });
+  }
+
+  if (lockForm) {
+    lockForm.addEventListener("submit", function (e) { e.preventDefault(); tryUnlock(); });
+  }
+  var lockTool = $("lock-btn");
+  if (lockTool) {
+    lockTool.addEventListener("click", function () {
+      dropPass();
+      document.documentElement.classList.add("locked");
+      location.reload();
+    });
+  }
+
+  if (getPass()) {
+    /* 저장된 비밀번호가 있으면 서버 검증을 먼저 받고 연다 */
+    verifyPass(getPass(), function (ok, payload) {
+      if (ok) { officeStarted = true; startOffice(getPass()); }
+      else if (payload === "network" || payload === "timeout") showLock("서버에 연결하지 못했습니다. 비밀번호를 다시 눌러 확인해 주세요.");
+      else { dropPass(); showLock("저장된 비밀번호가 만료되었습니다. 다시 입력해 주세요."); }
+    });
+  } else {
+    showLock("");
+  }
 
   applyLayout();
   requestAnimationFrame(frame);

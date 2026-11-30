@@ -74,6 +74,7 @@ HTML5 Canvas에 네 개의 방과 네 명의 도트 비서가 살아 움직이�
 - 시트: `Pickle Office 작업함` · ID `1CoolLpr9HjT4eKZn55rQ9Q6LK-yn69hdsMMaGhWC7qA` · 탭 `Tasks`
 - 컬럼: `Id | Task | Room | Status | Reply | Result | CreatedAt | UpdatedAt` (`Status` = pending/running/done/failed)
 - 웹앱 주소는 `app.js`의 `TASKS_API` 상수 하나뿐입니다. 시트 권한·API 키는 페이지에 없습니다.
+- 웹앱은 **비밀번호 잠금**이 걸려 있습니다. 읽기는 `pw` 파라미터, 쓰기는 POST 본문 `pw`로 검사하고, 틀리면 `{"ok":false,"error":"unauthorized"}`를 돌려줍니다. 비밀번호 원문은 서버 코드에 없고 SHA-256 해시만 둡니다.
 - 쓰기는 `mode: "no-cors"` POST, 읽기는 JSONP(`?callback=`)라 CORS 설정이 필요 없습니다.
 - `done`이 된 항목은 우측 패널 **최근 결과물**에 뜨고, 누르면 `Reply`·`Result` 전문이 모달로 열립니다.
 - 진행 중(`pending`/`running`) 작업은 담당 방 비서의 말풍선에 `📥 대기 중` / `⚙ 처리 중`으로 표시됩니다.
@@ -85,15 +86,27 @@ HTML5 Canvas에 네 개의 방과 네 명의 도트 비서가 살아 움직이�
 index.html            화면 구조 (미니 바 · Canvas · 사이드 패널 · 지시 바)
 styles.css            디자인 · 다크/라이트 테마 · 데스크톱/모바일 레이아웃
 app.js                픽셀 아트 렌더러 · BFS 길찾기 · 캐릭터 상태 머신 · 지시 매칭
-data/status.json      방·비서·업무·로그·결과물 데이터
+data/status.enc.json  방·비서·업무·로그 데이터 (PBKDF2 + AES-GCM 암호문)
+data/status.json      공개용 안내 placeholder (실데이터 없음)
+index.html            (잠금 화면 포함)
 manifest.json         PWA 매니페스트
-sw.js                 오프라인 캐시 서비스 워커 (캐시 v24)
+sw.js                 오프라인 캐시 서비스 워커 (캐시 v27)
 icon*.png, icon.svg   앱 아이콘
 ```
 
+## 접속 잠금
+
+- 첫 접속 시 전체 화면 잠금 화면이 뜨고, 비밀번호를 넣어야 오피스·작업함이 열립니다.
+- 비밀번호 검증은 Apps Script 웹앱(`?limit=1&pw=`)의 실제 조회 성공 여부로 하고, 통과하면 브라우저 `localStorage`에 저장됩니다.
+- 상단 `🔒` 버튼을 누르면 저장된 비밀번호를 지우고 잠금 화면으로 돌아갑니다.
+- 현황 데이터는 잠금 해제 시 `data/status.enc.json`을 Web Crypto(PBKDF2-SHA256 150,000회 + AES-GCM)로 복호화합니다.
+- 평문 현황은 이 저장소에 두지 않습니다. 저장소 밖 작업 폴더의 `status.json`을 고친 뒤
+  `/workspace/scripts/encrypt_pickle_office_status.py`로 `data/status.enc.json`을 다시 만들어 올립니다.
+
 ## 현황 갱신하는 법
 
-`data/status.json`의 값만 고치면 다음 새로고침에 사무실 화면과 패널에 그대로 반영됩니다.
+저장소 밖 평문 `status.json`(예: `/workspace/pickle-office-data/status.json`)의 값을 고친 뒤
+`python3 scripts/encrypt_pickle_office_status.py`로 암호문을 다시 만들면 다음 새로고침에 반영됩니다.
 
 - `agents[]` — 비서 이름·역할·소속 방·기본 말풍선
 - `rooms[]` — `status`(`active` | `scheduled` | `standby`), `now`, `tasks[]`, `logs[]`, `outputs[]`
