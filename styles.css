@@ -69,6 +69,7 @@ body {
   background-attachment: fixed;
   padding: 0 16px 40px;
   -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
 }
 
 h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.01em; }
@@ -738,24 +739,9 @@ footer code { font-size: 10.5px; color: var(--muted); }
   .map-card, .panel, .timeline-card, .notes-card { padding: 12px; border-radius: 16px; }
   .room-name { font-size: 21px; }
   .room-state { display: none; }
-  .map-say {
-  display: none;
-  margin: 0 0 10px;
-  padding: 9px 11px;
-  border-radius: 12px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text);
-  background: color-mix(in srgb, var(--sky) 10%, var(--surface-2));
-  border: 1px solid var(--line-soft);
-}
-.map-say-name {
-  font-weight: 700;
-  color: var(--sky);
-  margin-right: 4px;
-}
-
-.map-hint { display: none; }
+  .map-hint { display: none; }
+  .map-say { display: block; }
+  .bubble { display: none; }
   .bubble { max-width: 40vw; font-size: 10.5px; padding: 6px 8px; }
   .timeline::before { left: 43px; }
   .tl-item { grid-template-columns: 40px 16px minmax(0, 1fr); gap: 0 6px; }
