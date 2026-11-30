@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "system": "pickleai-self-improvement",
   "schedule": {
     "mode": "preserve_existing",
@@ -21,7 +21,11 @@
     "mode": "bounded_recursive_self_improvement",
     "one_independent_task_per_cycle": true,
     "allow_noop": true,
-    "duplicate_key": ["meeting_id", "base_commit", "decision_id"],
+    "duplicate_key": [
+      "meeting_id",
+      "base_commit",
+      "decision_id"
+    ],
     "concurrency_lock": true,
     "resume_requires_git_state_reconciliation": true,
     "max_improvement_iterations": 1,
@@ -32,24 +36,142 @@
     "persist_learning_outside_public_repo": true
   },
   "agents": {
-    "chair": "Gemini",
-    "architect": "ChatGPT persona",
-    "implementer": "best_available_coding_agent",
-    "critic": "Claude persona",
-    "red_team": "Grok",
-    "independent_verifier": "agent_not_used_for_implementation",
-    "evaluator": "Gemini",
+    "mode": "free_tier_quality_first",
+    "cost_policy": "zero_paid_api_usage",
+    "chair": "gemini",
+    "architect": "gpt_oss_120b",
+    "implementer": "best_available_coding_agent_using_free_models_only",
+    "critic": "exaone_k_exaone_2_5_max",
+    "red_team": "exaone_k_exaone_2_5_max",
+    "independent_verifier": "gemini_flash_3_8_high",
+    "evaluator": "gemini_flash_3_8_high",
+    "roster": {
+      "gemini": {
+        "provider": "google_gemini_api",
+        "model": "gemini-3.8-flash",
+        "thinking_level": "high",
+        "tier": "free_only",
+        "roles": [
+          "chair",
+          "independent_verifier",
+          "evaluator"
+        ],
+        "max_output_tokens": 8192,
+        "temperature": 0.7
+      },
+      "exaone": {
+        "provider": "exaone_api",
+        "model": "k-exaone_v2.5",
+        "reasoning_effort": "max",
+        "temperature": 1,
+        "top_p": 0.95,
+        "preserve_thinking": true,
+        "tier": "free_only",
+        "roles": [
+          "critic",
+          "red_team",
+          "independent_verifier"
+        ],
+        "required_secret": "EXAONE_API_KEY",
+        "enabled_when_secret_present": true
+      },
+      "groq_gpt_oss": {
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b",
+        "reasoning_effort": "high",
+        "tier": "free_only",
+        "roles": [
+          "architect",
+          "implementer",
+          "grok_persona"
+        ],
+        "max_completion_tokens": 8192
+      },
+      "chatgpt_persona": {
+        "provider": "prompt_persona_only",
+        "model": null,
+        "roles": [
+          "architect_review"
+        ],
+        "note": "유료 OpenAI API를 호출하지 않는다. 실제 모델 호출은 Groq GPT-OSS 120B가 담당한다."
+      },
+      "claude_persona": {
+        "provider": "prompt_persona_only",
+        "model": null,
+        "roles": [
+          "critic_review"
+        ],
+        "note": "유료 Anthropic API를 호출하지 않는다. 실제 모델 호출은 EXAONE max 또는 Gemini Flash가 담당한다."
+      }
+    },
+    "routing": {
+      "chair": [
+        "gemini",
+        "exaone",
+        "groq_gpt_oss"
+      ],
+      "architect": [
+        "groq_gpt_oss",
+        "gemini",
+        "exaone"
+      ],
+      "critic": [
+        "exaone",
+        "gemini",
+        "groq_gpt_oss"
+      ],
+      "red_team": [
+        "exaone",
+        "groq_gpt_oss",
+        "gemini"
+      ],
+      "implementer": [
+        "groq_gpt_oss",
+        "gemini"
+      ],
+      "independent_verifier": [
+        "exaone",
+        "gemini",
+        "groq_gpt_oss"
+      ],
+      "evaluator": [
+        "gemini",
+        "exaone",
+        "groq_gpt_oss"
+      ],
+      "require_distinct_implementer_and_verifier": true,
+      "require_provider_identity_in_logs": true,
+      "never_silently_downgrade_reasoning": true
+    },
     "rules": [
       "agents_must_disagree_with_evidence_not_personality",
       "implementer_cannot_approve_own_change",
       "red_team_must_try_to_falsify_the_proposal",
       "verifier_must_inspect_actual_diff_and_test_logs",
-      "rotate_agent_order_when_provider_health_allows"
+      "rotate_agent_order_when_provider_health_allows",
+      "use_free_tier_models_only_and_never_fallback_to_paid_models",
+      "record_actual_provider_model_and_reasoning_effort_for_each_call",
+      "if_exaone_secret_missing_mark_exaone_unavailable_and_use_free_fallback",
+      "if_free_quota_exhausted_defer_or_noop_instead_of_paid_fallback"
     ]
   },
   "recursive_learning": {
-    "optimize": ["correctness", "reliability", "latency", "cost", "maintainability", "agent_decision_quality"],
-    "allowed_targets": ["application_code", "tests", "agent_prompts", "tool_routing", "evaluation_harness", "documentation"],
+    "optimize": [
+      "correctness",
+      "reliability",
+      "latency",
+      "cost",
+      "maintainability",
+      "agent_decision_quality"
+    ],
+    "allowed_targets": [
+      "application_code",
+      "tests",
+      "agent_prompts",
+      "tool_routing",
+      "evaluation_harness",
+      "documentation"
+    ],
     "require_benchmark_for_agent_behavior_changes": true,
     "require_versioned_prompt_changes": true,
     "forbid_unmeasured_self_modification": true,
@@ -64,8 +186,14 @@
     "prefer_reproducible_defects": true,
     "prefer_highest_expected_value_per_risk": true,
     "skip_unverifiable_items": true,
-    "auto_implement_risk_levels": ["LOW"],
-    "human_approval_risk_levels": ["MEDIUM", "HIGH", "CRITICAL"]
+    "auto_implement_risk_levels": [
+      "LOW"
+    ],
+    "human_approval_risk_levels": [
+      "MEDIUM",
+      "HIGH",
+      "CRITICAL"
+    ]
   },
   "limits": {
     "max_runtime_files": 3,
@@ -96,7 +224,12 @@
     "independent_review": true,
     "all_required_gates_must_pass": true
   },
-  "outcomes": ["IMPROVED", "NO_OP", "BLOCKED", "REGRESSION"],
+  "outcomes": [
+    "IMPROVED",
+    "NO_OP",
+    "BLOCKED",
+    "REGRESSION"
+  ],
   "reporting": {
     "schema": "selfdev/schemas/cycle-result.schema.json",
     "record_base_and_head_sha": true,
@@ -107,6 +240,7 @@
     "record_independent_review": true,
     "record_unresolved_risks": true,
     "record_next_cycle_hypothesis": true,
+    "record_actual_model_provider_reasoning": true,
     "never_claim_unmeasured_impact": true
   },
   "forbidden": [
@@ -120,6 +254,8 @@
     "self_approve_implementation",
     "invent_metrics_or_test_results",
     "repeat_failed_change_without_new_evidence",
-    "change_authentication_or_encryption_without_human_approval"
+    "change_authentication_or_encryption_without_human_approval",
+    "use_paid_model_or_paid_fallback",
+    "print_or_log_api_keys"
   ]
 }
