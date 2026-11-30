@@ -336,7 +336,7 @@ main { max-width: 1180px; margin: 0 auto; }
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 45%, transparent));
 }
 
-.room-icon { font-size: 24px; }
+.room-icon { font-size: 20px; }
 .room-name {
   font-size: 19px;
   font-weight: 680;
@@ -737,7 +737,7 @@ footer code { font-size: 10.5px; color: var(--muted); }
 
   .map-card, .panel, .timeline-card, .notes-card { padding: 12px; border-radius: 16px; }
   .room-name { font-size: 21px; }
-  .room-state { font-size: 12px; }
+  .room-state { display: none; }
   .map-say {
   display: none;
   margin: 0 0 10px;
