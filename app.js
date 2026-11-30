@@ -4767,8 +4767,17 @@
       pushToast("붙여넣은 답변이 너무 짧습니다");
       return false;
     }
-    ensureDebateForExternal();
     var d = debate;
+    /* 같은 답변을 연속으로 넣었을 때 중복 등록되지 않게 (마지막 외부 발언과 같으면 무시) */
+    var prevExt = (d.ext && d.ext.length) ? d.ext[d.ext.length - 1] : null;
+    if (
+      prevExt && prevExt.full === body && d.turns.length &&
+      d.turns[d.turns.length - 1] === prevExt
+    ) {
+      pushToast("이미 회의록에 있는 답변입니다");
+      return true;
+    }
+    ensureDebateForExternal();
     if (!d.topic) d.topic = "외부 AI 합동 토론: " + condense(body, 22);
     var who = externalWho(clean);
     var ch = debateChar(who);
@@ -4954,13 +4963,17 @@
     }
     var custom = customEl ? String(customEl.value || "").trim() : "";
     var name = (preset && preset.key !== "other") ? preset.label : (custom || (customEl ? String(extDraft.custom || "") : "") || "기타 AI");
-    var text = textEl ? String(textEl.value || "") : "";
-    extDraft.text = text;
+    var text = textEl ? String(textEl.value || "") : String(extDraft.text || "");
     extDraft.custom = custom;
     extDraft.auto = !!(autoEl && autoEl.checked);
-    if (!addExternalAnswer(name, text)) return;
+    /* 입력값을 먼저 비운 뒤 등록한다 — 재렌더된 입력창에 같은 글이 남아 중복 등록되지 않게. */
     extDraft.text = "";
     if (textEl) textEl.value = "";
+    if (!addExternalAnswer(name, text)) {
+      extDraft.text = text;
+      if (textEl) textEl.value = text;
+      return;
+    }
     if (extDraft.auto) {
       setTimeout(function () { debateFollowUpAfterExternal(); }, 900);
     } else {
