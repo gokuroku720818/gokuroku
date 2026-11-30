@@ -105,8 +105,20 @@ icon*.png, icon.svg   앱 아이콘
 
 ## 현황 갱신하는 법
 
-저장소 밖 평문 `status.json`(예: `/workspace/pickle-office-data/status.json`)의 값을 고친 뒤
-`python3 scripts/encrypt_pickle_office_status.py`로 암호문을 다시 만들면 다음 새로고침에 반영됩니다.
+정기 액션은 아래 한 줄 헬퍼로 갱신합니다(평문 수정 → 암호화 → 커밋·푸시를 한 번에).
+
+```bash
+python3 /workspace/scripts/update_pickle_office_status.py \
+  --room research --text "블로그 노출·유입 점검 완료 (조회수 46회)"
+```
+
+- `--room` 은 `ceo` | `research` | `comms` | `lounge`, `--text` 는 비식별 한 줄, `--state` 는 `done`(기본)·`failed` 등입니다.
+- `--text` 에 상호·실명·연락처·이메일·비밀번호가 들어가면 종료코드 2로 거부합니다.
+- `--dry-run` 으로 미리 확인할 수 있고, `--json` 은 결과를 한 줄 JSON으로 돌려줍니다.
+- 푸시가 거부되거나 rebase 충돌이 나면 원격 암호문을 복호화해 그 위에 이번 항목을 다시 얹은 뒤 재시도합니다(원격의 다른 갱신은 보존).
+
+저장소 밖 평문 `status.json`(예: `/workspace/pickle-office-data/status.json`)의 값을 직접 고친 뒤
+`python3 scripts/encrypt_pickle_office_status.py`로 암호문을 다시 만들어도 됩니다. 다음 새로고침에 반영됩니다.
 
 - `agents[]` — 비서 이름·역할·소속 방·기본 말풍선
 - `rooms[]` — `status`(`active` | `scheduled` | `standby`), `now`, `tasks[]`, `logs[]`, `outputs[]`
