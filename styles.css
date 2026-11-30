@@ -1384,8 +1384,6 @@ html[data-theme="light"] .sd-part b { color: #14425f; }
   border: 1px solid var(--line);
   font-size: 11.5px; line-height: 1.62;
   color: #cfdcea;
-  max-height: 420px;
-  overflow-y: auto;
 }
 html[data-theme="light"] .sd-notes { background: #eef4fc; color: #24384c; }
 .sd-notes[hidden] { display: none !important; }
@@ -1400,7 +1398,8 @@ html[data-theme="light"] .sd-notes { background: #eef4fc; color: #24384c; }
 .sd-table { overflow-x: auto; margin: 6px 0 8px; }
 .sd-table table { border-collapse: collapse; width: 100%; font-size: 10.5px; }
 .sd-table th, .sd-table td { border: 1px solid var(--line-2); padding: 4px 6px; text-align: left; vertical-align: top; }
+.sd-table tr > :first-child { white-space: nowrap; }
+.sd-table th { white-space: nowrap; }
 .sd-table th { background: rgba(127, 212, 255, .1); font-weight: 800; }
 
-html[data-layout="mobile"] .sd-notes { max-height: 52vh; }
 html[data-layout="mobile"] .sd-body { padding: 2px 9px 11px; }
