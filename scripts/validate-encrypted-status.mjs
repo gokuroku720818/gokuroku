@@ -17,8 +17,14 @@ export function validateEncryptedStatus(value) {
     throw new Error("암호화 현황 데이터는 JSON 객체여야 합니다.");
   }
   const keys = Object.keys(value).sort();
-  if (keys.join(",") !== [...REQUIRED_KEYS].sort().join(",")) {
+  const allowedKeys = [...REQUIRED_KEYS, "generatedAt"].sort();
+  if (REQUIRED_KEYS.some(key => !Object.hasOwn(value, key)) ||
+      keys.some(key => !allowedKeys.includes(key))) {
     throw new Error("암호화 현황 데이터 필드 구성이 예상과 다릅니다.");
+  }
+  if (value.generatedAt !== undefined &&
+      (typeof value.generatedAt !== "string" || Number.isNaN(Date.parse(value.generatedAt)))) {
+    throw new Error("generatedAt 타임스탬프 형식이 올바르지 않습니다.");
   }
   if (value.v !== 1 || value.alg !== "AES-GCM-256" || value.kdf !== "PBKDF2-SHA256") {
     throw new Error("지원하지 않는 암호화 형식입니다.");
