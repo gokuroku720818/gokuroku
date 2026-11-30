@@ -41,6 +41,10 @@ jobs:
           node --check app.js
           node --check sw.js
           node --check scripts/validate-change-set.mjs
+          node --check scripts/validate-encrypted-status.mjs
+
+      - name: Validate encrypted public status payload
+        run: node scripts/validate-encrypted-status.mjs data/status.enc.json
 
       - name: Run all unit and browser smoke tests
         run: node --test tests/*.test.mjs
