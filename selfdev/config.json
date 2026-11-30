@@ -133,7 +133,6 @@
           "monthly_calls": "provider_account_specific",
           "budget_rule": "one_high_value_call_per_cycle; stop_when_quota_or_price_is_uncertain"
         },
-        "reasoning": "native_command_a_reasoning",
         "note": "Use only when the account's current plan confirms zero-cost trial access. Model ID matches ai-debate-room's current Cohere default; do not assume a universal monthly quota.",
         "max_calls_per_cycle": 1,
         "max_concurrent_requests": 1
