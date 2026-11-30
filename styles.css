@@ -548,6 +548,19 @@ html[data-layout="mobile"] .mstatus button {
 html[data-layout="mobile"] .mstatus i { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
 html[data-layout="mobile"] .mstatus .ms-room { font-weight: 700; white-space: nowrap; }
 html[data-layout="mobile"] .mstatus .ms-bubble { margin-left: auto; color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-layout="mobile"] .ms-timeline { margin-top: 4px; padding: 8px 4px 2px; border-top: 1px dashed var(--line); }
+html[data-layout="mobile"] .ms-timeline h3 {
+  margin: 0 0 6px; font-size: 10px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--muted-2);
+}
+html[data-layout="mobile"] .ms-timeline ul { margin: 0; padding: 0; list-style: none; }
+html[data-layout="mobile"] .ms-timeline li {
+  display: flex; gap: 8px; padding: 5px 0;
+  font-size: 11px; line-height: 1.45; color: var(--muted);
+  border-bottom: 1px dashed var(--line);
+}
+html[data-layout="mobile"] .ms-timeline li:last-child { border-bottom: 0; }
+html[data-layout="mobile"] .ms-timeline time { font-family: var(--mono); font-size: 9.5px; color: var(--muted-2); flex: 0 0 34px; }
 html[data-layout="mobile"] .stage-top { top: 6px; right: 6px; }
 html[data-layout="mobile"] .hint { font-size: 9.5px; padding: 3px 8px; }
 html[data-layout="mobile"] .toast { bottom: 96px; }

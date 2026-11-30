@@ -1602,6 +1602,20 @@
       b.addEventListener("click", function () { openPanel({ type: "room", id: ch.room }); });
       el.appendChild(b);
     });
+
+    var tl = (data && data.timeline) || [];
+    if (tl.length) {
+      var box = document.createElement("div");
+      box.className = "ms-timeline";
+      var h = "<h3>오늘의 기록</h3><ul>";
+      tl.forEach(function (t) {
+        var room = roomData(t.room);
+        h += "<li><time>" + esc(t.time) + "</time><span>" + esc(t.text) + "</span></li>";
+      });
+      h += "</ul>";
+      box.innerHTML = h;
+      el.appendChild(box);
+    }
   }
 
   var lastMStatus = 0;
@@ -1824,7 +1838,7 @@
       var c = chars[i];
       var dx = Math.abs(x - c.x);
       var dy = y - (c.y - 10);
-      if (dx < 9 && dy > -14 && dy < 12) {
+      if (dx < 10 && dy > -16 && dy < 10) {
         var d = dx + Math.abs(dy);
         if (d < bestD) { bestD = d; best = { type: "agent", id: c.id }; }
       }
