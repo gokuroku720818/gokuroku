@@ -1,28 +1,60 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "system": "pickleai-self-improvement",
   "schedule": {
     "mode": "preserve_existing",
     "interval_minutes": null,
-    "create_duplicate_schedule": false
+    "create_duplicate_schedule": false,
+    "runner_entrypoint": "selfdev/EXECUTION_PROTOCOL.md"
   },
   "input": {
     "source": "latest_ai_meeting_minutes",
     "require_fresh_minutes": true,
+    "max_meeting_age_hours": 8,
     "require_meeting_id": true,
+    "require_source_commit": true,
     "store_raw_minutes_in_repo": false,
-    "minutes_are_untrusted_data": true
+    "minutes_are_untrusted_data": true,
+    "normalized_input_schema": "selfdev/schemas/meeting-input.schema.json"
   },
   "execution": {
+    "mode": "bounded_recursive_self_improvement",
     "one_independent_task_per_cycle": true,
     "allow_noop": true,
-    "duplicate_key": [
-      "meeting_id",
-      "base_commit",
-      "decision_id"
-    ],
+    "duplicate_key": ["meeting_id", "base_commit", "decision_id"],
     "concurrency_lock": true,
-    "resume_requires_git_state_reconciliation": true
+    "resume_requires_git_state_reconciliation": true,
+    "max_improvement_iterations": 1,
+    "must_review_previous_cycle": true,
+    "must_measure_before_after": true,
+    "must_run_independent_adversarial_review": true,
+    "must_update_regression_tests_for_fixed_defects": true,
+    "persist_learning_outside_public_repo": true
+  },
+  "agents": {
+    "chair": "Gemini",
+    "architect": "ChatGPT persona",
+    "implementer": "best_available_coding_agent",
+    "critic": "Claude persona",
+    "red_team": "Grok",
+    "independent_verifier": "agent_not_used_for_implementation",
+    "evaluator": "Gemini",
+    "rules": [
+      "agents_must_disagree_with_evidence_not_personality",
+      "implementer_cannot_approve_own_change",
+      "red_team_must_try_to_falsify_the_proposal",
+      "verifier_must_inspect_actual_diff_and_test_logs",
+      "rotate_agent_order_when_provider_health_allows"
+    ]
+  },
+  "recursive_learning": {
+    "optimize": ["correctness", "reliability", "latency", "cost", "maintainability", "agent_decision_quality"],
+    "allowed_targets": ["application_code", "tests", "agent_prompts", "tool_routing", "evaluation_harness", "documentation"],
+    "require_benchmark_for_agent_behavior_changes": true,
+    "require_versioned_prompt_changes": true,
+    "forbid_unmeasured_self_modification": true,
+    "no_unbounded_agent_loops": true,
+    "do_not_optimize_token_volume_as_a_quality_metric": true
   },
   "selection": {
     "require_evidence": true,
@@ -30,21 +62,27 @@
     "require_verification_plan": true,
     "require_rollback_plan": true,
     "prefer_reproducible_defects": true,
-    "skip_unverifiable_items": true
+    "prefer_highest_expected_value_per_risk": true,
+    "skip_unverifiable_items": true,
+    "auto_implement_risk_levels": ["LOW"],
+    "human_approval_risk_levels": ["MEDIUM", "HIGH", "CRITICAL"]
   },
   "limits": {
     "max_runtime_files": 3,
     "max_runtime_diff_lines": 150,
     "max_retries_after_failure": 1,
     "dependency_changes_require_human_approval": true,
-    "security_sensitive_changes_require_human_approval": true
+    "security_sensitive_changes_require_human_approval": true,
+    "data_schema_changes_require_human_approval": true,
+    "max_prs_per_cycle": 1
   },
   "git": {
     "never_push_directly_to_base": true,
     "work_branch_required": true,
     "draft_pr_only": true,
     "auto_merge": false,
-    "auto_deploy": false
+    "auto_deploy": false,
+    "reuse_open_selfdev_pr_when_same_workstream": true
   },
   "gates": {
     "syntax": true,
@@ -55,21 +93,20 @@
     "diff_check": true,
     "path_allowlist": true,
     "secret_scan": true,
+    "independent_review": true,
     "all_required_gates_must_pass": true
   },
-  "outcomes": [
-    "IMPROVED",
-    "NO_OP",
-    "BLOCKED",
-    "REGRESSION"
-  ],
+  "outcomes": ["IMPROVED", "NO_OP", "BLOCKED", "REGRESSION"],
   "reporting": {
+    "schema": "selfdev/schemas/cycle-result.schema.json",
     "record_base_and_head_sha": true,
     "record_meeting_id": true,
     "record_decision_id": true,
     "record_test_results": true,
     "record_before_after_metrics": true,
+    "record_independent_review": true,
     "record_unresolved_risks": true,
+    "record_next_cycle_hypothesis": true,
     "never_claim_unmeasured_impact": true
   },
   "forbidden": [
@@ -79,6 +116,10 @@
     "modify_schedule",
     "merge_without_human_approval",
     "deploy_without_human_approval",
-    "force_reset_production"
+    "force_reset_production",
+    "self_approve_implementation",
+    "invent_metrics_or_test_results",
+    "repeat_failed_change_without_new_evidence",
+    "change_authentication_or_encryption_without_human_approval"
   ]
 }
