@@ -240,6 +240,14 @@
     { t: "server", x: 528, y: 96, w: 24, h: 48 },
     { t: "rug", x: 368, y: 112, w: 80, h: 32, c: "#38465a" },
     { t: "plant", x: 296, y: 128, s: 0 },
+    { t: "desk", x: 320, y: 240, w: 48, h: 32 },
+    { t: "chair", x: 328, y: 224, w: 32, h: 16, c: "#243a2f" },
+    { t: "monitor", x: 330, y: 244, w: 28, h: 12, accent: "#3ddc97" },
+    { t: "papers", x: 350, y: 252, w: 12, h: 7 },
+    { t: "desk", x: 512, y: 64, w: 48, h: 32 },
+    { t: "chair", x: 520, y: 48, w: 32, h: 16, c: "#3d2b22" },
+    { t: "monitor", x: 516, y: 68, w: 26, h: 12, accent: "#e79b6a" },
+    { t: "papers", x: 542, y: 76, w: 12, h: 7 },
 
     /* ---------- 일정·통신실 ---------- */
     { t: "whiteboard", x: 24, y: 232, w: 48, h: 32 },
@@ -1022,7 +1030,9 @@
     comms: { look: "comms", skin: "#f3d3ae", hair: "#5d3c22", hair2: "#432a17", shirt: "#c98b2e", shirt2: "#a06c1f", pants: "#3b3126", shoe: "#241c16", accent: "#ffd166", accent2: "#c98b2e", phase: 2.4 },
     care: { look: "care", skin: "#fbdcc1", hair: "#e2779f", hair2: "#c75c86", shirt: "#b3607f", shirt2: "#8f4a66", pants: "#3a2a33", shoe: "#2a1d24", accent: "#ffb0c8", accent2: "#e2779f", phase: 3.6 },
     gemini: { look: "gemini", skin: "#ffe4cc", hair: "#7aa2ff", hair2: "#4f74e8", shirt: "#3b5bdb", shirt2: "#2b44a8", pants: "#23304d", shoe: "#141d30", accent: "#9ad8ff", accent2: "#7aa2ff", phase: 4.5 },
-    groq: { look: "groq", skin: "#f8d8bc", hair: "#ff9248", hair2: "#d96b27", shirt: "#2b3648", shirt2: "#1d2533", pants: "#202836", shoe: "#121822", accent: "#ff9248", accent2: "#e2432b", phase: 5.2 }
+    groq: { look: "groq", skin: "#f8d8bc", hair: "#ff9248", hair2: "#d96b27", shirt: "#2b3648", shirt2: "#1d2533", pants: "#202836", shoe: "#121822", accent: "#ff9248", accent2: "#e2432b", phase: 5.2 },
+    claude: { look: "claude", skin: "#f7dcc2", hair: "#7a4b33", hair2: "#4f2f20", shirt: "#b8663f", shirt2: "#8f4a2c", pants: "#4a352a", shoe: "#2a1c14", accent: "#f0a273", accent2: "#c46a3a", phase: 6.1 },
+    chatgpt: { look: "chatgpt", skin: "#f3d7b8", hair: "#1f3a32", hair2: "#12241f", shirt: "#0f6b4f", shirt2: "#0a4c38", pants: "#1d2f2a", shoe: "#0f1a17", accent: "#3ddc97", accent2: "#0f8a63", phase: 7.4 }
   };
 
   var AGENTS = [
@@ -1069,6 +1079,20 @@
       bubbles: ["⚡ 반박 장전", "🔍 팩트 검증", "🎯 Crux 탐색"],
       wander: [{ c: 26, r: 17 }, { c: 21, r: 18 }, { c: 28, r: 7 }, { c: 24, r: 11 }],
       pal: PAL.groq
+    },
+    {
+      id: "claude", name: "클로드", role: "전제·윤리·장기 리스크 고문", room: "research",
+      seat: { x: 520, y: 66 }, approach: { c: 32, r: 3 }, spawn: { c: 32, r: 9 },
+      bubbles: ["📐 전제 검토", "🖋 구조 노트", "⚖ 장기 리스크"],
+      wander: [{ c: 32, r: 3 }, { c: 30, r: 9 }, { c: 27, r: 9 }, { c: 24, r: 8 }, { c: 34, r: 2 }],
+      pal: PAL.claude
+    },
+    {
+      id: "chatgpt", name: "챗GPT", role: "균형 비교·실행 정리 고문", room: "lounge",
+      seat: { x: 328, y: 242 }, approach: { c: 20, r: 14 }, spawn: { c: 20, r: 18 },
+      bubbles: ["✅ 장단점 정리", "📋 실행 체크", "⚖ 균형 비교"],
+      wander: [{ c: 21, r: 14 }, { c: 24, r: 18 }, { c: 22, r: 17 }, { c: 20, r: 18 }, { c: 26, r: 16 }],
+      pal: PAL.chatgpt
     }
   ];
 
@@ -1662,6 +1686,25 @@
       g.bezierCurveTo(-1.2, hy - 3.4, 3.2, hy - 2.9, RX + 0.4, hy - 0.5);
       g.bezierCurveTo(1.6, hy - 1.9, -1.6, hy - 1.9, -RX - 0.2, hy - 1.4);
       g.closePath(); g.fill();
+    } else if (pal.look === "claude" && view !== "up") {
+      /* 단정한 가르마 — 한쪽으로 넘긴 웜브라운 앞머리 */
+      g.fillStyle = hairGrad();
+      g.beginPath();
+      g.moveTo(-RX - 0.1, hy - RY * 0.52);
+      g.bezierCurveTo(-1.6, hy - RY * 1.02, 2.4, hy - RY * 1.12, RX + 0.2, hy - RY * 0.46);
+      g.bezierCurveTo(RX - 1.4, hy - RY * 0.80, 0.2, hy - RY * 0.74, -RX + 0.6, hy - RY * 0.30);
+      g.closePath(); g.fill();
+    } else if (pal.look === "chatgpt" && view !== "up") {
+      /* 각진 숏컷 — 뚜렷한 가르마 라인 */
+      g.fillStyle = hairGrad();
+      g.beginPath();
+      g.moveTo(-RX - 0.2, hy - RY * 0.44);
+      g.lineTo(-2.0, hy - RY * 1.02);
+      g.lineTo(1.1, hy - RY * 0.98);
+      g.lineTo(RX + 0.2, hy - RY * 0.38);
+      g.lineTo(2.3, hy - RY * 0.62);
+      g.lineTo(-1.2, hy - RY * 0.66);
+      g.closePath(); g.fill();
     }
 
     /* 머리카락 윤기 */
@@ -1911,6 +1954,43 @@
         g.stroke();
         g.restore();
       }
+    } else if (pal.look === "claude") {
+      /* 반무테 안경 — 윗테만 굵고 아랫테는 실처럼 가는 웜톤 */
+      if (view !== "up") {
+        var clY = eyeY;
+        g.save();
+        g.lineCap = "round";
+        if (view === "side") {
+          g.fillStyle = "rgba(255,214,170,.16)";
+          g.beginPath(); g.ellipse(2.05, clY, 1.85, 1.6, 0, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = "#4a2c1c";
+          g.lineWidth = 1.0;
+          g.beginPath(); g.arc(2.05, clY, 1.8, Math.PI * 1.02, Math.PI * 1.98); g.stroke();
+          g.strokeStyle = "rgba(74,44,28,.55)";
+          g.lineWidth = 0.45;
+          g.beginPath(); g.arc(2.05, clY, 1.75, Math.PI * 0.06, Math.PI * 0.94); g.stroke();
+          g.strokeStyle = "#4a2c1c";
+          g.lineWidth = 0.8;
+          g.beginPath(); g.moveTo(0.3, clY - 0.5); g.lineTo(-RX + 0.6, clY - 0.95); g.stroke();
+        } else {
+          [-1.95, 1.95].forEach(function (ex) {
+            g.fillStyle = "rgba(255,214,170,.16)";
+            g.beginPath(); g.arc(ex, clY, 1.62, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = "#4a2c1c";
+            g.lineWidth = 1.0;
+            g.beginPath(); g.arc(ex, clY, 1.56, Math.PI * 1.02, Math.PI * 1.98); g.stroke();
+            g.strokeStyle = "rgba(74,44,28,.5)";
+            g.lineWidth = 0.42;
+            g.beginPath(); g.arc(ex, clY, 1.52, Math.PI * 0.04, Math.PI * 0.96); g.stroke();
+          });
+          g.strokeStyle = "#4a2c1c";
+          g.lineWidth = 0.75;
+          g.beginPath(); g.moveTo(-0.38, clY - 0.55); g.quadraticCurveTo(0, clY - 0.95, 0.38, clY - 0.55); g.stroke();
+          g.beginPath(); g.moveTo(-3.5, clY - 0.5); g.lineTo(-RX + 0.3, clY - 0.95); g.stroke();
+          g.beginPath(); g.moveTo(3.5, clY - 0.5); g.lineTo(RX - 0.3, clY - 0.95); g.stroke();
+        }
+        g.restore();
+      }
     }
 
     /* 뒷모습에서도 보이는 소품(헤드폰·헤드셋 밴드는 위에서 이미 그림) */
@@ -1935,6 +2015,40 @@
       roundRect(g, -0.95, -0.25, 0.7, 0.45, 0.2); g.fill();
       roundRect(g, 0.15, -0.25, 0.7, 0.45, 0.2); g.fill();
       roundRect(g, -0.95, 0.55, 0.7, 0.45, 0.2); g.fill();
+      g.restore();
+    } else if (pal.look === "claude") {
+      /* 가슴 주머니의 만년필 클립 */
+      g.save();
+      g.translate(-2.6, sho + 3.2);
+      g.fillStyle = "rgba(255,238,220,.22)";
+      roundRect(g, -1.3, -1.1, 2.6, 2.2, 0.5);
+      g.fill();
+      g.fillStyle = "#2c1c13";
+      roundRect(g, -0.24, -2.5, 0.52, 3.4, 0.26);
+      g.fill();
+      g.fillStyle = rgbaC(acc, 0.95);
+      roundRect(g, -0.3, -2.6, 0.64, 1.0, 0.28);
+      g.fill();
+      g.restore();
+    } else if (pal.look === "chatgpt" && view !== "up") {
+      /* 기하학 배지 — 네 모서리가 깎인 다이아 */
+      g.save();
+      g.translate(3.0, sho + 3.0);
+      var dg2 = cachedGrad(g, pal.look + "|badge", function () {
+        return g.createLinearGradient(-1.6, -1.6, 1.6, 1.6);
+      });
+      dg2.addColorStop(0, "#b8ffdf");
+      dg2.addColorStop(0.5, acc);
+      dg2.addColorStop(1, "#0b5a42");
+      g.fillStyle = dg2;
+      g.beginPath();
+      g.moveTo(0, -1.75); g.lineTo(1.45, -0.55); g.lineTo(0, 1.75); g.lineTo(-1.45, -0.55);
+      g.closePath(); g.fill();
+      g.strokeStyle = "rgba(10,60,45,.55)";
+      g.lineWidth = 0.35;
+      g.stroke();
+      g.fillStyle = "rgba(255,255,255,.75)";
+      g.beginPath(); g.moveTo(0, -1.2); g.lineTo(0.55, -0.45); g.lineTo(0, -0.55); g.closePath(); g.fill();
       g.restore();
     }
 
@@ -2035,6 +2149,86 @@
       g.fill();
       g.fillStyle = "rgba(255,255,255,.22)";
       g.beginPath(); g.ellipse(mx, my - 2.6, 0.9, 1.1, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
+    } else if (pal.look === "claude") {
+      /* 떠 있는 구조 노트 + 만년필 */
+      var nx = -7.2, ny = sho + 5.0 + Math.sin(t * 1.6 + ph) * 0.8;
+      g.save();
+      softDisc(g, nx, ny, 5.4, 4.8, rgbaC(acc, 0.30), rgbaC(acc, 0));
+      var ngr = cachedGrad(g, pal.look + "|note", function () {
+        return g.createLinearGradient(nx - 3.2, ny - 2.6, nx + 3.0, ny + 2.6);
+      });
+      ngr.addColorStop(0, "#fff6ea");
+      ngr.addColorStop(0.6, "#f3ddc4");
+      ngr.addColorStop(1, "#d9b795");
+      g.fillStyle = ngr;
+      roundRect(g, nx - 3.5, ny - 2.7, 6.4, 5.2, 0.55);
+      g.fill();
+      g.strokeStyle = "rgba(90,58,36,.45)";
+      g.lineWidth = 0.4;
+      roundRect(g, nx - 3.5, ny - 2.7, 6.4, 5.2, 0.55);
+      g.stroke();
+      /* 제본 스프링 */
+      g.fillStyle = "rgba(120,84,56,.6)";
+      for (var si = 0; si < 3; si++) {
+        roundRect(g, nx - 3.35, ny - 2.2 + si * 1.55, 0.55, 0.55, 0.24);
+        g.fill();
+      }
+      /* 구조 노트의 굵은 제목줄 + 체크 칸 */
+      g.fillStyle = "rgba(120,74,44,.75)";
+      roundRect(g, nx - 2.35, ny - 1.85, 4.1, 0.62, 0.3);
+      g.fill();
+      g.fillStyle = "rgba(120,74,44,.4)";
+      roundRect(g, nx - 2.35, ny - 0.55, 3.4, 0.45, 0.22); g.fill();
+      roundRect(g, nx - 2.35, ny + 0.45, 4.2, 0.45, 0.22); g.fill();
+      roundRect(g, nx - 2.35, ny + 1.45, 2.7, 0.45, 0.22); g.fill();
+      /* 만년필 */
+      g.save();
+      g.translate(nx + 2.9, ny + 2.4);
+      g.rotate(-0.55);
+      g.fillStyle = "#2b1c14";
+      roundRect(g, -0.3, -3.0, 0.6, 4.4, 0.3);
+      g.fill();
+      g.fillStyle = rgbaC(acc, 0.95);
+      roundRect(g, -0.34, -3.1, 0.68, 1.1, 0.3);
+      g.fill();
+      g.fillStyle = "#c9b28e";
+      g.beginPath();
+      g.moveTo(-0.22, 1.4); g.lineTo(0.22, 1.4); g.lineTo(0, 2.35);
+      g.closePath(); g.fill();
+      g.restore();
+      g.restore();
+    } else if (pal.look === "chatgpt") {
+      /* 손에 든 체크리스트 태블릿 */
+      var tx2 = 7.8, ty2 = sho + 4.6 + Math.sin(t * 1.8 + ph + 0.4) * 0.7;
+      g.save();
+      softDisc(g, tx2, ty2, 5.6, 5.0, rgbaC(acc, 0.30), rgbaC(acc, 0));
+      var tgr = cachedGrad(g, pal.look + "|tablet", function () {
+        return g.createLinearGradient(tx2 - 3.2, ty2 - 3.0, tx2 + 3.2, ty2 + 2.6);
+      });
+      tgr.addColorStop(0, "rgba(16,74,56,.94)");
+      tgr.addColorStop(1, "rgba(6,38,30,.94)");
+      g.fillStyle = tgr;
+      roundRect(g, tx2 - 3.4, ty2 - 3.0, 6.6, 5.8, 0.95);
+      g.fill();
+      g.strokeStyle = rgbaC(acc, 0.8);
+      g.lineWidth = 0.45;
+      roundRect(g, tx2 - 3.4, ty2 - 3.0, 6.6, 5.8, 0.95);
+      g.stroke();
+      /* 체크리스트 3줄 — 체크 표시 + 항목 줄 */
+      for (var ci = 0; ci < 3; ci++) {
+        var ly2 = ty2 - 1.7 + ci * 1.45;
+        g.strokeStyle = rgbaC(acc, ci === 0 ? 0.95 : 0.6);
+        g.lineWidth = 0.42;
+        g.beginPath();
+        g.moveTo(tx2 - 2.4, ly2);
+        g.lineTo(tx2 - 2.0, ly2 + 0.42);
+        g.lineTo(tx2 - 1.2, ly2 - 0.42);
+        g.stroke();
+        g.fillStyle = ci === 0 ? "rgba(190,255,226,.85)" : "rgba(150,220,196,.45)";
+        roundRect(g, tx2 - 0.6, ly2 - 0.2, 2.9 - ci * 0.5, 0.42, 0.2);
+        g.fill();
+      }
       g.restore();
     }
 
@@ -3999,7 +4193,9 @@
         ["jarvis", "오늘 안건: HBM4 수율 경쟁", "오늘 안건은 HBM4 수율 경쟁입니다. 지금이 기회인지, 이미 반영된 재료인지 짧게 정리해 봅시다."],
         ["research", "수율 60%대 진입 보도", "업계 보도로는 주요 메모리 3사가 60%대 수율 안정화에 근접했다는 관측이 나옵니다. 숫자보다 양산 시점이 핵심입니다."],
         ["gemini", "3년 우상향, 단기 흔들림", "구조적으로는 AI 서버 수요가 3년은 우상향입니다. 다만 단기 주가는 양산 뉴스에 민감하게 흔들립니다."],
-        ["groq", "수율은 발표와 다르다", "수율은 발표와 실측이 다릅니다. 고객 인증 통과 전 숫자로 베팅하면 뒤늦게 조정받기 쉽습니다."]
+        ["groq", "수율은 발표와 다르다", "수율은 발표와 실측이 다릅니다. 고객 인증 통과 전 숫자로 베팅하면 뒤늦게 조정받기 쉽습니다."],
+        ["claude", "수율 숫자의 전제", "발표된 수율은 자사 기준일 수 있습니다. 고객 인증과 양산 조건이 붙지 않으면 그 숫자는 성과가 아니라 주장입니다."],
+        ["chatgpt", "기회 반, 재료 반", "정리하면 기회는 맞지만 이미 알려진 재료입니다. 장점은 추세, 단점은 진입가. 지금 할 일은 인증 뉴스 확인 뒤 분할 접근입니다."]
       ],
       close: ["👏 결론: 분할 접근", "결론은 분할 접근입니다. 뉴스보다 실제 인증·출하 데이터가 확인될 때 비중을 늘리는 쪽이 안전합니다."]
     },
@@ -4009,7 +4205,9 @@
         ["jarvis", "안건: 노출 vs 체류시간", "신규 글의 검색 노출과 체류시간, 무엇을 먼저 잡아야 하는지 정리해 봅시다."],
         ["research", "신규 글 노출 회복 추세", "최근 신규 글에서 검색 노출과 유입이 회복되는 흐름이 보입니다. 지표는 노출 → 클릭 → 체류 순서로 봐야 합니다."],
         ["gemini", "병목 지점부터 찾자", "노출·클릭·체류 중 가장 막힌 구간을 먼저 찾는 게 순서입니다. 병목을 모르면 글만 늘어납니다."],
-        ["groq", "체류 없으면 노출도 준다", "체류시간이 없으면 검색은 결국 노출을 줄입니다. 제목과 첫 문단부터 손봐야 합니다."]
+        ["groq", "체류 없으면 노출도 준다", "체류시간이 없으면 검색은 결국 노출을 줄입니다. 제목과 첫 문단부터 손봐야 합니다."],
+        ["claude", "지표보다 먼저 독자", "노출과 체류를 동시에 올리려는 전제가 위험합니다. 누구에게 쓸지가 먼저 정해져야 제목과 첫 문단이 함께 맞습니다."],
+        ["chatgpt", "한 달 실험으로 정리", "정리하면 제목·첫 문단 개선에 2주, 글 수 실험에 2주를 쓰면 판단이 쉽습니다. 측정 지표는 노출·클릭·체류 세 개로 충분합니다."]
       ],
       close: ["🤝 결론: 한 달 실험", "결론은 한 달 단위 실험입니다. 글 수를 늘리기보다 제목·첫 문단 개선 효과를 먼저 재 봅시다."]
     },
@@ -4019,7 +4217,9 @@
         ["jarvis", "안건: 자동화 우선순위", "반복 업무와 판단 업무 중 어디부터 자동화할지 정해 봅시다."],
         ["research", "반복 업무가 하루 절반", "기록을 보면 반복·정형 업무가 하루 시간의 절반을 차지합니다. 여기부터 줄이는 게 효과가 큽니다."],
         ["gemini", "판단은 초안까지만", "판단이 필요한 일은 자동화보다 초안 자동화가 맞습니다. 사람이 마지막 결정을 쥐는 구조가 안전합니다."],
-        ["groq", "유지비를 먼저 봐라", "자동화는 만드는 비용보다 유지 비용이 문제입니다. 깨졌을 때 누가 고치는지부터 정해야 합니다."]
+        ["groq", "유지비를 먼저 봐라", "자동화는 만드는 비용보다 유지 비용이 문제입니다. 깨졌을 때 누가 고치는지부터 정해야 합니다."],
+        ["claude", "유지비와 책임 소재", "만드는 비용보다 유지 비용이 오래 갑니다. 누가 고치고 누가 책임지는지 정하지 않으면 자동화가 부채로 남습니다."],
+        ["chatgpt", "작게 시작 체크리스트", "정리하면 반복 업무 하나로 주 3시간 절감을 먼저 확인하고, 되돌릴 수 있는 형태로 붙이는 게 순서입니다. 지표는 처리 시간과 오류 건수입니다."]
       ],
       close: ["✅ 결론: 반복부터, 작게", "결론은 반복 업무부터 작게 자동화하고, 판단 업무는 초안까지만 맡기는 것입니다."]
     },
@@ -4029,7 +4229,9 @@
         ["jarvis", "안건: 휴식과 생산성", "짧은 휴식과 긴 몰입, 어느 쪽이 실제로 더 많이 남는지 얘기해 봅시다."],
         ["research", "90분 주기로 집중이 준다", "집중력은 90분 안팎으로 떨어진다는 연구가 많습니다. 그 사이 짧은 휴식이 회복에 유리합니다."],
         ["gemini", "몰입은 방해 차단이 핵심", "긴 몰입은 방해가 없을 때만 성립합니다. 알림을 끊는 장치가 먼저 갖춰져야 합니다."],
-        ["groq", "휴식도 계획해야 지킨다", "휴식은 계획하지 않으면 지켜지지 않습니다. 시간표에 먼저 넣어야 실제로 쉬게 됩니다."]
+        ["groq", "휴식도 계획해야 지킨다", "휴식은 계획하지 않으면 지켜지지 않습니다. 시간표에 먼저 넣어야 실제로 쉬게 됩니다."],
+        ["claude", "휴식도 규칙이어야 남는다", "의지로 버티는 몰입은 오래 못 갑니다. 일정에 휴식을 먼저 넣어 규칙으로 만들면 개인 의지에 기대지 않아도 됩니다."],
+        ["chatgpt", "90분+10분 체크", "정리하면 90분 몰입·10분 휴식을 하루 세 번 반복하는 게 가장 단순합니다. 확인 지표는 오후 집중 유지 시간입니다."]
       ],
       close: ["🤝 결론: 90분 + 10분", "결론은 90분 몰입 뒤 10분 휴식입니다. 알림 차단과 휴식 예약을 함께 겁시다."]
     },
@@ -4039,7 +4241,9 @@
         ["jarvis", "안건: 자율성 경계", "비서에게 어디까지 맡기고, 어디서 멈춰 물어볼지 경계를 정해 봅시다."],
         ["research", "기준은 되돌릴 수 있는가", "사례를 보면 기준은 '되돌릴 수 있는가'입니다. 결제·발신·예약은 확인을 거칩니다."],
         ["gemini", "초안은 맡기고 확정은 사람", "초안·조사·정리는 맡겨도 되지만, 확정과 서명은 사람 몫으로 남겨야 합니다."],
-        ["groq", "권한이 크면 사고도 크다", "권한이 커지면 실수도 커집니다. 작은 권한부터 주고 기록으로 검증해야 합니다."]
+        ["groq", "권한이 크면 사고도 크다", "권한이 커지면 실수도 커집니다. 작은 권한부터 주고 기록으로 검증해야 합니다."],
+        ["claude", "경계는 되돌릴 수 있는가", "초안과 확정의 경계는 되돌릴 수 있는지로 나누면 명확합니다. 결제·발신·예약은 사람이 마지막 버튼을 쥐어야 합니다."],
+        ["chatgpt", "권한 3단계 표", "정리하면 1단계 조사·초안, 2단계 반복 실행, 3단계만 사람 승인으로 두는 3단 구조가 안전합니다. 지표는 반려율과 사고 건수입니다."]
       ],
       close: ["✅ 결론: 초안 자동, 확정 수동", "결론은 초안까지 자동, 확정은 수동입니다. 모든 실행은 기록을 남기게 합시다."]
     },
@@ -4049,7 +4253,9 @@
         ["jarvis", "안건: 숏폼이냐 롱폼이냐", "짧은 영상과 긴 영상 중 어디에 힘을 실을지 정리해 봅시다."],
         ["research", "숏폼 유입, 롱폼 체류", "숏폼은 유입이 빠르고 롱폼은 체류와 구독 전환이 좋습니다. 둘은 대체가 아니라 연결입니다."],
         ["gemini", "숏폼으로 모으고 롱폼으로 남긴다", "숏폼으로 사람을 모으고 롱폼으로 남기는 구조가 효율적입니다. 같은 소재를 두 번 씁니다."],
-        ["groq", "숏폼만 쌓으면 자산이 없다", "숏폼만 쌓으면 채널에 자산이 남지 않습니다. 검색되는 긴 콘텐츠가 있어야 합니다."]
+        ["groq", "숏폼만 쌓으면 자산이 없다", "숏폼만 쌓으면 채널에 자산이 남지 않습니다. 검색되는 긴 콘텐츠가 있어야 합니다."],
+        ["claude", "무엇이 자산으로 남나", "무엇이 자산으로 남는지 먼저 정해야 합니다. 유입만 세는 채널은 사람이 남지 않고, 검색되는 글이 남는 채널은 오래 갑니다."],
+        ["chatgpt", "2단 구조 실행안", "정리하면 숏폼으로 유입, 롱폼으로 자산입니다. 이번 달 할 일은 같은 소재를 두 형식으로 한 번씩 내보는 것입니다."]
       ],
       close: ["🤝 결론: 숏폼 유입, 롱폼 자산", "결론은 숏폼으로 유입을 만들고 롱폼으로 자산을 쌓는 2단 구조입니다."]
     },
@@ -4059,7 +4265,9 @@
         ["jarvis", "안건: 회의를 줄이는 법", "비동기 문서와 실시간 회의, 무엇을 남기고 무엇을 줄일지 얘기해 봅시다."],
         ["research", "회의 대부분이 보고형", "기록을 보면 회의 대부분이 공유·보고형입니다. 이건 문서로 대체가 가능합니다."],
         ["gemini", "결정만 실시간으로", "결정이 필요한 안건만 실시간으로 모으고, 나머지는 문서로 돌리는 게 맞습니다."],
-        ["groq", "긴 문서는 아무도 안 읽는다", "문서가 길면 아무도 읽지 않습니다. 한 장 요약과 결정 사항만 남겨야 합니다."]
+        ["groq", "긴 문서는 아무도 안 읽는다", "문서가 길면 아무도 읽지 않습니다. 한 장 요약과 결정 사항만 남겨야 합니다."],
+        ["claude", "비동기로 바꿀 때의 비용", "문서로 돌리면 결정 책임이 흐려질 수 있습니다. 누가 언제까지 결정하는지 문서에 못 박아야 회의를 줄인 만큼 손해가 없습니다."],
+        ["chatgpt", "한 장 문서 템플릿", "정리하면 안건·쟁점·결정·담당·기한 다섯 칸짜리 한 장 문서로 통일하는 게 가장 빠릅니다. 지표는 회의 시간과 결정 지연일수입니다."]
       ],
       close: ["🤝 결론: 한 장 문서 + 결정 회의", "결론은 한 장 문서로 공유하고, 결정만 짧게 모이는 방식입니다."]
     },
@@ -4069,7 +4277,9 @@
         ["jarvis", "안건: 금리·환율 체감 경로", "금리와 환율이 실제 소비 심리까지 어떻게 닿는지 짚어 봅시다."],
         ["research", "환율은 수입 물가로 먼저", "환율은 수입 물가를 통해 생활물가로 먼저 닿습니다. 체감은 시차를 두고 옵니다."],
         ["gemini", "금리는 대출·예금으로 즉시", "금리는 대출 이자와 예금 금리로 바로 닿습니다. 그래서 심리 회복은 더 늦습니다."],
-        ["groq", "지표와 체감은 다르다", "지표가 좋아도 체감은 다를 수 있습니다. 고정 지출 비중이 큰 가계일수록 더합니다."]
+        ["groq", "지표와 체감은 다르다", "지표가 좋아도 체감은 다를 수 있습니다. 고정 지출 비중이 큰 가계일수록 더합니다."],
+        ["claude", "체감은 고정지출에서 갈린다", "같은 금리도 대출 비중에 따라 다르게 닿습니다. 평균 지표보다 고정 지출 비중이 큰 가계의 체감을 따로 봐야 합니다."],
+        ["chatgpt", "두 지표만 추적", "정리하면 금리는 대출 금리, 환율은 수입 물가 두 지표만 봐도 방향은 잡힙니다. 확인 주기는 월 1회면 충분합니다."]
       ],
       close: ["✅ 결론: 고정 지출부터 본다", "결론은 고정 지출 비중부터 보는 것입니다. 그게 체감을 가장 크게 흔듭니다."]
     }
@@ -4081,10 +4291,14 @@
     { who: "research", short: "📈 지표 크로스체크" },
     { who: "gemini", short: "🧠 구조 잡는 중…" },
     { who: "groq", short: "⚡ 반박 준비 중" },
+    { who: "claude", short: "📐 전제 검토 중…" },
+    { who: "chatgpt", short: "✅ 장단점 정리 중" },
     { who: "jarvis", short: "🗂 논점 정리해 두죠" },
     { who: "research", short: "🔍 사례 찾는 중" },
     { who: "gemini", short: "💎 가설 세우는 중" },
     { who: "groq", short: "🎯 허점 찾는 중" },
+    { who: "claude", short: "⚖ 리스크 보는 중" },
+    { who: "chatgpt", short: "📋 실행안 정리 중" },
     { who: "jarvis", short: "⏳ 조금만 기다려요" },
     { who: "research", short: "📊 수치 확인 중" },
     { who: "gemini", short: "✨ 논리 다듬는 중" },
@@ -4095,7 +4309,7 @@
     active: false, phase: "idle", topic: "", source: "auto", venue: null,
     parts: [], turns: [], queue: [], speaking: false, id: 0,
     timer: null, apiTimer: null, pendingApi: false, waitIdx: 0,
-    api: null, crux: "", conclusion: "", apiNote: "", apiModel: ""
+    api: null, crux: "", conclusion: "", apiNote: "", apiModel: "", ext: []
   };
   var debateAutoTimer = null;
 
@@ -4109,28 +4323,52 @@
     return arr;
   }
 
-  /* 참여자 — 사회(자비스)·데이터(리서치)·전략(제미나이)·반박(그록)은 고정, 필요하면 일정/케어가 합류 */
+  /* 참여자 — 사회(자비스)·데이터(리서치)·전략(제미나이)·반박(그록)은 고정,
+     클로드·챗GPT는 번갈아(홀수/짝수 토론) 합류하고, 필요하면 일정/케어가 더 들어간다.
+     지정 토론은 6인(자문 2인 모두), 자율 토론은 5인(자문 1인 교대) 또는 6인. */
+  var debateAdvisorFlip = false;
+
   function debateParticipants(n) {
     var ids = ["jarvis", "research", "gemini", "groq"];
     var out = [];
     ids.forEach(function (id) { var c = debateChar(id); if (c) out.push(c); });
-    var extra = [];
     var care = debateChar("care"), comms = debateChar("comms");
-    if (care) extra.push(care);
-    if (comms) extra.push(comms);
-    debateShuffle(extra);
+    var advisors = [debateChar("claude"), debateChar("chatgpt")].filter(function (c) { return !!c; });
+    if (advisors.length > 1 && debateAdvisorFlip) advisors.reverse();
+    var extra = advisors.concat([care, comms].filter(function (c) { return !!c; }));
     var want = clamp(n || out.length, 3, 6);
     while (out.length < want && extra.length) out.push(extra.shift());
     return out;
   }
 
   function debateTopicTurns(bank) {
-    var fx = ["sparkle", "bulb", "sparkle", "bulb"];
+    var fx = ["sparkle", "bulb", "sparkle", "bulb", "sparkle", "bulb"];
+    var present = {};
+    debate.parts.forEach(function (c) { present[c.id] = true; });
     var out = [];
     bank.t.forEach(function (row, i) {
-      out.push({ who: row[0], short: row[1], full: row[2], fx: fx[i % fx.length] });
+      /* 클로드·챗GPT 줄은 그 토론에 참여한 경우에만 발언한다 */
+      if (row[0] === "claude" || row[0] === "chatgpt") {
+        if (!present[row[0]]) return;
+      }
+      out.push({ who: row[0], short: row[1], full: row[2], fx: fx[out.length % fx.length] });
     });
     return out;
+  }
+
+  /* 참여 중인 자문(클로드·챗GPT)의 관점 발언 — 지정 토론·외부 AI 합동 토론에서 쓴다 */
+  function advisorTurn(id, topic) {
+    var t = String(topic || "이 안건");
+    if (id === "claude") {
+      return {
+        who: "claude", short: "전제부터 다시 봐야죠", fx: "sparkle", ms: 4600,
+        full: "논의가 당연하게 깔고 있는 전제를 먼저 짚겠습니다. " + t + "에서 '지금 조건이 그대로 유지된다'는 가정이 깨지면 결론도 같이 무너집니다. 되돌릴 수 있는 선택인지도 확인해야 하고요."
+      };
+    }
+    return {
+      who: "chatgpt", short: "장단점으로 나눠 정리하죠", fx: "bulb", ms: 4600,
+      full: "선택지를 둘로 나눠 보면, 빠른 쪽은 장점이 속도고 단점이 유지비입니다. 반대쪽은 반대입니다. 그래서 지금 할 일은 작게 한 번 시험하고 지표를 보는 것입니다."
+    };
   }
 
   /* 캔버스 말풍선용 짧은 문장 — 첫 문장만, 최대 길이 제한 */
@@ -4361,9 +4599,6 @@
   function askBrainForDebate(topic) {
     var d = debate;
     var id = d.id;
-    var cfg = loadBrainCfg();
-    var headers = { "Content-Type": "application/json" };
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     d.pendingApi = true;
     d.api = { gemini: false, groq: false };
 
@@ -4396,11 +4631,38 @@
       }
     }
 
+    requestBrainChat(debateApiPrompt(topic), handle, function (err) {
+      if (d.id !== id) return;
+      if (d.pendingApi) {
+        debateApiFallback(
+          err
+            ? ((err && err.message ? err.message : "브레인 서버 연결 실패") + " · 현장 토론으로 전환")
+            : "브레인 응답이 일부만 와서 현장 토론으로 마무리합니다"
+        );
+      }
+    });
+  }
+
+  /* 브레인 서버(/api/office/chat) 한 번 호출 — NDJSON 스트림을 줄 단위로 handle에 넘긴다.
+     토론(자문실)과 외부 AI 합동 토론이 같은 경로를 쓴다. 실패는 onSettled(err)로만 알린다. */
+  function requestBrainChat(prompt, handle, onSettled) {
+    var cfg = loadBrainCfg();
+    var headers = { "Content-Type": "application/json" };
+    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+
+    function feed(text) {
+      text.split("\n").forEach(function (line) {
+        var s = line.trim();
+        if (!s) return;
+        try { handle(JSON.parse(s)); } catch (e) {}
+      });
+    }
+
     fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/chat", {
       method: "POST",
       headers: headers,
       body: JSON.stringify({
-        message: debateApiPrompt(topic),
+        message: prompt,
         history: [],
         mode: "chat",
         round: 1,
@@ -4419,44 +4681,295 @@
             return reader.read().then(function (res) {
               if (res.done) {
                 buf += decoder.decode();
-                buf.split("\n").forEach(function (line) {
-                  var s = line.trim();
-                  if (s) { try { handle(JSON.parse(s)); } catch (e) {} }
-                });
+                feed(buf);
                 return;
               }
               buf += decoder.decode(res.value, { stream: true });
               var parts = buf.split("\n");
               buf = parts.pop();
-              parts.forEach(function (line) {
-                var s = line.trim();
-                if (s) { try { handle(JSON.parse(s)); } catch (e) {} }
-              });
+              feed(parts.join("\n"));
               return pump();
             });
           }
           return pump();
         }
-        return resp.text().then(function (txt) {
-          txt.split("\n").forEach(function (line) {
-            var s = line.trim();
-            if (s) { try { handle(JSON.parse(s)); } catch (e) {} }
-          });
-        });
+        return resp.text().then(feed);
       })
-      .then(function () {
-        if (d.id !== id) return;
-        if (d.pendingApi) debateApiFallback("브레인 응답이 일부만 와서 현장 토론으로 마무리합니다");
-      })
-      .catch(function (err) {
-        if (d.id !== id) return;
-        if (!d.pendingApi) return;
-        debateApiFallback((err && err.message ? err.message : "브레인 서버 연결 실패") + " · 현장 토론으로 전환");
-      });
+      .then(function () { if (onSettled) onSettled(null); })
+      .catch(function (err) { if (onSettled) onSettled(err || new Error("브레인 서버 연결 실패")); });
   }
 
-  function debateWrap() {
+  /* ===================== 11.7b 외부 AI 답 옮기기 (붙여넣기 합동 토론) ===================== */
+
+  /* 다른 AI가 쓴 답변을 붙여넣으면 회의록에 외부 발언으로 들어가고,
+     우리 비서들(브레인 API 또는 현장 릴레이)이 이어서 반박·보완한다. */
+  var EXTERNAL_AI_PRESETS = [
+    { key: "claude", label: "클로드", who: "claude" },
+    { key: "chatgpt", label: "챗GPT", who: "chatgpt" },
+    { key: "perplexity", label: "퍼플렉시티", who: "research" },
+    { key: "other", label: "기타(직접 입력)", who: "jarvis" }
+  ];
+
+  var extDraft = { name: "claude", custom: "", text: "", auto: false, open: false };
+
+  function externalWho(name) {
+    var n = String(name || "").replace(/\s+/g, "").toLowerCase();
+    if (n.indexOf("클로드") >= 0 || n.indexOf("claude") >= 0) return "claude";
+    if (n.indexOf("챗gpt") >= 0 || n.indexOf("chatgpt") >= 0 || n.indexOf("gpt") >= 0 || n.indexOf("지피티") >= 0) return "chatgpt";
+    if (n.indexOf("퍼플렉시티") >= 0 || n.indexOf("perplexity") >= 0) return "research";
+    if (n.indexOf("제미나이") >= 0 || n.indexOf("gemini") >= 0) return "gemini";
+    if (n.indexOf("그록") >= 0 || n.indexOf("grok") >= 0) return "groq";
+    return "jarvis";
+  }
+
+  /* 열린 토론이 없으면 합동 토론 세션을 새로 열거나, 보관된 회의록을 이어받는다. */
+  function ensureDebateForExternal() {
     var d = debate;
+    if (d.active) return false;
+    var resume = d.turns.length > 0;
+    clearTimeout(d.timer);
+    clearTimeout(d.apiTimer);
+    clearTimeout(debateAutoTimer);
+    debateAutoTimer = null;
+    d.id = d.id + 1;
+    var id = d.id;
+    d.active = true;
+    d.phase = "gather";
+    d.source = "external";
+    d.venue = d.venue || pick(DEBATE_VENUES);
+    d.parts = debateParticipants(6);
+    d.queue = [];
+    d.speaking = false;
+    d.pendingApi = false;
+    d.waitIdx = 0;
+    if (!resume) {
+      d.turns = [];
+      d.ext = [];
+      d.crux = "";
+      d.conclusion = "";
+      d.apiNote = "";
+      d.apiModel = "";
+      d.api = null;
+      d.topic = "";
+    }
+    debateGather(function () {
+      if (d.id !== id) return;
+      d.phase = "talk";
+      if (sel && sel.type === "debate") renderPanel();
+    });
+    return true;
+  }
+
+  /* 외부 AI 답변 1건을 회의록 타임라인 + 오피스 말풍선에 넣는다. */
+  function addExternalAnswer(name, text) {
+    var clean = String(name == null ? "" : name).trim() || "외부 AI";
+    var body = String(text == null ? "" : text).trim();
+    if (body.length < 4) {
+      pushToast("붙여넣은 답변이 너무 짧습니다");
+      return false;
+    }
+    ensureDebateForExternal();
+    var d = debate;
+    if (!d.topic) d.topic = "외부 AI 합동 토론: " + condense(body, 22);
+    var who = externalWho(clean);
+    var ch = debateChar(who);
+    if (ch) {
+      if (d.parts.indexOf(ch) < 0 && d.parts.length < 6) d.parts.push(ch);
+      ch.debating = true;
+      ch.speakUntil = 0;
+      ch.greetUntil = 0;
+      var slot = d.venue.slots[d.parts.indexOf(ch) % d.venue.slots.length];
+      debateMoveTo(ch, slot, function () {
+        ch.mode = "stand";
+        ch.working = false;
+        faceToward(ch, debateCenter().x, debateCenter().y);
+      });
+    }
+    var short = debateCondense(body, 26) || "외부 답변 도착";
+    var entry = {
+      who: who,
+      name: clean + " (외부 AI)",
+      short: short,
+      full: body,
+      time: hhmm(),
+      ext: true,
+      extName: clean
+    };
+    d.turns.push(entry);
+    d.ext = d.ext || [];
+    d.ext.push(entry);
+    if (ch) {
+      var now = nowMs();
+      ch.bubble = { text: "⇄ " + short };
+      ch.bubbleUntil = now + 6200;
+      spawnPulse(ch.x, ch.y - 1, ch.pal.accent || ch.pal.hair, false);
+      spawnFx(ch.x, ch.y - 27, "sparkle", 3, ch.pal.accent || "#ffe9a8");
+      blip(660, 0.05);
+    }
+    addLive("⇄ 외부 AI · " + clean + " — " + short.slice(0, 30), "debate");
+    pushToast("⇄ " + clean + " 답변을 회의록에 등록했습니다");
+    if (sel && sel.type === "debate") renderPanel();
+    return true;
+  }
+
+  function externalFollowUpPrompt(ext) {
+    var d = debate;
+    var name = ext && ext.extName ? ext.extName : "외부 AI";
+    var body = ext && ext.full ? ext.full : "";
+    return "[외부 AI 합동 토론] 주제: " + (d.topic || "사내 토론") + "\n" +
+      "사용자가 외부 AI(" + name + ")의 답변을 그대로 붙여넣었습니다:\n---\n" +
+      String(body).slice(0, 3000) + "\n---\n" +
+      "우리 비서들이 이 외부 답변을 검토합니다. 제미나이 Pro는 이 답변이 놓친 전제와 반대 근거를, " +
+      "그록 120B는 이 답변의 숨은 가정과 현실 리스크를 각각 3문장 이내로 짧게 반박해 주세요.";
+  }
+
+  /* 외부 답변에 대한 자문의 즉답(브레인 응답 전에 현장에서 한마디) */
+  function externalReactTurn(id, ext) {
+    var name = ext && ext.extName ? ext.extName : "외부 AI";
+    if (id === "claude") {
+      return {
+        who: "claude", short: name + " 답변의 전제 확인", fx: "sparkle", ms: 4600,
+        full: name + " 답변은 결과를 먼저 말하고 전제는 뒤에 숨겼습니다. 그 전제가 깨지면 결론도 같이 무너지니, 조건과 되돌릴 수 있는지를 먼저 확인해야 합니다."
+      };
+    }
+    return {
+      who: "chatgpt", short: "장단점으로 나눠 볼게요", fx: "bulb", ms: 4600,
+      full: name + " 답변에서 살릴 부분과 조건부로 받아들일 부분을 나누겠습니다. 지금 할 일은 작게 한 번 확인하고 지표를 보는 것입니다."
+    };
+  }
+
+  /* 외부 AI 답변을 받은 뒤 브레인 API로 우리 비서들의 반박을 이어간다 */
+  function askBrainForExternal(ext) {
+    var d = debate;
+    var id = d.id;
+    d.pendingApi = true;
+    d.api = { gemini: false, groq: false };
+    clearTimeout(d.apiTimer);
+    d.apiTimer = setTimeout(function () {
+      if (d.id !== id || !d.pendingApi) return;
+      externalRelayFallback("브레인 응답이 늦어 현장 릴레이로 이어갑니다");
+    }, 145000);
+
+    function handle(evt) {
+      if (d.id !== id || !evt || !evt.type) return;
+      if (evt.type === "reply" && evt.speaker === "gemini" && !d.api.gemini) {
+        d.api.gemini = true;
+        d.apiModel = evt.model || d.apiModel;
+        if (!d.crux) d.crux = debateCruxOf(evt.text || "");
+        debateQueue({ who: "gemini", short: debateCondense(evt.text, 26) || "외부 답변의 허점을 짚었습니다", full: evt.text || "", fx: "sparkle", ms: 5200 });
+      } else if (evt.type === "reply" && evt.speaker === "groq" && !d.api.groq) {
+        d.api.groq = true;
+        d.crux = String(evt.crux || "").trim() || debateCruxOf(evt.text || "") || d.crux;
+        d.apiModel = evt.model || d.apiModel;
+        debateQueue({ who: "groq", short: debateCondense(evt.text, 26) || "숨은 가정을 확인해야 합니다", full: evt.text || "", fx: "bulb", ms: 5600 });
+        d.pendingApi = false;
+        clearTimeout(d.apiTimer);
+        debateQueue(fieldNoteTurn());
+        debateQueue(debateCloseTurn());
+      } else if (evt.type === "error") {
+        d.pendingApi = false;
+        clearTimeout(d.apiTimer);
+        externalRelayFallback(evt.message || "브레인 응답 오류");
+      }
+    }
+
+    requestBrainChat(externalFollowUpPrompt(ext), handle, function (err) {
+      if (d.id !== id) return;
+      if (!d.pendingApi) return;
+      externalRelayFallback(
+        err
+          ? ((err && err.message ? err.message : "브레인 서버 연결 실패") + " · 현장 릴레이로 전환")
+          : "브레인 응답이 일부만 와서 현장 릴레이로 마무리합니다"
+      );
+    });
+  }
+
+  /* 브레인 응답이 없을 때 현장 비서들로 이어가는 릴레이 */
+  function externalRelayFallback(reason) {
+    var d = debate;
+    if (reason) d.apiNote = reason;
+    var ext = (d.ext && d.ext.length) ? d.ext[d.ext.length - 1] : null;
+    var name = ext && ext.extName ? ext.extName : "외부 AI";
+    if (!d.api || !d.api.gemini) {
+      debateQueue({
+        who: "gemini", short: "외부 답변은 결과부터 말하죠", fx: "sparkle", ms: 4600,
+        full: name + " 답변은 결론이 먼저라 근거를 역산해야 합니다. 어떤 가정이 참이어야 그 결론이 성립하는지부터 확인합시다."
+      });
+      if (d.api) d.api.gemini = true;
+    }
+    if (!d.api || !d.api.groq) {
+      debateQueue({
+        who: "groq", short: "그 답변엔 조건이 빠졌음", fx: "bulb", ms: 4600,
+        full: "외부 답변에서 빠진 건 비용과 유지 조건입니다. 조건이 다르면 결론이 반대로도 갈 수 있어 숫자로 확인해야 합니다."
+      });
+      if (d.api) d.api.groq = true;
+    }
+    d.pendingApi = false;
+    clearTimeout(d.apiTimer);
+    debateQueue(fieldNoteTurn());
+    debateQueue(debateCloseTurn());
+    if (sel && sel.type === "debate") renderPanel();
+  }
+
+  /* "우리 비서들 이어서 반박/토론" 버튼 */
+  function debateFollowUpAfterExternal() {
+    var d = debate;
+    if (!d.active && !d.turns.length) {
+      pushToast("먼저 외부 AI 답변을 등록해 주세요");
+      return false;
+    }
+    if (!d.active) ensureDebateForExternal();
+    d.phase = "talk";
+    var ext = (d.ext && d.ext.length) ? d.ext[d.ext.length - 1] : null;
+    if (!ext) {
+      for (var i = d.turns.length - 1; i >= 0; i--) {
+        if (d.turns[i].ext) { ext = d.turns[i]; break; }
+      }
+    }
+    if (!ext) {
+      pushToast("외부 AI 답변을 먼저 등록해 주세요");
+      return false;
+    }
+    debateQueue({
+      who: "jarvis", short: "외부 답변 받았습니다", fx: "sparkle", ms: 3400,
+      full: ext.extName + " 답변이 회의록에 들어왔습니다. 우리 비서들이 이어서 검증하고 반박하겠습니다."
+    });
+    var ids = d.parts.map(function (c) { return c.id; });
+    if (ids.indexOf("claude") >= 0) debateQueue(externalReactTurn("claude", ext));
+    if (ids.indexOf("chatgpt") >= 0) debateQueue(externalReactTurn("chatgpt", ext));
+    askBrainForExternal(ext);
+    if (sel && sel.type === "debate") renderPanel();
+    return true;
+  }
+
+  /* 패널 입력값 → 등록 처리 */
+  function submitExternalForm() {
+    var selEl = document.getElementById("d-ext-name");
+    var customEl = document.getElementById("d-ext-custom");
+    var textEl = document.getElementById("d-ext-text");
+    var autoEl = document.getElementById("d-ext-auto");
+    var presetKey = selEl ? selEl.value : "claude";
+    var preset = null;
+    for (var i = 0; i < EXTERNAL_AI_PRESETS.length; i++) {
+      if (EXTERNAL_AI_PRESETS[i].key === presetKey) { preset = EXTERNAL_AI_PRESETS[i]; break; }
+    }
+    var custom = customEl ? String(customEl.value || "").trim() : "";
+    var name = (preset && preset.key !== "other") ? preset.label : (custom || (customEl ? String(extDraft.custom || "") : "") || "기타 AI");
+    var text = textEl ? String(textEl.value || "") : "";
+    extDraft.text = text;
+    extDraft.custom = custom;
+    extDraft.auto = !!(autoEl && autoEl.checked);
+    if (!addExternalAnswer(name, text)) return;
+    extDraft.text = "";
+    if (textEl) textEl.value = "";
+    if (extDraft.auto) {
+      setTimeout(function () { debateFollowUpAfterExternal(); }, 900);
+    } else {
+      pushToast("이어서 반박시키려면 🗣️ 버튼을 눌러 주세요");
+    }
+  }
+
+  function debateWrap() {    var d = debate;
     if (d.phase === "wrap") return;
     d.phase = "wrap";
     d.conclusion = d.conclusion || (d.crux ? "핵심 쟁점은 " + d.crux : "작게 시작하고 데이터로 확인한 뒤 확장");
@@ -4524,12 +5037,14 @@
     d.source = source;
     d.topic = title;
     d.venue = pick(DEBATE_VENUES);
-    d.parts = debateParticipants(source === "manual" ? 5 : (Math.random() < 0.55 ? 4 : 5));
+    debateAdvisorFlip = !debateAdvisorFlip;   /* 다음 토론은 다른 자문(클로드↔챗GPT)이 먼저 들어간다 */
+    d.parts = debateParticipants(source === "manual" ? 6 : (Math.random() < 0.5 ? 5 : 6));
     d.turns = [];
     d.queue = [];
     d.speaking = false;
     d.pendingApi = false;
     d.waitIdx = 0;
+    d.ext = [];
     d.crux = "";
     d.apiNote = "";
     d.apiModel = "";
@@ -4556,6 +5071,10 @@
         debateQueue({
           who: "research", short: "관련 자료부터 훑는 중", fx: "bulb", ms: 3600,
           full: "관련 자료를 먼저 확인하고 있습니다. 브레인 듀오의 분석이 오면 바로 이어받겠습니다."
+        });
+        /* 클로드·챗GPT가 참여한 경우, 브레인 분석 전에 각자의 관점을 먼저 짚는다 */
+        d.parts.forEach(function (c) {
+          if (c.id === "claude" || c.id === "chatgpt") debateQueue(advisorTurn(c.id, title));
         });
         askBrainForDebate(title);
       } else {
@@ -4620,7 +5139,7 @@
       d.turns.forEach(function (t) {
         var ch = debateChar(t.who);
         var col = ch ? (ch.pal.accent || ch.pal.hair) : "#8fd3ff";
-        html += '<div class="d-turn">';
+        html += '<div class="d-turn' + (t.ext ? " ext" : "") + '">';
         html += '<div class="d-who"><i style="background:' + col + '"></i>' + esc(t.name || (ch ? ch.name : t.who)) + "<time>" + esc(t.time) + "</time></div>";
         html += '<p class="d-say">' + esc(t.short) + "</p>";
         if (t.full && t.full !== t.short) html += '<div class="d-full">' + formatBrainText(t.full) + "</div>";
@@ -4634,6 +5153,30 @@
     }
 
     if (d.apiNote) html += '<p class="d-note">⚠ ' + esc(d.apiNote) + "</p>";
+
+    /* ── 외부 AI 답 옮기기 (붙여넣기 합동 토론) ── */
+    var extCount = (d.ext || []).length;
+    html += '<div class="p-sec d-ext-sec">';
+    html += '<h3>⇄ 외부 AI 답 옮기기' + (extCount ? " <span>" + extCount + "</span>" : "") + "</h3>";
+    html += '<p class="d-ext-hint">다른 AI(클로드·챗GPT·퍼플렉시티 등)가 쓴 답변을 그대로 붙여넣으면 <b>회의록에 외부 발언</b>으로 들어가고, 이어서 우리 비서들이 반박·보완합니다.' + (d.active ? "" : " (등록 시 새 합동 토론이 열립니다)") + "</p>";
+    html += '<button type="button" class="b-act" id="d-ext-toggle">' + (extDraft.open ? "▾ 입력 창 닫기" : "⇄ 외부 AI 답 옮기기") + "</button>";
+    html += '<div class="d-form" id="d-ext-form"' + (extDraft.open ? "" : " hidden") + ">";
+    html += '<label for="d-ext-name">외부 AI</label>';
+    html += '<select id="d-ext-name">';
+    EXTERNAL_AI_PRESETS.forEach(function (o) {
+      html += '<option value="' + esc(o.key) + '"' + (extDraft.name === o.key ? " selected" : "") + ">" + esc(o.label) + "</option>";
+    });
+    html += "</select>";
+    html += '<input id="d-ext-custom" type="text" maxlength="30" placeholder="직접 입력 (기타 선택 시)" autocomplete="off" value="' + esc(extDraft.custom || "") + '" />';
+    html += '<label for="d-ext-text">답변 붙여넣기</label>';
+    html += '<textarea id="d-ext-text" rows="5" maxlength="6000" placeholder="외부 AI가 쓴 답변을 그대로 붙여넣으세요 (최대 6,000자). 예) 결론부터 말하면 …">' + esc(extDraft.text || "") + "</textarea>";
+    html += '<label class="d-ext-check"><input type="checkbox" id="d-ext-auto"' + (extDraft.auto ? " checked" : "") + ' /> 등록 후 자동으로 우리 비서들 이어서 토론</label>';
+    html += '<div class="d-form-row">';
+    html += '<button type="button" class="b-mini-btn primary" id="d-ext-add">📥 회의록에 등록</button>';
+    html += '<button type="button" class="b-mini-btn" id="d-ext-reply">🗣️ 우리 비서들 이어서 반박/토론</button>';
+    html += "</div>";
+    html += '<p class="d-ext-hint">⚠ 실명·연락처 같은 개인정보는 붙여넣지 마세요. 이 페이지는 공개 주소입니다.</p>';
+    html += "</div></div>";
 
     if (!d.active) {
       html += '<div class="d-actions">';
@@ -4655,7 +5198,7 @@
       html += '<p class="d-wait">토론이 끝나면 회의록과 결론이 여기에 정리됩니다.</p>';
     }
 
-    html += '<p class="p-foot">자비스 사회 · 리서치 데이터 · 제미나이 Pro 전략 · 그록 120B 반박</p>';
+    html += '<p class="p-foot">자비스 사회 · 리서치 데이터 · 제미나이 Pro 전략 · 그록 120B 반박 · 클로드 전제 · 챗GPT 정리</p>';
     return html;
   }
 
@@ -4688,6 +5231,48 @@
     }
     var inner = panel.querySelector(".panel-inner");
     if (inner && debate.turns.length) setTimeout(function () { inner.scrollTop = inner.scrollHeight; }, 20);
+
+    /* ── 외부 AI 답 옮기기 입력부 ── */
+    var extToggle = document.getElementById("d-ext-toggle");
+    if (extToggle) extToggle.addEventListener("click", function () {
+      extDraft.open = !extDraft.open;
+      var form = document.getElementById("d-ext-form");
+      if (form) form.hidden = !extDraft.open;
+      extToggle.textContent = extDraft.open ? "▾ 입력 창 닫기" : "⇄ 외부 AI 답 옮기기";
+      if (extDraft.open) {
+        var t = document.getElementById("d-ext-text");
+        if (t) setTimeout(function () { t.focus(); }, 30);
+      }
+    });
+    var extName = document.getElementById("d-ext-name");
+    if (extName) extName.addEventListener("change", function () {
+      extDraft.name = extName.value;
+      var c = document.getElementById("d-ext-custom");
+      if (c) c.style.display = extName.value === "other" ? "block" : "none";
+      if (extName.value === "other" && c) c.focus();
+    });
+    var extCustom = document.getElementById("d-ext-custom");
+    if (extCustom) {
+      extCustom.style.display = extDraft.name === "other" ? "block" : "none";
+      extCustom.addEventListener("input", function () { extDraft.custom = extCustom.value; });
+    }
+    var extText = document.getElementById("d-ext-text");
+    if (extText) extText.addEventListener("input", function () { extDraft.text = extText.value; });
+    var extAuto = document.getElementById("d-ext-auto");
+    if (extAuto) extAuto.addEventListener("change", function () { extDraft.auto = !!extAuto.checked; });
+    var extAdd = document.getElementById("d-ext-add");
+    if (extAdd) extAdd.addEventListener("click", function () { submitExternalForm(); });
+    var extReply = document.getElementById("d-ext-reply");
+    if (extReply) extReply.addEventListener("click", function () {
+      var t = document.getElementById("d-ext-text");
+      if (t && String(t.value || "").trim()) {
+        extDraft.auto = false;
+        submitExternalForm();
+        setTimeout(function () { debateFollowUpAfterExternal(); }, 700);
+        return;
+      }
+      debateFollowUpAfterExternal();
+    });
   }
 
   /* ===================== 12. 입력 · 칩 · 터치 ===================== */

@@ -1114,5 +1114,32 @@ html[data-theme="light"] .d-form { background: #f7faff; }
 .d-sug:hover { background: rgba(201, 162, 255, .16); border-color: #b294ea; }
 html[data-theme="light"] .d-sug { background: #f4efff; border-color: #d7c6f5; }
 
+/* ── ⇄ 외부 AI 답 옮기기 (붙여넣기 합동 토론) ── */
+.d-ext-sec { padding-top: 4px; }
+.d-ext-hint {
+  margin: 4px 0 8px; font-size: 10.5px; line-height: 1.5;
+  color: var(--muted); word-break: keep-all;
+}
+.d-ext-hint b { color: #9ad8ff; font-weight: 800; }
+html[data-theme="light"] .d-ext-hint b { color: #2f6f9e; }
+.d-form select,
+.d-form textarea {
+  width: 100%; padding: 8px 10px;
+  border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--bg-2); color: var(--text);
+  font-family: var(--sans); font-size: 12px;
+  outline: none; resize: vertical;
+}
+.d-form textarea { min-height: 88px; line-height: 1.5; }
+.d-form select:focus,
+.d-form textarea:focus { border-color: #b294ea; box-shadow: 0 0 0 3px rgba(201, 162, 255, .16); }
+.d-ext-check {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 10.5px; color: var(--muted); cursor: pointer;
+}
+.d-ext-check input { width: auto; margin: 0; }
+.d-turn.ext { border-left-color: #3ddc97; }
+.d-turn.ext .d-who i { box-shadow: 0 0 0 2px rgba(61, 220, 151, .28); }
+
 html[data-layout="mobile"] .d-topic { font-size: 11.5px; }
 html[data-layout="mobile"] .d-say { font-size: 11.5px; }
