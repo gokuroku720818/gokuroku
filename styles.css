@@ -1403,3 +1403,17 @@ html[data-theme="light"] .sd-notes { background: #eef4fc; color: #24384c; }
 .sd-table th { background: rgba(127, 212, 255, .1); font-weight: 800; }
 
 html[data-layout="mobile"] .sd-body { padding: 2px 9px 11px; }
+.sd-notes pre {
+  margin: 6px 0 8px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: #060c14;
+  border: 1px solid var(--line);
+  overflow-x: auto;
+}
+html[data-theme="light"] .sd-notes pre { background: #e6eef8; }
+.sd-notes pre code {
+  background: transparent; padding: 0;
+  font-family: var(--mono); font-size: 9.5px; line-height: 1.5;
+  color: #a8ddff; white-space: pre;
+}

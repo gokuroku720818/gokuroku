@@ -133,7 +133,7 @@ data/status.enc.json  방·비서·업무·로그 데이터 (PBKDF2 + AES-GCM �
 data/status.json      공개용 안내 placeholder (실데이터 없음)
 index.html            (잠금 화면 포함)
 manifest.json         PWA 매니페스트
-sw.js                 오프라인 캐시 서비스 워커 (캐시 v50 · 새 버전은 배너에서 직접 적용)
+sw.js                 오프라인 캐시 서비스 워커 (캐시 v51 · 새 버전은 배너에서 직접 적용)
 icon*.png, icon.svg   앱 아이콘
 ```
 

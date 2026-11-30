@@ -3398,7 +3398,7 @@
      제목·목록·표·인용·구분선만 해석한다. */
   function mdToHTML(md) {
     var lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
-    var html = "", listTag = null, para = [], tableRows = [];
+    var html = "", listTag = null, para = [], tableRows = [], fence = null;
     var SEP = /^\|?[\s:|-]+\|?$/;
 
     function flushPara() { if (para.length) { html += "<p>" + para.join("<br/>") + "</p>"; para = []; } }
@@ -3412,6 +3412,12 @@
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
+      if (fence !== null) {
+        if (/^```/.test(line)) { html += '<pre><code>' + esc(fence.join("\n")) + "</code></pre>"; fence = null; }
+        else fence.push(lines[i]);
+        continue;
+      }
+      if (/^```/.test(line)) { flushAll(); fence = []; continue; }
       if (!line) { flushAll(); continue; }
 
       if (line.charAt(0) === "|") {
@@ -3458,6 +3464,7 @@
       para.push(mdInline(line));
     }
     flushAll();
+    if (fence !== null) html += '<pre><code>' + esc(fence.join("\n")) + "</code></pre>";
     return html || '<p class="p-hint">기록이 비어 있습니다.</p>';
   }
 
