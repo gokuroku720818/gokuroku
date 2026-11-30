@@ -37,8 +37,13 @@ function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true,
   return {
     storage, handlers, pending,
     async dispatch(type, event = {}) {
-      event.waitUntil = promise => pending.push(Promise.resolve(promise));
+      let dispatching = true;
+      event.waitUntil = promise => {
+        if (!dispatching) throw new Error("waitUntil called after event dispatch");
+        pending.push(Promise.resolve(promise));
+      };
       handlers.get(type)(event);
+      dispatching = false;
       await Promise.all(pending.splice(0));
       return event;
     }
@@ -68,4 +73,14 @@ test("HTTP error responses are not written into the app cache", async () => {
   assert.equal((await response).status, 503);
   const cache = worker.storage.get("jabis-office-v52");
   assert.equal(cache.entries.size, 0);
+});
+
+test("successful static asset responses are cached without late waitUntil calls", async () => {
+  const worker = createWorker({ fetchImpl: async () => ({ ok: true, status: 200, clone() { return { cached: true }; } }) });
+  const request = { method: "GET", url: "https://example.test/app/app.js", mode: "no-cors" };
+  let response;
+  await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+  assert.equal((await response).status, 200);
+  const cache = worker.storage.get("jabis-office-v52");
+  assert.equal(cache.entries.get(request.url).cached, true);
 });
