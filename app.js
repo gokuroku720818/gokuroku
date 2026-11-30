@@ -4722,11 +4722,12 @@
     return "jarvis";
   }
 
-  /* 열린 토론이 없으면 합동 토론 세션을 새로 열거나, 보관된 회의록을 이어받는다. */
+  /* 열린 토론이 없으면 합동 토론 세션을 새로 연다.
+     (이미 끝난 회의록은 그 주제와 섞이지 않도록 이어붙이지 않는다) */
   function ensureDebateForExternal() {
     var d = debate;
     if (d.active) return false;
-    var resume = d.turns.length > 0;
+    var resume = false;
     clearTimeout(d.timer);
     clearTimeout(d.apiTimer);
     clearTimeout(debateAutoTimer);
@@ -4736,22 +4737,20 @@
     d.active = true;
     d.phase = "gather";
     d.source = "external";
-    d.venue = d.venue || pick(DEBATE_VENUES);
+    d.venue = pick(DEBATE_VENUES);
     d.parts = debateParticipants(6);
     d.queue = [];
     d.speaking = false;
     d.pendingApi = false;
     d.waitIdx = 0;
-    if (!resume) {
-      d.turns = [];
-      d.ext = [];
-      d.crux = "";
-      d.conclusion = "";
-      d.apiNote = "";
-      d.apiModel = "";
-      d.api = null;
-      d.topic = "";
-    }
+    d.turns = [];
+    d.ext = [];
+    d.crux = "";
+    d.conclusion = "";
+    d.apiNote = "";
+    d.apiModel = "";
+    d.api = null;
+    d.topic = "";
     debateGather(function () {
       if (d.id !== id) return;
       d.phase = "talk";
