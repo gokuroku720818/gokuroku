@@ -1900,9 +1900,11 @@
     if (sit) {
       var k = o.working === false ? 0 : Math.sin(t * 8.5 + ph) * 0.55;
       drawArm(-1, -0.36, 6.2, k);
-      drawArm(1, 0.36, 6.2, -k);
+      if (greet) drawArm(1, -2.15 + Math.sin(t * 9.5) * 0.24, 6.2, 0);
+      else drawArm(1, 0.36, 6.2, -k);
     } else if (view === "side") {
-      drawArm(1, sw * -0.24, 6.6, 0);
+      if (greet) drawArm(1, -2.4 + Math.sin(t * 9.5) * 0.26, 6.6, 0);
+      else drawArm(1, sw * -0.24, 6.6, 0);
     } else {
       var wave = greet ? Math.sin(t * 9.5) * 0.26 : 0;
       drawArm(-1, sw * 0.24, 6.6, 0);
