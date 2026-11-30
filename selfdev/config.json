@@ -102,11 +102,51 @@
           "critic_review"
         ],
         "note": "유료 Anthropic API를 호출하지 않는다. 실제 모델 호출은 EXAONE max 또는 Gemini Flash가 담당한다."
+      },
+      "cohere": {
+        "provider": "cohere",
+        "model": "command-a-reasoning-08-2025",
+        "tier": "trial_free_only",
+        "roles": [
+          "critic",
+          "independent_verifier",
+          "evaluator"
+        ],
+        "required_secret": "COHERE_API_KEY",
+        "limits": {
+          "monthly_calls": 1000,
+          "requests_per_minute_per_model": 20
+        },
+        "reasoning": "native_command_a_reasoning",
+        "note": "Trial/evaluation tier only; do not use for commercial production without confirming provider terms."
+      },
+      "openrouter": {
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "tier": "free_models_only",
+        "roles": [
+          "red_team",
+          "independent_verifier",
+          "critic",
+          "evaluator"
+        ],
+        "required_secret": "OPENROUTER_API_KEY",
+        "constraints": {
+          "must_route_to_zero_price_models": true,
+          "record_resolved_model": true,
+          "allow_paid_fallback": false
+        },
+        "limits": {
+          "requests_per_minute": 20,
+          "requests_per_day_without_credits": 50
+        },
+        "note": "Dynamic free-model router; resolved model varies. Reject any non-zero-price route."
       }
     },
     "routing": {
       "chair": [
         "gemini",
+        "cohere",
         "exaone",
         "groq_gpt_oss"
       ],
@@ -117,12 +157,16 @@
       ],
       "critic": [
         "exaone",
+        "cohere",
         "gemini",
+        "openrouter",
         "groq_gpt_oss"
       ],
       "red_team": [
         "exaone",
+        "openrouter",
         "groq_gpt_oss",
+        "cohere",
         "gemini"
       ],
       "implementer": [
@@ -130,18 +174,24 @@
         "gemini"
       ],
       "independent_verifier": [
+        "cohere",
         "exaone",
+        "openrouter",
         "gemini",
         "groq_gpt_oss"
       ],
       "evaluator": [
         "gemini",
+        "cohere",
         "exaone",
+        "openrouter",
         "groq_gpt_oss"
       ],
       "require_distinct_implementer_and_verifier": true,
       "require_provider_identity_in_logs": true,
-      "never_silently_downgrade_reasoning": true
+      "never_silently_downgrade_reasoning": true,
+      "fail_closed_if_provider_pricing_unknown": true,
+      "no_paid_model_or_paid_fallback": true
     },
     "rules": [
       "agents_must_disagree_with_evidence_not_personality",
@@ -152,7 +202,10 @@
       "use_free_tier_models_only_and_never_fallback_to_paid_models",
       "record_actual_provider_model_and_reasoning_effort_for_each_call",
       "if_exaone_secret_missing_mark_exaone_unavailable_and_use_free_fallback",
-      "if_free_quota_exhausted_defer_or_noop_instead_of_paid_fallback"
+      "if_free_quota_exhausted_defer_or_noop_instead_of_paid_fallback",
+      "Cohere Command A Reasoning is trial-free but capped at 1000 calls/month; budget its use for high-value critic/verifier tasks.",
+      "OpenRouter must use only zero-price free routes; resolve and log the actual model and reject paid variants.",
+      "Never write API keys to repository files, prompts, logs, PRs, meeting minutes, or browser storage."
     ]
   },
   "recursive_learning": {
