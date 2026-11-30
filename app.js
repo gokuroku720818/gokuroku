@@ -1758,7 +1758,7 @@
     })();
     var st = ch ? statusOf(ch.id) : { dot: "idle", label: room.statusLabel || "–" };
     var tasks = room.tasks || [];
-    var logs = (session[id] || []).concat(room.logs || []);
+    var logs = (session[id] || []).concat(taskLogs(id)).concat(room.logs || []);
     var outs = room.outputs || [];
 
     var html = "";
