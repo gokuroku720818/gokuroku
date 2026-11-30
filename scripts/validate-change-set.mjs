@@ -61,9 +61,9 @@ export function findSecretPatterns(text) {
 }
 
 export function validateDiffBudget(numstat) {
-  const entries = String(numstat || "").split("\\n").filter(Boolean);
+  const entries = String(numstat || "").split("\n").filter(Boolean);
   const changed = entries.map(line => {
-    const [addedText, deletedText, path] = line.split("\\t");
+    const [addedText, deletedText, path] = line.split("\t");
     return {
       path,
       lines: (Number.parseInt(addedText, 10) || 0) + (Number.parseInt(deletedText, 10) || 0)
@@ -88,9 +88,11 @@ function main() {
   const base = process.argv[2] || "origin/main";
   let paths;
   let diff;
+  let numstat;
   try {
     paths = runGit(["diff", "--name-only", "--diff-filter=ACMR", base + "...HEAD"]).split("\n").filter(Boolean);
     diff = runGit(["diff", "--unified=0", base + "...HEAD", "--", ".", ":(exclude)data/status.enc.json"]);
+    numstat = runGit(["diff", "--numstat", base + "...HEAD", "--", ...RUNTIME_FILES]);
   } catch (error) {
     console.error("변경 파일 검증을 시작할 수 없습니다. 기준 브랜치와 전체 Git 이력을 확인하세요.");
     console.error(error.stderr?.toString() || error.message);
