@@ -50,10 +50,10 @@
     "chair": "gemini",
     "architect": "groq_gpt_oss",
     "implementer": "groq_gpt_oss",
-    "critic": "exaone_k_exaone_2_5_max",
-    "red_team": "openrouter_nemotron_free",
-    "independent_verifier": "cohere_command_a_plus_or_gemini",
-    "evaluator": "gemini_flash_3_8_high",
+    "critic": "exaone",
+    "red_team": "openrouter",
+    "independent_verifier": "cohere",
+    "evaluator": "gemini",
     "roster": {
       "gemini": {
         "provider": "google_gemini_api",
@@ -159,14 +159,6 @@
           ]
         },
         "note": "Static free model IDs mirror ai-debate-room's current tested configuration. Never use a paid variant."
-      },
-      "openrouter_nemotron_free": {
-        "provider": "openrouter",
-        "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "roles": [
-          "red_team"
-        ],
-        "required_secret": "OPENROUTER_API_KEY"
       }
     },
     "routing": {
@@ -185,7 +177,8 @@
       "red_team": [
         "openrouter",
         "exaone",
-        "groq_gpt_oss"
+        "cohere",
+        "gemini"
       ],
       "implementer": [
         "groq_gpt_oss",
@@ -210,7 +203,10 @@
       "no_paid_model_or_paid_fallback": true,
       "max_total_model_calls_per_cycle": 9,
       "max_concurrent_requests_per_provider": 1,
-      "quota_exhaustion_action": "skip_role_or_block_cycle_not_paid_fallback"
+      "quota_exhaustion_action": "skip_role_or_block_cycle_not_paid_fallback",
+      "require_red_team_distinct_from_implementer": true,
+      "require_critic_distinct_from_chair": true,
+      "independent_verifier_fallback_requires_unused_provider": true
     },
     "rules": [
       "agents_must_disagree_with_evidence_not_personality",
