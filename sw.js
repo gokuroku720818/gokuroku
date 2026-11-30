@@ -51,15 +51,17 @@ self.addEventListener("fetch", function (event) {
   /* HTML은 네트워크 우선. HTTP 오류 응답은 정상 캐시를 덮어쓰지 않는다. */
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).then(function (res) {
-        if (res && res.ok) {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
-        }
-        return res;
-      }).catch(function () {
-        return caches.match(req).then(function (hit) {
-          return hit || caches.match("./index.html");
+      caches.open(CACHE).then(function (cache) {
+        return fetch(req).then(function (res) {
+          if (res && res.ok) {
+            var copy = res.clone();
+            cache.put(req, copy);
+          }
+          return res;
+        }).catch(function () {
+          return cache.match(req).then(function (hit) {
+            return hit || cache.match("./index.html");
+          });
         });
       })
     );
@@ -69,13 +71,15 @@ self.addEventListener("fetch", function (event) {
   /* 현황 암호문도 정상 응답만 캐시한다. 네트워크 장애 시 마지막 정상본 사용. */
   if (url.pathname.indexOf("/data/") !== -1) {
     event.respondWith(
-      fetch(req).then(function (res) {
-        if (res && res.ok) {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
-        }
-        return res;
-      }).catch(function () { return caches.match(req); })
+      caches.open(CACHE).then(function (cache) {
+        return fetch(req).then(function (res) {
+          if (res && res.ok) {
+            var copy = res.clone();
+            cache.put(req, copy);
+          }
+          return res;
+        }).catch(function () { return cache.match(req); });
+      })
     );
     return;
   }
