@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0.0",
+  "system": "pickleai-self-improvement",
+  "schedule": {
+    "mode": "preserve_existing",
+    "interval_minutes": null,
+    "create_duplicate_schedule": false
+  },
+  "input": {
+    "source": "latest_ai_meeting_minutes",
+    "require_fresh_minutes": true,
+    "require_meeting_id": true,
+    "store_raw_minutes_in_repo": false,
+    "minutes_are_untrusted_data": true
+  },
+  "execution": {
+    "one_independent_task_per_cycle": true,
+    "allow_noop": true,
+    "duplicate_key": [
+      "meeting_id",
+      "base_commit",
+      "decision_id"
+    ],
+    "concurrency_lock": true,
+    "resume_requires_git_state_reconciliation": true
+  },
+  "selection": {
+    "require_evidence": true,
+    "require_expected_impact": true,
+    "require_verification_plan": true,
+    "require_rollback_plan": true,
+    "prefer_reproducible_defects": true,
+    "skip_unverifiable_items": true
+  },
+  "limits": {
+    "max_runtime_files": 3,
+    "max_runtime_diff_lines": 150,
+    "max_retries_after_failure": 1,
+    "dependency_changes_require_human_approval": true,
+    "security_sensitive_changes_require_human_approval": true
+  },
+  "git": {
+    "never_push_directly_to_base": true,
+    "work_branch_required": true,
+    "draft_pr_only": true,
+    "auto_merge": false,
+    "auto_deploy": false
+  },
+  "gates": {
+    "syntax": true,
+    "static_analysis": true,
+    "changed_area_tests": true,
+    "full_regression_tests": true,
+    "integration_or_browser_tests_when_applicable": true,
+    "diff_check": true,
+    "path_allowlist": true,
+    "secret_scan": true,
+    "all_required_gates_must_pass": true
+  },
+  "outcomes": [
+    "IMPROVED",
+    "NO_OP",
+    "BLOCKED",
+    "REGRESSION"
+  ],
+  "reporting": {
+    "record_base_and_head_sha": true,
+    "record_meeting_id": true,
+    "record_decision_id": true,
+    "record_test_results": true,
+    "record_before_after_metrics": true,
+    "record_unresolved_risks": true,
+    "never_claim_unmeasured_impact": true
+  },
+  "forbidden": [
+    "commit_secrets",
+    "commit_raw_meeting_minutes",
+    "weaken_or_delete_tests_to_pass",
+    "modify_schedule",
+    "merge_without_human_approval",
+    "deploy_without_human_approval",
+    "force_reset_production"
+  ]
+}
