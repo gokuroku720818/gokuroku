@@ -736,7 +736,7 @@ footer code { font-size: 10.5px; color: var(--muted); }
   .stat-next strong { font-size: 16px; }
 
   .map-card, .panel, .timeline-card, .notes-card { padding: 12px; border-radius: 16px; }
-  .room-name { font-size: 20px; }
+  .room-name { font-size: 21px; }
   .room-state { font-size: 12px; }
   .map-say {
   display: none;

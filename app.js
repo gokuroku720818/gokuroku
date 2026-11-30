@@ -358,9 +358,6 @@
         (state.filter === r.id) + '">' + esc(r.icon + " " + (r.short || r.name)) + "</button>";
     });
     el.filters.innerHTML = html;
-    el.filters.querySelectorAll("button").forEach(function (b) {
-      if (state.filter === b.getAttribute("data-filter")) b.style.setProperty("--accent", "var(--sky)");
-    });
   }
 
   function renderTimeline(nowK) {
