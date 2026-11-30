@@ -3,6 +3,8 @@ name: Quality Gates
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main, "hardening/**"]
   workflow_dispatch:
 
 permissions:
@@ -43,8 +45,19 @@ jobs:
       - name: Run all unit and browser smoke tests
         run: node --test tests/*.test.mjs
 
+      - name: Select comparison base
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "BASE_REF=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
+          elif [[ "${{ github.ref_name }}" == "main" ]]; then
+            echo "BASE_REF=HEAD^" >> "$GITHUB_ENV"
+          else
+            echo "BASE_REF=origin/main" >> "$GITHUB_ENV"
+          fi
+
       - name: Check whitespace errors
-        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+        run: git diff --check "$BASE_REF...HEAD"
 
       - name: Enforce changed-file allowlist and secret patterns
-        run: node scripts/validate-change-set.mjs "origin/${{ github.base_ref }}"
+        run: node scripts/validate-change-set.mjs "$BASE_REF"
