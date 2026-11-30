@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { classifyPath, validatePaths, findSecretPatterns } from "../scripts/validate-change-set.mjs";
+
+test("allows only intended application and engineering paths", () => {
+  const paths = [
+    "app.js", "index.html", "sw.js", "styles.css",
+    "data/status.enc.json", "tests/smoke.test.mjs",
+    "scripts/validate-change-set.mjs", ".github/workflows/quality-gates.yml",
+    "docs/security/hardening.md", "README.md"
+  ];
+  assert.deepEqual(validatePaths(paths), []);
+});
+
+test("blocks plaintext state, environment files, credentials and raw meeting artifacts", () => {
+  const paths = [
+    "data/status.json", ".env", ".env.production",
+    "handoffs/meeting-raw-20261201.json", "secrets/provider.json",
+    "private-key.pem", ".config/gemini-api/config.yaml"
+  ];
+  const violations = validatePaths(paths);
+  assert.equal(violations.length, paths.length);
+  assert.match(violations.map(x => x.reason).join(" "), /민감/);
+});
+
+test("rejects paths outside the explicit allowlist", () => {
+  assert.equal(classifyPath("random.txt").allowed, false);
+  assert.equal(classifyPath("node_modules/pkg/index.js").allowed, false);
+});
+
+test("detects common provider tokens and private-key blocks", () => {
+  assert.equal(findSecretPatterns("const token = 'ghp_123456789012345678901234567890123456';").length > 0, true);
+  assert.equal(findSecretPatterns("-----BEGIN PRIVATE KEY-----").length > 0, true);
+  assert.deepEqual(findSecretPatterns("const label = 'hello world';"), []);
+});
