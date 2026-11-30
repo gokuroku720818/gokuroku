@@ -26,6 +26,10 @@ const SENSITIVE_PATHS = [
   { pattern: /(^|\/)node_modules(\/|$)/i, reason: "생성 의존성 디렉터리는 커밋 금지" }
 ];
 
+const RUNTIME_FILES = ["app.js", "index.html", "styles.css", "sw.js", "manifest.json"];
+const MAX_RUNTIME_FILES_PER_CHANGE = 3;
+const MAX_RUNTIME_DIFF_LINES = 150;
+
 const SECRET_PATTERNS = [
   ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/],
   ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/],
@@ -56,6 +60,26 @@ export function findSecretPatterns(text) {
   return SECRET_PATTERNS.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
 }
 
+export function validateDiffBudget(numstat) {
+  const entries = String(numstat || "").split("\\n").filter(Boolean);
+  const changed = entries.map(line => {
+    const [addedText, deletedText, path] = line.split("\\t");
+    return {
+      path,
+      lines: (Number.parseInt(addedText, 10) || 0) + (Number.parseInt(deletedText, 10) || 0)
+    };
+  }).filter(item => RUNTIME_FILES.includes(item.path));
+  const totalLines = changed.reduce((sum, item) => sum + item.lines, 0);
+  const errors = [];
+  if (changed.length > MAX_RUNTIME_FILES_PER_CHANGE) {
+    errors.push(`런타임 파일 변경 ${changed.length}개: 최대 ${MAX_RUNTIME_FILES_PER_CHANGE}개까지 허용`);
+  }
+  if (totalLines > MAX_RUNTIME_DIFF_LINES) {
+    errors.push(`런타임 diff ${totalLines}줄: 최대 ${MAX_RUNTIME_DIFF_LINES}줄까지 허용`);
+  }
+  return errors;
+}
+
 function runGit(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
@@ -75,9 +99,11 @@ function main() {
 
   const violations = validatePaths(paths);
   const secrets = findSecretPatterns(diff);
-  if (violations.length || secrets.length) {
+  const budgetErrors = validateDiffBudget(numstat);
+  if (violations.length || secrets.length || budgetErrors.length) {
     for (const item of violations) console.error(`차단: ${item.path} — ${item.reason}`);
     for (const name of secrets) console.error(`차단: 변경 diff에서 민감 토큰 패턴 감지 (${name})`);
+    for (const error of budgetErrors) console.error(`차단: ${error}`);
     process.exit(1);
   }
   console.log(`변경 경로 ${paths.length}개: 허용 목록 및 기본 시크릿 패턴 검사 통과`);
