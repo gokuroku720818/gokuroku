@@ -1,5 +1,6 @@
-/* 자비스 비서실 — 픽셀 오피스 · 오프라인에서도 열리도록 하는 서비스 워커 */
-var CACHE = "jabis-office-v51";
+/* 자비스 비서실 — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
+var CACHE_PREFIX = "jabis-office-";
+var CACHE = CACHE_PREFIX + "v52";
 var ASSETS = [
   "./",
   "./index.html",
@@ -13,14 +14,13 @@ var ASSETS = [
   "./data/status.enc.json"
 ];
 
-/* 새 서비스 워커는 스스로 활성화하지 않는다.
-   화면이 "새 버전이 준비됐어요" 배너에서 사용자가 새로고침을 누를 때만 넘어간다. */
+/* 필수 자산 설치가 실패하면 새 캐시를 지우고 설치를 실패시켜 기존 워커를 유지한다. */
 self.addEventListener("install", function (event) {
-  event.waitUntil(
-    caches.open(CACHE).then(function (cache) {
-      return cache.addAll(ASSETS).catch(function () { /* 일부 실패해도 설치는 계속 */ });
-    })
-  );
+  event.waitUntil(caches.open(CACHE).then(function (cache) {
+    return cache.addAll(ASSETS).catch(function (error) {
+      return caches.delete(CACHE).then(function () { throw error; });
+    });
+  }));
 });
 
 self.addEventListener("message", function (event) {
@@ -30,13 +30,12 @@ self.addEventListener("message", function (event) {
 });
 
 self.addEventListener("activate", function (event) {
-  event.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (k) {
-        if (k !== CACHE) return caches.delete(k);
-      }));
-    }).then(function () { return self.clients.claim(); })
-  );
+  event.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.map(function (key) {
+      if (key.indexOf(CACHE_PREFIX) === 0 && key !== CACHE) return caches.delete(key);
+      return Promise.resolve(false);
+    }));
+  }).then(function () { return self.clients.claim(); }));
 });
 
 self.addEventListener("fetch", function (event) {
@@ -45,48 +44,44 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // 문서(HTML)는 항상 새 것을 먼저 — 캐시에 갇힌 옛 화면을 보여 주지 않는다
+  /* HTML은 네트워크 우선. 정상 응답만 캐시하고 네트워크 장애 때 마지막 정상본을 쓴다. */
   if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        return res;
-      }).catch(function () {
-        return caches.match(req).then(function (hit) {
-          return hit || caches.match("./index.html");
-        });
-      })
-    );
-    return;
-  }
-
-  // 현황 데이터는 항상 새 것을 먼저, 실패하면 캐시
-  if (url.pathname.indexOf("/data/") !== -1) {
-    event.respondWith(
-      fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        return res;
-      }).catch(function () { return caches.match(req); })
-    );
-    return;
-  }
-
-  // 나머지는 캐시를 먼저 보여 주고, 뒤에서 새 파일로 조용히 갱신 (stale-while-revalidate)
-  event.respondWith(
-    caches.match(req).then(function (hit) {
-      var network = fetch(req).then(function (res) {
-        if (res && res.status === 200) {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+    event.respondWith(caches.open(CACHE).then(function (cache) {
+      return fetch(req).then(function (res) {
+        if (res && res.ok) {
+          return cache.put(req, res.clone()).catch(function () {}).then(function () { return res; });
         }
         return res;
       }).catch(function () {
-        if (req.mode === "navigate") return caches.match("./index.html");
-        return hit;
+        return cache.match(req).then(function (hit) {
+          return hit || cache.match(new URL("./index.html", self.registration.scope).toString());
+        });
       });
+    }));
+    return;
+  }
+
+  /* 현황 암호문은 정상 응답만 캐시한다. */
+  if (url.pathname.indexOf("/data/") !== -1) {
+    event.respondWith(caches.open(CACHE).then(function (cache) {
+      return fetch(req).then(function (res) {
+        if (res && res.ok) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
+        return res;
+      }).catch(function () { return cache.match(req); });
+    }));
+    return;
+  }
+
+  /* 정적 자산은 앱 전용 캐시의 cache-first + stale-while-revalidate. */
+  event.respondWith(caches.open(CACHE).then(function (cache) {
+    return cache.match(req).then(function (hit) {
+      var network = fetch(req).then(function (res) {
+        if (res && res.status === 200) {
+          return cache.put(req, res.clone()).catch(function () {}).then(function () { return res; });
+        }
+        return res;
+      }).catch(function () { return hit; });
       return hit || network;
-    })
-  );
+    });
+  }));
 });

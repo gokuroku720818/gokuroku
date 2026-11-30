@@ -1,0 +1,67 @@
+name: Quality Gates
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "hardening/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Static + browser safety checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install browser test runner
+        run: npm install --no-save --no-package-lock playwright
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check sw.js
+          node --check scripts/validate-change-set.mjs
+          node --check scripts/validate-encrypted-status.mjs
+
+      - name: Validate encrypted public status payload
+        run: node scripts/validate-encrypted-status.mjs data/status.enc.json
+
+      - name: Run all unit and browser smoke tests
+        run: node --test tests/*.test.mjs
+
+      - name: Select comparison base
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "BASE_REF=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
+          elif [[ "${{ github.ref_name }}" == "main" ]]; then
+            echo "BASE_REF=HEAD^" >> "$GITHUB_ENV"
+          else
+            echo "BASE_REF=origin/main" >> "$GITHUB_ENV"
+          fi
+
+      - name: Check whitespace errors
+        run: git diff --check "$BASE_REF...HEAD"
+
+      - name: Enforce changed-file allowlist and secret patterns
+        run: node scripts/validate-change-set.mjs "$BASE_REF"

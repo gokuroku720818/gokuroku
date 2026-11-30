@@ -48,11 +48,31 @@
   var lockBusy = false;
   var officeStarted = false;
 
+  /* 비밀번호와 복호화된 현황은 브라우저 재시작 이후 남지 않도록 탭 세션에만 보관한다.
+     기존 localStorage 비밀번호는 최초 실행 시 sessionStorage로 1회 이전 후 제거한다. */
   function getPass() {
-    try { return localStorage.getItem(PASS_KEY) || ""; } catch (e) { return ""; }
+    try {
+      var current = sessionStorage.getItem(PASS_KEY) || "";
+      if (current) {
+        localStorage.removeItem(PASS_KEY);
+        localStorage.removeItem(CACHE_KEY);
+        return current;
+      }
+      var legacy = localStorage.getItem(PASS_KEY) || "";
+      if (legacy) sessionStorage.setItem(PASS_KEY, legacy);
+      localStorage.removeItem(PASS_KEY);
+      localStorage.removeItem(CACHE_KEY);
+      return legacy;
+    } catch (e) { return ""; }
   }
-  function setPass(p) { try { localStorage.setItem(PASS_KEY, p); } catch (e) {} }
-  function dropPass() { try { localStorage.removeItem(PASS_KEY); } catch (e) {} }
+  function setPass(p) {
+    try { sessionStorage.setItem(PASS_KEY, p); } catch (e) {}
+    try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
+  }
+  function dropPass() {
+    try { sessionStorage.removeItem(PASS_KEY); } catch (e) {}
+    try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
+  }
 
   function lockMessage(text) {
     if (!lockErr) return;
@@ -2808,7 +2828,6 @@
       .then(function (env) { return decryptStatus(key, env); })
       .then(function (j) {
         data = j;
-        try { localStorage.setItem(CACHE_KEY, JSON.stringify(j)); } catch (e) {}
         statusLoad = { mode: "live", reason: "", at: Date.now() };
         return j;
       })
@@ -2819,14 +2838,8 @@
         if (/OperationError|DataError|InvalidAccess/.test(name) || /decrypt|aes-gcm|pbkdf/i.test(msg)) reason = "decrypt";
         else if (/^HTTP \d+/.test(msg)) reason = "http";
         else if (name === "SyntaxError") reason = "format";
-        try {
-          var raw = localStorage.getItem(CACHE_KEY);
-          if (raw) {
-            data = JSON.parse(raw);
-            statusLoad = { mode: "cached", reason: reason, at: Date.now() };
-            return data;
-          }
-        } catch (e) {}
+        /* 복호화된 현황을 localStorage에 저장하지 않는다.
+           오프라인 데이터는 서비스 워커가 보관한 암호문을 현재 탭의 비밀번호로 복호화한다. */
         data = null;
         statusLoad = { mode: "empty", reason: reason, at: Date.now() };
         return null;
