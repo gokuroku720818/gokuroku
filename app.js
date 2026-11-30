@@ -2795,24 +2795,71 @@
     return null;
   }
 
+  /* 현황 로드 상태 — 화면이 '실시간 / 저장된 사본 / 비었음'을 구분해 말할 수 있게 한다.
+     1차 회의에서 미뤄 둔 '복호화·로드 실패 시 피드백 0' 항목을 2차에서 처리. */
+  var statusLoad = { mode: "unknown", reason: "", at: 0 };
+
   function loadStatus(pw) {
     var key = pw || getPass();
     if (!key) return Promise.resolve(null);
+    statusLoad = { mode: "loading", reason: statusLoad.reason || "", at: Date.now() };
     return fetch(STATUS_URL + "?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (env) { return decryptStatus(key, env); })
       .then(function (j) {
         data = j;
         try { localStorage.setItem(CACHE_KEY, JSON.stringify(j)); } catch (e) {}
+        statusLoad = { mode: "live", reason: "", at: Date.now() };
         return j;
       })
-      .catch(function () {
+      .catch(function (err) {
+        var name = (err && err.name) || "";
+        var msg = String((err && err.message) || err || "");
+        var reason = "network";
+        if (/OperationError|DataError|InvalidAccess/.test(name) || /decrypt|aes-gcm|pbkdf/i.test(msg)) reason = "decrypt";
+        else if (/^HTTP \d+/.test(msg)) reason = "http";
+        else if (name === "SyntaxError") reason = "format";
         try {
           var raw = localStorage.getItem(CACHE_KEY);
-          if (raw) { data = JSON.parse(raw); return data; }
+          if (raw) {
+            data = JSON.parse(raw);
+            statusLoad = { mode: "cached", reason: reason, at: Date.now() };
+            return data;
+          }
         } catch (e) {}
+        data = null;
+        statusLoad = { mode: "empty", reason: reason, at: Date.now() };
         return null;
       });
+  }
+
+  function statusReasonText(reason) {
+    if (reason === "decrypt") return "현황 자료를 열지 못했어요 · 암호 키 확인이 필요합니다";
+    if (reason === "http") return "현황 자료를 받지 못했어요 · 서버 응답 오류";
+    if (reason === "format") return "현황 자료 형식이 맞지 않아 열지 못했어요";
+    return "현황 자료를 받지 못했어요 · 네트워크를 확인해 주세요";
+  }
+
+  /* 로드 결과를 화면에 알린다. 말없이 빈 화면/옛 화면을 보여 주지 않는다. */
+  function reportStatusLoad(muteToast) {
+    var bar = $("load-bar");
+    var txt = $("load-bar-text");
+    if (statusLoad.mode === "empty") {
+      if (bar) bar.hidden = false;
+      if (txt) txt.textContent = statusReasonText(statusLoad.reason);
+      paintFreshness();
+      return;
+    }
+    if (bar) bar.hidden = true;
+    if (statusLoad.mode === "cached") {
+      paintFreshness();
+      if (!muteToast) {
+        pushToast("최신 현황을 받지 못해 저장된 화면을 보여드려요");
+        addLive("현황 새로고침 실패 · 저장된 화면 표시", "warn");
+      }
+      return;
+    }
+    paintFreshness();
   }
 
   /* ===================== 8. HUD ===================== */
@@ -2836,7 +2883,9 @@
   var soundBtn = $("sound-btn");
 
   function paintSound() {
-    soundBtn.textContent = soundOn ? "🔊" : "🔇";
+    var ic = soundBtn.querySelector(".ti");
+    if (ic) ic.textContent = soundOn ? "🔊" : "🔇";
+    else soundBtn.textContent = soundOn ? "🔊" : "🔇";
     soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
     soundBtn.setAttribute("aria-label", soundOn ? "사운드 끄기" : "사운드 켜기");
   }
@@ -2864,13 +2913,16 @@
     try { localStorage.setItem(SOUND_KEY, soundOn ? "1" : "0"); } catch (e) {}
     paintSound();
     if (soundOn) { blip(660, 0.08); setTimeout(function () { blip(880, 0.08); }, 90); }
+    if (typeof closeToolsMenu === "function") closeToolsMenu();
   });
 
   /* 테마 */
   var themeBtn = $("theme-btn");
   function paintTheme() {
     var light = document.documentElement.dataset.theme === "light";
-    themeBtn.textContent = light ? "☀️" : "🌙";
+    var ic = themeBtn.querySelector(".ti");
+    if (ic) ic.textContent = light ? "☀️" : "🌙";
+    else themeBtn.textContent = light ? "☀️" : "🌙";
     themeBtn.setAttribute("aria-label", light ? "어두운 테마로" : "밝은 테마로");
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", light ? "#e9eef6" : "#0b0f18");
@@ -2882,6 +2934,7 @@
     try { localStorage.setItem(THEME_KEY, cur); } catch (e) {}
     paintTheme();
     blip(520, 0.07);
+    if (typeof closeToolsMenu === "function") closeToolsMenu();
   });
 
   /* 새로고침 */
@@ -2889,12 +2942,38 @@
     pushToast("현황을 새로 불러오는 중…");
     loadStatus(getPass()).then(function () {
       paintData();
+      reportStatusLoad(true);
       loadTasks(function (ok) {
-        pushToast(ok ? "현황 · 작업함 갱신 완료" : "현황 갱신 완료 (작업함 연결 지연)");
+        if (statusLoad.mode === "cached") pushToast("최신 현황을 받지 못해 저장된 화면을 봅니다");
+        else if (statusLoad.mode === "empty") pushToast(statusReasonText(statusLoad.reason));
+        else pushToast(ok ? "현황 · 작업함 갱신 완료" : "현황 갱신 완료 (작업함 연결 지연)");
       });
       blip(720, 0.07);
     });
   });
+
+  /* 현황 자료를 못 불러왔을 때 뜨는 경고줄 — 말없이 빈 화면을 두지 않는다 */
+  var loadRetry = $("load-retry");
+  var loadClose = $("load-close");
+  if (loadRetry) {
+    loadRetry.addEventListener("click", function () {
+      loadRetry.disabled = true;
+      loadRetry.textContent = "다시 받는 중…";
+      loadStatus(getPass()).then(function (d) {
+        loadRetry.disabled = false;
+        loadRetry.textContent = "다시 시도";
+        paintData();
+        if (d) { reportStatusLoad(true); pushToast("현황 자료를 다시 불러왔습니다"); buildMobileStatus(); }
+        else { reportStatusLoad(true); pushToast(statusReasonText(statusLoad.reason)); }
+      });
+    });
+  }
+  if (loadClose) {
+    loadClose.addEventListener("click", function () {
+      var bar = $("load-bar");
+      if (bar) bar.hidden = true;
+    });
+  }
 
   /* ===================== 8.5 작업함(시트 연동) ===================== */
 
@@ -3283,6 +3362,231 @@
     g.restore();
   }
 
+  /* ===================== 9-b. 자가발전 회의록 ===================== */
+  /* status.enc.json 의 selfImprovements 에 쌓인 회의 기록을 읽어 보여 준다.
+     스케줄 루프(3시간 간격)가 새 회차를 이 목록 맨 앞에 넣으면 그대로 반영된다. */
+
+  var sdOpenRound = null;   /* 펼쳐 둔 회의 카드 (null = 최신 회차) */
+  var sdOpenNotes = {};     /* 회차 -> 회의록 전문 펼침 여부 */
+
+  function selfdevMeetings() {
+    if (!data) return [];
+    var s = data.selfImprovements || data.selfDev || data.selfimprovements;
+    var list = null;
+    if (Object.prototype.toString.call(s) === "[object Array]") list = s;
+    else if (s && Object.prototype.toString.call(s.meetings) === "[object Array]") list = s.meetings;
+    if (!list || !list.length) return [];
+    return list.slice().sort(function (a, b) { return (Number(b && b.round) || 0) - (Number(a && a.round) || 0); });
+  }
+
+  function sdWhen(v) {
+    var d = v ? new Date(v) : null;
+    if (!d || isNaN(d.getTime())) return v || "";
+    var p = kstParts(d);
+    if (!p) return v;
+    return p.month + "/" + p.day + " " + (p.hour === "24" ? "00" : p.hour) + ":" + p.minute;
+  }
+
+  function mdInline(s) {
+    var out = esc(s);
+    out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return out;
+  }
+
+  /* 회의록 전문(마크다운) → 안전한 HTML. 원문 HTML은 이스케이프하고
+     제목·목록·표·인용·구분선만 해석한다. */
+  function mdToHTML(md) {
+    var lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    var html = "", listTag = null, para = [], tableRows = [];
+    var SEP = /^\|?[\s:|-]+\|?$/;
+
+    function flushPara() { if (para.length) { html += "<p>" + para.join("<br/>") + "</p>"; para = []; } }
+    function flushList() { if (listTag) { html += "</" + listTag + ">"; listTag = null; } }
+    function flushTable() {
+      if (!tableRows.length) return;
+      html += '<div class="sd-table"><table>' + tableRows.join("") + "</table></div>";
+      tableRows = [];
+    }
+    function flushAll() { flushPara(); flushList(); flushTable(); }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) { flushAll(); continue; }
+
+      if (line.charAt(0) === "|") {
+        if (SEP.test(line)) continue;
+        flushPara(); flushList();
+        var cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
+        var isHead = i + 1 < lines.length && SEP.test(lines[i + 1].trim());
+        tableRows.push("<tr>" + cells.map(function (c) {
+          var v = mdInline(c.trim());
+          return isHead ? "<th>" + v + "</th>" : "<td>" + v + "</td>";
+        }).join("") + "</tr>");
+        continue;
+      }
+      flushTable();
+
+      var h = line.match(/^(#{1,4})\s+(.+)$/);
+      if (h) {
+        flushAll();
+        var lv = Math.min(6, h[1].length + 2);
+        html += "<h" + lv + ">" + mdInline(h[2]) + "</h" + lv + ">";
+        continue;
+      }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { flushAll(); html += "<hr/>"; continue; }
+      if (line.charAt(0) === ">") {
+        flushPara(); flushList();
+        html += "<blockquote>" + mdInline(line.replace(/^>\s?/, "")) + "</blockquote>";
+        continue;
+      }
+      var ul = line.match(/^[-*•]\s+(.+)$/);
+      if (ul) {
+        flushPara();
+        if (listTag !== "ul") { flushList(); html += "<ul>"; listTag = "ul"; }
+        html += "<li>" + mdInline(ul[1]) + "</li>";
+        continue;
+      }
+      var ol = line.match(/^\d+[.)]\s+(.+)$/);
+      if (ol) {
+        flushPara();
+        if (listTag !== "ol") { flushList(); html += "<ol>"; listTag = "ol"; }
+        html += "<li>" + mdInline(ol[1]) + "</li>";
+        continue;
+      }
+      if (listTag) flushList();
+      para.push(mdInline(line));
+    }
+    flushAll();
+    return html || '<p class="p-hint">기록이 비어 있습니다.</p>';
+  }
+
+  function sdPartLabel(p) {
+    if (!p) return "";
+    if (typeof p === "string") return p;
+    return p.name || p.speaker || "";
+  }
+
+  function selfdevHTML() {
+    var list = selfdevMeetings();
+    var html = "";
+    html += '<div class="p-head">';
+    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:22px">🧬</span>';
+    html += '<div class="p-title"><h2>자가발전 회의록</h2><p>4개 엔진 · 재귀 자기개선 루프</p></div>';
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
+    html += "</div>";
+
+    if (!list.length) {
+      html += '<div class="p-state idle"><span class="live-dot"></span>아직 기록이 없습니다</div>';
+      html += '<p class="p-hint">자가발전 루프가 3시간 간격으로 회의를 열면 회의록 전문이 여기에 쌓입니다. 잠금을 해제한 화면에서만 열립니다.</p>';
+      return html + '<p class="p-foot">기록은 암호화된 현황 자료(status) 안에 보관됩니다.</p>';
+    }
+
+    var latest = list[0];
+    var commits = (latest && latest.commits) || [];
+    html += '<div class="p-state"><span class="live-dot"></span>' +
+      esc((latest.round || "?") + "차 완료") +
+      (commits.length ? " · 커밋 " + esc(commits[0]) : "") +
+      (latest.finishedAt ? " · " + esc(sdWhen(latest.finishedAt)) : "") + "</div>";
+
+    var loopInfo = (data.selfImprovements && data.selfImprovements.updatedAt) || null;
+    html += '<p class="p-now">' + esc("회의 " + list.length + "회 기록 · 3시간 간격으로 계속") +
+      (loopInfo ? esc(" · 갱신 " + sdWhen(loopInfo)) : "") + "</p>";
+
+    list.forEach(function (m, idx) {
+      var round = m.round || (list.length - idx);
+      var open = sdOpenRound === null ? idx === 0 : Number(sdOpenRound) === Number(round);
+      var notesOpen = !!sdOpenNotes[round];
+      var parts = m.participants || [];
+      html += '<article class="sd-meet' + (open ? " open" : "") + '" data-round="' + esc(round) + '">';
+      html += '<button class="sd-head" type="button" data-sd-toggle="' + esc(round) + '" aria-expanded="' + (open ? "true" : "false") + '">';
+      html += '<span class="sd-badge">' + esc(round) + '차</span>';
+      html += '<span class="sd-htext"><strong>' + esc(m.title || (round + "차 자가발전 회의")) + '</strong>';
+      html += '<em>' + esc(sdWhen(m.startedAt || m.date)) + (m.durationText ? " · " + esc(m.durationText) : "") +
+        (parts.length ? " · " + parts.length + "개 엔진" : "") + "</em></span>";
+      html += '<span class="sd-caret" aria-hidden="true">▾</span>';
+      html += "</button>";
+
+      if (open) {
+        html += '<div class="sd-body">';
+        if (m.agenda) html += '<p class="sd-agenda"><b>안건</b> ' + esc(m.agenda) + "</p>";
+        if (parts.length) {
+          html += '<div class="sd-parts">';
+          parts.forEach(function (p) {
+            var name = sdPartLabel(p);
+            if (!name) return;
+            var model = (p && p.model) ? p.model : "";
+            html += '<span class="sd-part"><b>' + esc(name) + "</b>" + (model ? '<i>' + esc(model) + "</i>" : "") + "</span>";
+          });
+          html += "</div>";
+        }
+        var sum = m.summary || [];
+        if (sum.length) {
+          html += '<ul class="sd-sum">';
+          sum.forEach(function (s) { html += "<li>" + esc(s) + "</li>"; });
+          html += "</ul>";
+        }
+        var dec = m.decisions || [];
+        if (dec.length) {
+          html += '<div class="sd-dec"><h4>확정 범위</h4><ol>';
+          dec.forEach(function (d) {
+            if (typeof d === "string") { html += "<li>" + esc(d) + "</li>"; return; }
+            html += "<li><strong>" + esc(d.what || d.title || "") + "</strong>";
+            if (d.file) html += '<span class="sd-file">' + esc(d.file) + "</span>";
+            if (d.criteria) html += '<em class="sd-crit">검증 · ' + esc(d.criteria) + "</em>";
+            html += "</li>";
+          });
+          html += "</ol></div>";
+        }
+        if (commits.length) {
+          html += '<div class="sd-commits">커밋 ';
+          commits.forEach(function (c) { html += "<code>" + esc(c) + "</code> "; });
+          html += "</div>";
+        }
+        if (m.notes) {
+          html += '<button class="sd-note-btn" type="button" data-sd-notes="' + esc(round) + '" aria-expanded="' + (notesOpen ? "true" : "false") + '">' +
+            (notesOpen ? "📄 회의록 전문 접기" : "📄 회의록 전문 보기") + "</button>";
+          html += '<div class="sd-notes" data-sd-body="' + esc(round) + '"' + (notesOpen ? "" : " hidden") + ">" +
+            mdToHTML(m.notes) + "</div>";
+        }
+        html += "</div>";
+      }
+      html += "</article>";
+    });
+
+    html += '<p class="p-foot">회의는 4개 엔진(제미나이 · 클로드 페르소나 · 챗GPT 페르소나 · 자비스/그록)이 실제로 응답합니다. 새 회차는 자동으로 맨 위에 쌓입니다.</p>';
+    return html;
+  }
+
+  function bindSelfdevPanelEvents() {
+    var heads = panelBody.querySelectorAll("[data-sd-toggle]");
+    for (var i = 0; i < heads.length; i++) {
+      (function (el) {
+        el.addEventListener("click", function () {
+          var r = el.getAttribute("data-sd-toggle");
+          sdOpenRound = (sdOpenRound !== null && String(sdOpenRound) === String(r)) ? -1 : Number(r);
+          renderPanel();
+          blip(660, 0.04);
+        });
+      })(heads[i]);
+    }
+    var noteBtns = panelBody.querySelectorAll("[data-sd-notes]");
+    for (var j = 0; j < noteBtns.length; j++) {
+      (function (el) {
+        el.addEventListener("click", function () {
+          var r = el.getAttribute("data-sd-notes");
+          var body = panelBody.querySelector('[data-sd-body="' + r + '"]');
+          var next = !(body && !body.hidden);
+          sdOpenNotes[r] = next;
+          if (body) body.hidden = !next;
+          el.setAttribute("aria-expanded", next ? "true" : "false");
+          el.textContent = next ? "📄 회의록 전문 접기" : "📄 회의록 전문 보기";
+          blip(700, 0.04);
+        });
+      })(noteBtns[j]);
+    }
+  }
+
   function renderPanel() {
     if (!sel) {
       panelBody.innerHTML = '<p class="p-empty">방이나 비서를 누르면 상세 정보가 여기에 표시됩니다.</p>';
@@ -3296,6 +3600,9 @@
     } else if (sel.type === "brain") {
       panelBody.innerHTML = brainHTML();
       bindBrainPanelEvents();
+    } else if (sel.type === "selfdev") {
+      panelBody.innerHTML = selfdevHTML();
+      bindSelfdevPanelEvents();
     } else if (sel.type === "debate") {
       panelBody.innerHTML = debateHTML();
       bindDebatePanelEvents();
@@ -3310,7 +3617,7 @@
 
   function openPanel(target) {
     sel = target;
-    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "debate")));
+    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "debate" || target.type === "selfdev")));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -3348,6 +3655,42 @@
       closePanel();
     }
   });
+
+  /* 자가발전 회의록 패널 버튼 */
+  var selfdevBtn = $("selfdev-btn");
+  if (selfdevBtn) {
+    selfdevBtn.addEventListener("click", function () {
+      openPanel({ type: "selfdev", id: "selfdev" });
+      blip(860, 0.05);
+    });
+  }
+
+  /* 도구 더보기 메뉴 — 상단 툴 8개를 유지하려고 사운드·테마를 메뉴로 옮겼다
+     (2차 회의 합의: 9번째 버튼을 밀어 넣지 말고 메뉴로 정리). */
+  var moreBtn = $("more-btn");
+  var toolsMenu = $("tools-menu");
+  function closeToolsMenu() {
+    if (!toolsMenu || toolsMenu.hidden) return;
+    toolsMenu.hidden = true;
+    if (moreBtn) moreBtn.setAttribute("aria-expanded", "false");
+  }
+  if (moreBtn && toolsMenu) {
+    moreBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      var willOpen = toolsMenu.hidden;
+      toolsMenu.hidden = !willOpen;
+      moreBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      blip(640, 0.04);
+    });
+    document.addEventListener("click", function (ev) {
+      if (toolsMenu.hidden) return;
+      if (toolsMenu.contains(ev.target) || moreBtn.contains(ev.target)) return;
+      closeToolsMenu();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") closeToolsMenu();
+    });
+  }
 
   /* 브레인 자문실 패널 버튼 */
   var brainBtn = $("brain-btn");
@@ -5612,12 +5955,21 @@
   function paintFreshness() {
     var el = $("freshness-text");
     var box = $("freshness");
-    if (!el || !data) return;
+    if (!el || !box) return;
+    var cached = statusLoad.mode === "cached";
+    box.dataset.src = statusLoad.mode === "live" ? "live" : (cached ? "cache" : (statusLoad.mode === "empty" ? "none" : statusLoad.mode));
+    if (!data) {
+      el.textContent = statusLoad.mode === "empty" ? "자료 없음" : "자료 --:--";
+      box.className = "freshness" + (statusLoad.mode === "empty" ? " stale" : "");
+      box.title = statusLoad.mode === "empty" ? statusReasonText(statusLoad.reason) : "현황 데이터 기준 시각";
+      return;
+    }
     var stamp = data.generatedAt || data.updatedAt;
     var d = stamp ? new Date(stamp) : null;
     if (!d || isNaN(d.getTime())) {
-      el.textContent = "자료 시각 없음";
-      if (box) { box.className = "freshness warn"; box.title = "현황 데이터에 기준 시각이 없습니다."; }
+      el.textContent = (cached ? "캐시 · " : "") + "자료 시각 없음";
+      box.className = "freshness warn" + (cached ? " cached" : "");
+      box.title = "현황 데이터에 기준 시각이 없습니다.";
       return;
     }
     var t = kstParts(d);
@@ -5625,12 +5977,11 @@
     var suffix = document.documentElement.dataset.layout === "mobile" ? "" : " 기준";
     var text = t ? ((t.hour === "24" ? "00" : t.hour) + ":" + t.minute + suffix) : "시각";
     if (t && n && !(t.month === n.month && t.day === n.day)) text = t.month + "/" + t.day + " " + text;
-    el.textContent = "자료 " + text;
+    el.textContent = (cached ? "캐시 " : "자료 ") + text;
     var ageH = (Date.now() - d.getTime()) / 3600000;
-    if (box) {
-      box.className = "freshness" + (ageH >= 24 ? " stale" : ageH >= 6 ? " warn" : "");
-      box.title = "현황 데이터 기준 시각 · " + stamp + (ageH >= 6 ? " (오래된 자료)" : "");
-    }
+    box.className = "freshness" + (ageH >= 24 ? " stale" : ageH >= 6 ? " warn" : "") + (cached ? " cached" : "");
+    box.title = (cached ? "서버에서 새로 받지 못해 저장된 사본을 보여줍니다 · " : "현황 데이터 기준 시각 · ") +
+      stamp + (ageH >= 6 ? " (오래된 자료)" : "");
   }
 
   function paintData() {
@@ -5689,6 +6040,7 @@
     hideLock();
     loadStatus(pw).then(function (d) {
       paintData();
+      reportStatusLoad();
       var boot = $("boot");
       if (boot) {
         boot.classList.add("gone");
@@ -5856,6 +6208,19 @@
     findPath: findPath,
     solid: solid,
     notice: splitModelNotice,
+    selfdev: {
+      open: function () { openPanel({ type: "selfdev", id: "selfdev" }); },
+      meetings: function () {
+        return selfdevMeetings().map(function (m) {
+          return {
+            round: m.round, title: m.title, participants: (m.participants || []).length,
+            decisions: (m.decisions || []).length, notesChars: (m.notes || "").length,
+            commits: m.commits || []
+          };
+        });
+      }
+    },
+    loadState: function () { return { mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }; },
     debate: {
       start: function (t) { return startDebate(t || "", { source: "manual" }); },
       auto: function () { return startDebate("", { source: "auto" }); },

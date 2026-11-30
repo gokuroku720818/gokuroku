@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261201self2" />
+<link rel="stylesheet" href="styles.css?v=20261201self3" />
 <script>
   (function () {
     try {
@@ -65,7 +65,7 @@
       <strong id="clock">--:--:--</strong>
       <span id="clock-date">불러오는 중</span>
     </div>
-    <span class="freshness" id="freshness" title="현황 데이터 기준 시각">
+    <span class="freshness" id="freshness" title="현황 데이터 기준 시각" data-src="live">
       <i aria-hidden="true"></i>
       <span id="freshness-text">자료 --:--</span>
     </span>
@@ -74,14 +74,20 @@
       <span id="badge-text">가동 중</span>
     </span>
     <div class="tools">
-      <button type="button" id="sound-btn" class="tool" aria-pressed="false" title="사운드" aria-label="사운드 켜기">🔇</button>
-      <button type="button" id="theme-btn" class="tool" title="테마" aria-label="테마 바꾸기">🌙</button>
       <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
       <button type="button" id="debate-btn" class="tool" title="사내 토론 (비서 릴레이 토론)" aria-label="사내 토론 열기">🗣️</button>
       <button type="button" id="brain-btn" class="tool" title="브레인 자문실 (제미나이×그록)" aria-label="브레인 자문실 열기">🧠</button>
+      <button type="button" id="selfdev-btn" class="tool" title="자가발전 회의록 (4개 엔진 자기개선)" aria-label="자가발전 회의록 열기">🧬</button>
       <button type="button" id="tasks-btn" class="tool" title="작업함" aria-label="작업함 열기">📋</button>
       <button type="button" id="lock-btn" class="tool" title="잠금" aria-label="화면 잠금">🔒</button>
       <button type="button" id="panel-btn" class="tool" title="정보 패널" aria-label="정보 패널">▤</button>
+      <div class="tools-more">
+        <button type="button" id="more-btn" class="tool" title="도구 더보기 (사운드 · 테마)" aria-label="도구 더보기" aria-expanded="false" aria-controls="tools-menu">⋯</button>
+        <div class="tools-menu" id="tools-menu" hidden>
+          <button type="button" id="sound-btn" class="tool wide" aria-pressed="false" title="사운드" aria-label="사운드 켜기"><span class="ti">🔇</span><span class="tl">사운드</span></button>
+          <button type="button" id="theme-btn" class="tool wide" title="테마" aria-label="테마 바꾸기"><span class="ti">🌙</span><span class="tl">테마</span></button>
+        </div>
+      </div>
     </div>
   </div>
 </header>
@@ -168,6 +174,12 @@
   </div>
 </div>
 
+<div class="load-bar" id="load-bar" role="alert" hidden>
+  <span class="lb-text" id="load-bar-text">현황 자료를 불러오지 못했어요</span>
+  <button type="button" class="lb-retry" id="load-retry">다시 시도</button>
+  <button type="button" class="lb-close" id="load-close" aria-label="닫기">✕</button>
+</div>
+
 <div class="update-bar" id="update-bar" role="status" aria-live="polite" hidden>
   <span class="ub-text">🔄 새 버전이 준비됐어요</span>
   <button type="button" class="ub-apply" id="update-apply">새로고침</button>
@@ -177,6 +189,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261201self2"></script>
+<script src="app.js?v=20261201self3"></script>
 </body>
 </html>
