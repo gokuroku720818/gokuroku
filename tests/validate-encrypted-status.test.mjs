@@ -12,8 +12,9 @@ const valid = {
   ct: Buffer.alloc(48, 3).toString("base64")
 };
 
-test("accepts the expected AES-GCM encrypted status envelope", () => {
+test("accepts the expected AES-GCM encrypted status envelope and timestamp metadata", () => {
   assert.equal(validateEncryptedStatus(valid), true);
+  assert.equal(validateEncryptedStatus({ ...valid, generatedAt: "2026-12-01T04:13:59+09:00" }), true);
 });
 
 test("rejects plaintext status objects and unexpected fields", () => {
@@ -30,4 +31,8 @@ test("rejects malformed or undersized encryption material", () => {
   assert.throws(() => validateEncryptedStatus({ ...valid, salt: "not-base64!" }));
   assert.throws(() => validateEncryptedStatus({ ...valid, salt: Buffer.alloc(8).toString("base64") }));
   assert.throws(() => validateEncryptedStatus({ ...valid, ct: Buffer.alloc(8).toString("base64") }));
+});
+
+test("rejects malformed generatedAt metadata", () => {
+  assert.throws(() => validateEncryptedStatus({ ...valid, generatedAt: "not-a-date" }));
 });
