@@ -3,6 +3,7 @@
 ## 현재 적용되는 저장소 규칙
 - 운영 브랜치에 직접 수정하지 않고 Pull Request로 제안한다.
 - 변경 파일은 scripts/validate-change-set.mjs의 허용 목록에 포함되어야 한다.
+- 런타임 파일(app.js, index.html, styles.css, sw.js, manifest.json)은 한 회차에 최대 3개, 총 diff 150줄까지만 허용한다. 초과 변경은 CI에서 차단하고 별도 검토로 분리한다.
 - 평문 status.json, .env*, .config/, 비밀키, 회의 원문/노트는 커밋하지 않는다.
 - data/status.enc.json은 암호문이지만 공개 저장소에 게시되는 데이터다. 암호화 키와 평문 원본은 별도 비밀 저장소/실행 환경에서만 관리한다.
 - 품질 게이트가 실패하면 병합하지 않는다. 현재 브라우저 테스트는 잠금 화면 첫 로드만 검사한다.
