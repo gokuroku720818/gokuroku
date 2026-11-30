@@ -729,6 +729,7 @@
 
   var REPORT_TILE = { c: 9, r: 6 };   /* 대표실, 대표 책상 앞 */
   var SPEED = 36;
+  var pendingReports = 0;
 
   var chars = [];
 
@@ -879,6 +880,11 @@
 
   function routine(ch) {
     if (ch.mode === "walk") return;
+    /* 보고가 들어오는 동안은 비서실장이 자리를 지킨다 */
+    if (ch.id === "jarvis" && pendingReports > 0) {
+      ch.nextThink = nowMs() + 1500;
+      return;
+    }
     if (ch.mode === "sit" || ch.mode === "stand") {
       leaveSeat(ch, function () { routineFree(ch); });
       return;
@@ -1637,14 +1643,15 @@
       jarvis.bubble = { text: "📥 지시 접수" };
       jarvis.bubbleUntil = nowMs() + 2600;
       /* 지시를 받을 때는 비서실장이 대표실 책상으로 돌아와 있는다 */
-      if (jarvis.id !== agent.id && (jarvis.mode === "walk" || jarvis.mode === "idle")) {
-        goSeat(jarvis, "📥 지시 접수", 6000);
+      if (jarvis.id !== agent.id) {
+        goSeat(jarvis, "📥 지시 접수", 24000);
       }
     }
 
     /* 자비스 본인이 담당하는 지시 */
     if (agent.id === "jarvis") {
-      setBubble(agent, "🫡 지시 확인 중!", 2400);
+      if (agent.mode === "sit") setBubble(agent, "🫡 지시 확인 중!", 2400);
+      else goSeat(agent, "🫡 지시 확인 중!", 2400);
       agent.working = true;
       setTimeout(function () {
         setBubble(agent, rule.workBubble, 12000);
@@ -1661,11 +1668,12 @@
     var onReport = function () {
       agent.mode = "stand";
       agent.dir = "up";
-      setBubble(agent, "🫡 지시 확인 중!", 2400);
+      setBubble(agent, "🫡 지시 확인 중!", 3400);
 
       setTimeout(function () {
         pushSessionLog(rule.room, rule.label + " · 지시 수령 완료", "done");
         addLive(agent.name + " · 지시 확인, 자리로 복귀", "agent");
+        setBubble(agent, "🚶 복귀 중", 2400);
 
         var back = walkToTile(agent, agent.approach, function () {
           stepTo(agent, agent.seat, function () { settleSeat(agent, rule.workBubble, 20000); });
@@ -1680,6 +1688,7 @@
         setTimeout(function () {
           pushSessionLog(rule.room, rule.label + " · 보고 도착", "done");
           addLive(agent.name + " · " + rule.reply, "done");
+          pendingReports = Math.max(0, pendingReports - 1);
           if (jarvis) {
             jarvis.bubble = { text: "✅ 보고 확인" };
             jarvis.bubbleUntil = nowMs() + 3600;
@@ -1687,14 +1696,17 @@
           pushToast(agent.name + " 보고 · " + rule.reply);
           blip(760, 0.08);
         }, 9000);
-      }, 2400);
+      }, 3400);
     };
+
+    pendingReports += 1;
 
     var goReport = function () {
       var ok = walkToTile(agent, REPORT_TILE, onReport);
       if (!ok) {
         agent.x = agent.seat.x;
         agent.y = agent.seat.y;
+        pendingReports = Math.max(0, pendingReports - 1);
         settleSeat(agent, rule.workBubble, 20000);
       }
     };
