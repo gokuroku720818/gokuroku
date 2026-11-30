@@ -74,6 +74,9 @@
     try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
   }
 
+  /* 잠금이 풀렸고 이번 탭에 비밀번호가 있을 때만 바깥 요청을 보낸다. */
+  function isUnlocked() { return officeStarted && !!getPass(); }
+
   function lockMessage(text) {
     if (!lockErr) return;
     if (text) { lockErr.textContent = text; lockErr.hidden = false; } else { lockErr.textContent = ""; lockErr.hidden = true; }
@@ -2984,7 +2987,7 @@
         loadRetry.disabled = false;
         loadRetry.textContent = "다시 시도";
         paintData();
-        if (d) { reportStatusLoad(true); pushToast("현황 자료를 다시 불러왔습니다"); buildMobileStatus(); }
+        if (d) { reportStatusLoad(true); pushToast("현황 자료를 다시 불러왔습니다"); }
         else { reportStatusLoad(true); pushToast(statusReasonText(statusLoad.reason)); }
       });
     });
@@ -3764,25 +3767,44 @@
   function buildMobileStatus() {
     var el = $("mstatus");
     if (!el) return;
+    /* 다시 그릴 때 사용자가 보던 스크롤 위치를 잃지 않는다(4차 회의 A-1 가드). */
+    var keepTop = el.scrollTop || 0;
     el.innerHTML = "";
     var bb = document.createElement("button");
     bb.type = "button";
+    bb.setAttribute("data-ms", "brain");
     bb.innerHTML = '<i style="background:#7aa2ff"></i>' +
       '<span class="ms-room">🧠 브레인 자문실</span>' +
       '<span class="ms-bubble">제미나이 Pro × 그록 120B</span>';
-    bb.addEventListener("click", function () { openPanel({ type: "brain", id: "brain" }); pingBrainStatus(); });
     el.appendChild(bb);
 
     chars.forEach(function (ch) {
       if (ch.id === "gemini" || ch.id === "groq") return;
       var b = document.createElement("button");
       b.type = "button";
+      b.setAttribute("data-ms", "room");
+      b.setAttribute("data-room", ch.room);
       b.innerHTML = '<i style="background:' + ch.pal.hair + '"></i>' +
         '<span class="ms-room">' + esc(shortRoomName(ch.room)) + "</span>" +
         '<span class="ms-bubble" data-b="' + ch.id + '"></span>';
-      b.addEventListener("click", function () { openPanel({ type: "room", id: ch.room }); });
       el.appendChild(b);
     });
+
+    /* 행 클릭은 목록 컨테이너에서 한 번만 받는다(4차 회의 A-2 가드).
+       다시 그려도 리스너가 쌓이지 않고, 새로 만든 버튼도 그대로 동작한다. */
+    if (!el.getAttribute("data-ms-bound")) {
+      el.setAttribute("data-ms-bound", "1");
+      el.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-ms]") : null;
+        if (!btn || !el.contains(btn)) return;
+        if (btn.getAttribute("data-ms") === "brain") {
+          openPanel({ type: "brain", id: "brain" });
+          pingBrainStatus();
+        } else {
+          openPanel({ type: "room", id: btn.getAttribute("data-room") });
+        }
+      });
+    }
 
     var tl = (data && data.timeline) || [];
     if (tl.length) {
@@ -3797,6 +3819,7 @@
       box.innerHTML = h;
       el.appendChild(box);
     }
+    if (keepTop) el.scrollTop = keepTop;
   }
 
   var lastMStatus = 0;
@@ -6021,6 +6044,9 @@
       document.title = "자비스 비서실 · 픽셀 오피스";
     }
     if (sel) renderPanel();
+    /* 새로고침·재시도로 받은 현황을 모바일 부서 목록(오늘의 기록 포함)에도 반영한다.
+       예전에는 '다시 시도' 핸들러만 이 함수를 따로 불러, 일반 새로고침 뒤에는 옛 기록이 남았다(4차 A). */
+    if (isMobile) buildMobileStatus();
   }
 
   var last = nowMs();
@@ -6063,6 +6089,35 @@
     requestAnimationFrame(frame);
   }
 
+  /* 작업함 폴링 — 탭이 숨겨진 동안에는 요청을 보내지 않는다.
+     탭으로 돌아왔을 때(visibilitychange)나 네트워크가 복구됐을 때(online) 한 번 새로 받아,
+     숨은 사이 끝난 작업도 바로 알린다. 잠금·미인증 상태에서는 어떤 요청도 보내지 않는다(4차 C). */
+  function refreshAfterReconnect() {
+    if (!isUnlocked()) return;
+    if (statusLoad.mode !== "live" || Date.now() - statusLoad.at > 60000) {
+      loadStatus(getPass()).then(function (d) {
+        if (!d) return;
+        paintData();
+        reportStatusLoad(true);
+      });
+    }
+    loadTasks();
+  }
+
+  function startTaskPolling() {
+    setInterval(function () {
+      if (document.hidden) return;
+      loadTasks();
+    }, TASK_POLL_MS);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") refreshAfterReconnect();
+    });
+    window.addEventListener("online", function () {
+      if (!isUnlocked()) return;
+      refreshAfterReconnect();
+    });
+  }
+
   /* 시작 */
   function startOffice(pw) {
     hideLock();
@@ -6078,7 +6133,7 @@
       buildMobileStatus();
       loadTasks();
       pingBrainStatus();
-      setInterval(function () { loadTasks(); }, TASK_POLL_MS);
+      startTaskPolling();
       if (d) {
         var ag = d.agent || {};
         elBadge.textContent = ag.state || "가동 중";

@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+
+/* 중괄호 짝을 세어 함수 본문만 잘라 낸다. 모놀리식 app.js에서 배선이 빠지지 않았는지 보는 검사다.
+   동작 자체는 잠금 해제 뒤에만 일어나 브라우저 자동 검증이 불가하므로, 계약(호출 관계)을 고정한다. */
+function bodyOf(source, marker) {
+  const start = source.indexOf(marker);
+  assert.notEqual(start, -1, `${marker} 를 찾지 못했습니다`);
+  const open = source.indexOf("{", start + marker.length);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") depth += 1;
+    else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error(`${marker} 본문의 끝을 찾지 못했습니다`);
+}
+
+test("새로고침으로 받은 현황이 모바일 부서 목록에도 반영된다 (4차 A)", () => {
+  const paint = bodyOf(app, "function paintData(");
+  assert.match(paint, /if \(isMobile\) buildMobileStatus\(\);/, "paintData가 모바일 목록을 다시 그리지 않습니다");
+});
+
+test("모바일 부서 목록을 다시 그려도 스크롤 위치를 잃지 않는다 (4차 A-1)", () => {
+  const build = bodyOf(app, "function buildMobileStatus(");
+  assert.match(build, /var keepTop = el\.scrollTop \|\| 0;/);
+  assert.match(build, /if \(keepTop\) el\.scrollTop = keepTop;/);
+});
+
+test("모바일 부서 목록의 행 클릭은 컨테이너에서 한 번만 받는다 (4차 A-2)", () => {
+  const build = bodyOf(app, "function buildMobileStatus(");
+  assert.match(build, /data-ms-bound/);
+  assert.match(build, /closest\("button\[data-ms\]"\)/);
+  assert.doesNotMatch(build, /\.addEventListener\("click", function \(\) \{ openPanel/,
+    "행마다 클릭 핸들러를 새로 붙이면 다시 그릴 때마다 리스너가 쌓입니다");
+  assert.match(build, /setAttribute\("data-room", ch\.room\)/);
+  assert.match(build, /openPanel\(\{ type: "brain", id: "brain" \}\)/);
+  assert.match(build, /openPanel\(\{ type: "room", id: btn\.getAttribute\("data-room"\) \}\)/);
+});
+
+test("작업함 폴링은 숨은 탭에서 요청을 보내지 않는다 (4차 C)", () => {
+  const poll = bodyOf(app, "function startTaskPolling(");
+  assert.match(poll, /if \(document\.hidden\) return;/);
+  assert.match(poll, /setInterval\(function \(\) \{[\s\S]*?loadTasks\(\);[\s\S]*?\}, TASK_POLL_MS\);/);
+  assert.doesNotMatch(app, /setInterval\(function \(\) \{ loadTasks\(\); \}, TASK_POLL_MS\);/,
+    "숨김 검사 없이 폴링하는 옛 타이머가 남아 있습니다");
+});
+
+test("탭 복귀·네트워크 복구 시 잠금 상태를 확인한 뒤에만 다시 받는다 (4차 C-2)", () => {
+  assert.match(bodyOf(app, "function isUnlocked("), /officeStarted && !!getPass\(\)/);
+  const resume = bodyOf(app, "function refreshAfterReconnect(");
+  assert.match(resume, /if \(!isUnlocked\(\)\) return;/);
+  assert.match(resume, /loadTasks\(\);/);
+  const poll = bodyOf(app, "function startTaskPolling(");
+  assert.match(poll, /addEventListener\("visibilitychange"/);
+  assert.match(poll, /addEventListener\("online", function \(\) \{[\s\S]*?if \(!isUnlocked\(\)\) return;[\s\S]*?refreshAfterReconnect\(\);/);
+});
+
+test("현황이 비었거나 오래됐을 때만 재연결 시 현황을 다시 받는다", () => {
+  const resume = bodyOf(app, "function refreshAfterReconnect(");
+  assert.match(resume, /statusLoad\.mode !== "live" \|\| Date\.now\(\) - statusLoad\.at > 60000/);
+  assert.match(resume, /reportStatusLoad\(true\)/);
+});
+
+test("배포마다 앱 스크립트 버전과 서비스워커 캐시 이름을 함께 올린다", () => {
+  const version = html.match(/app\.js\?v=([A-Za-z0-9._-]+)/);
+  assert.ok(version, "index.html에서 app.js 버전 쿼리를 찾지 못했습니다");
+  assert.ok(sw.includes(`./app.js?v=${version[1]}`), "sw.js 프리캐시 URL의 앱 버전이 index.html과 다릅니다");
+  assert.match(sw, /var CACHE = CACHE_PREFIX \+ "v\d+";/);
+});
