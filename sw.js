@@ -1,5 +1,6 @@
-/* 자비스 비서실 — 픽셀 오피스 · 오프라인에서도 열리도록 하는 서비스 워커 */
-var CACHE = "jabis-office-v51";
+/* 자비스 비서실 — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
+var CACHE_PREFIX = "jabis-office-";
+var CACHE = CACHE_PREFIX + "v52";
 var ASSETS = [
   "./",
   "./index.html",
@@ -13,12 +14,12 @@ var ASSETS = [
   "./data/status.enc.json"
 ];
 
-/* 새 서비스 워커는 스스로 활성화하지 않는다.
-   화면이 "새 버전이 준비됐어요" 배너에서 사용자가 새로고침을 누를 때만 넘어간다. */
+/* 설치는 원자적으로 취급한다. 필수 파일 하나라도 캐시에 들어가지 않으면
+   새 워커 설치를 실패시켜 기존 정상 워커를 유지한다. */
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
-      return cache.addAll(ASSETS).catch(function () { /* 일부 실패해도 설치는 계속 */ });
+      return cache.addAll(ASSETS);
     })
   );
 });
@@ -32,8 +33,10 @@ self.addEventListener("message", function (event) {
 self.addEventListener("activate", function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (k) {
-        if (k !== CACHE) return caches.delete(k);
+      return Promise.all(keys.map(function (key) {
+        /* 이 앱의 캐시만 정리한다. 같은 origin의 다른 앱 캐시는 건드리지 않는다. */
+        if (key.indexOf(CACHE_PREFIX) === 0 && key !== CACHE) return caches.delete(key);
+        return Promise.resolve(false);
       }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -45,12 +48,14 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // 문서(HTML)는 항상 새 것을 먼저 — 캐시에 갇힌 옛 화면을 보여 주지 않는다
+  /* HTML은 네트워크 우선. HTTP 오류 응답은 정상 캐시를 덮어쓰지 않는다. */
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+        }
         return res;
       }).catch(function () {
         return caches.match(req).then(function (hit) {
@@ -61,31 +66,30 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // 현황 데이터는 항상 새 것을 먼저, 실패하면 캐시
+  /* 현황 암호문도 정상 응답만 캐시한다. 네트워크 장애 시 마지막 정상본 사용. */
   if (url.pathname.indexOf("/data/") !== -1) {
     event.respondWith(
       fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+        }
         return res;
       }).catch(function () { return caches.match(req); })
     );
     return;
   }
 
-  // 나머지는 캐시를 먼저 보여 주고, 뒤에서 새 파일로 조용히 갱신 (stale-while-revalidate)
+  /* 정적 자산은 cache-first + stale-while-revalidate. */
   event.respondWith(
     caches.match(req).then(function (hit) {
       var network = fetch(req).then(function (res) {
         if (res && res.status === 200) {
           var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
         }
         return res;
-      }).catch(function () {
-        if (req.mode === "navigate") return caches.match("./index.html");
-        return hit;
-      });
+      }).catch(function () { return hit; });
       return hit || network;
     })
   );
