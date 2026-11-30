@@ -4224,7 +4224,7 @@
         debateMoveTo(ch, slot, onArrive);
       }
     });
-    setTimeout(finish, 14000);   /* 길이 막혀도 토론은 시작한다 */
+    setTimeout(finish, 20000);   /* 길이 막혀도 토론은 시작한다 */
   }
 
   function debateSpeak(turn, ms) {
@@ -4263,9 +4263,17 @@
     var t = d.queue.shift();
     if (!t) {
       if (d.pendingApi) {
+        /* 아직 오는 중인 비서는 말하지 않는다 — 자리잡은 참여자만 워밍업 */
+        var seated = d.parts.filter(function (c) { return c.debating && c.mode !== "walk"; });
+        if (!seated.length) { d.timer = setTimeout(debatePump, 900); return; }
         var w = DEBATE_WAIT_LINES[d.waitIdx % DEBATE_WAIT_LINES.length];
         d.waitIdx++;
-    var wms = 4200;
+        var wch = debateChar(w.who);
+        if (!wch || !wch.debating || wch.mode === "walk") {
+          wch = seated[d.waitIdx % seated.length];
+          w = { who: wch.id, short: w.short };
+        }
+        var wms = 4200;
         debateSpeak({ who: w.who, short: w.short, full: w.short, quiet: true, fx: "sparkle" }, wms);
         d.timer = setTimeout(debatePump, wms + 260);
         return;
