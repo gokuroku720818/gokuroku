@@ -117,6 +117,12 @@
     { t: "chair", x: 32, y: 104, w: 24, h: 16, c: "#4a6b86" },
     { t: "chair", x: 32, y: 128, w: 24, h: 16, c: "#4a6b86" },
     { t: "frame", x: 176, y: 2, w: 32, h: 11, c: "#c9a227" },
+    { t: "clock", x: 42, y: 2, w: 11, h: 11 },
+    { t: "poster", x: 112, y: 2, w: 24, h: 12, c: "#e8ecf2" },
+    { t: "lamp", x: 250, y: 66, w: 12, h: 30 },
+    { t: "roundtable", x: 30, y: 120, w: 24, h: 10 },
+    { t: "poster", x: 330, y: 162, w: 30, h: 12, c: "#dfe7f2" },
+    { t: "poster", x: 176, y: 162, w: 26, h: 12, c: "#e8e2d2" },
 
     /* ---------- 리서치·자료조사실 ---------- */
     { t: "bookshelf", x: 304, y: 16, w: 80, h: 16 },
@@ -146,6 +152,7 @@
     { t: "chair", x: 56, y: 328, w: 24, h: 16, c: "#33415a" },
     { t: "cabinet", x: 160, y: 336, w: 64, h: 24 },
     { t: "plant", x: 208, y: 312, s: 0 },
+    { t: "clock", x: 200, y: 232, w: 11, h: 11 },
 
     /* ---------- 휴게실 ---------- */
     { t: "vending", x: 264, y: 232, w: 32, h: 48 },
@@ -156,7 +163,9 @@
     { t: "rug", x: 304, y: 272, w: 128, h: 80, c: "#7a4a3a" },
     { t: "sofa", x: 312, y: 304, w: 96, h: 32 },
     { t: "table", x: 336, y: 344, w: 48, h: 16 },
-    { t: "plant", x: 480, y: 328, s: 1 }
+    { t: "plant", x: 480, y: 328, s: 1 },
+    { t: "poster", x: 300, y: 210, w: 28, h: 12, c: "#f0e6d2" },
+    { t: "clock", x: 444, y: 210, w: 11, h: 11 }
   ];
 
   /* 격자 만들기 */
@@ -287,13 +296,19 @@
   function doorPass() {
     DOORS.forEach(function (d) {
       var x = d[0] * TILE, y = d[1] * TILE;
-      px(sg, x, y, TILE, TILE, "#8f9aa8");
-      px(sg, x, y + TILE - 4, TILE, 4, "#798493");
-      px(sg, x + 1, y + 2, TILE - 2, 2, "#a7b2c0");
-      px(sg, x, y, 2, TILE, "#334051");
-      px(sg, x + TILE - 2, y, 2, TILE, "#334051");
-      /* 문 위 표시등 */
-      px(sg, x + 6, y + 5, 4, 2, "#ffe08a");
+      /* 문턱 */
+      px(sg, x, y, TILE, TILE, "#93a0af");
+      px(sg, x + 1, y + 1, TILE - 2, TILE - 2, "#a4b0be");
+      px(sg, x, y + TILE - 3, TILE, 3, "#798594");
+      px(sg, x, y, TILE, 2, "#b2bdc9");
+      /* 문틀 기둥 */
+      px(sg, x, y, 2, TILE, "#2a3442");
+      px(sg, x + TILE - 2, y, 2, TILE, "#2a3442");
+      /* 열린 문짝 */
+      px(sg, x + 1, y + 3, 2, TILE - 6, "#6b4a2f");
+      px(sg, x + 1, y + 3, 1, TILE - 6, "#8a6242");
+      /* 발매트 */
+      px(sg, x + 4, y + 6, TILE - 8, 4, "rgba(58,80,102,.30)");
     });
   }
 
@@ -304,14 +319,32 @@
   }
 
   function fRug(f) {
-    px(sg, f.x + 2, f.y, f.w - 4, f.h, f.c);
-    px(sg, f.x, f.y + 2, f.w, f.h - 4, f.c);
-    px(sg, f.x + 3, f.y + 3, f.w - 6, f.h - 6, shade(f.c, 14));
-    px(sg, f.x + 6, f.y + 6, f.w - 12, 1, shade(f.c, -18));
-    px(sg, f.x + 6, f.y + f.h - 8, f.w - 12, 1, shade(f.c, -18));
-    for (var i = 6; i < f.w - 6; i += 12) {
-      px(sg, f.x + i, f.y + 1, 3, 1, shade(f.c, 26));
+    var x = f.x, y = f.y, w = f.w, h = f.h;
+    /* 술 장식 */
+    for (var t = 4; t < w - 4; t += 3) {
+      px(sg, x + t, y - 1, 1, 1, shade(f.c, 34));
+      px(sg, x + t, y + h, 1, 1, shade(f.c, 34));
     }
+    /* 바탕 */
+    px(sg, x + 2, y, w - 4, h, shade(f.c, -12));
+    px(sg, x, y + 2, w, h - 4, shade(f.c, -12));
+    /* 테두리 */
+    px(sg, x + 4, y + 2, w - 8, 2, shade(f.c, 26));
+    px(sg, x + 4, y + h - 4, w - 8, 2, shade(f.c, 26));
+    px(sg, x + 2, y + 4, 2, h - 8, shade(f.c, 26));
+    px(sg, x + w - 4, y + 4, 2, h - 8, shade(f.c, 26));
+    /* 안쪽 바탕 */
+    px(sg, x + 5, y + 5, w - 10, h - 10, f.c);
+    /* 다이아몬드 무늬 */
+    var cx = x + Math.floor(w / 2), cy = y + Math.floor(h / 2);
+    var rr = Math.min(w, h) / 2 - 7;
+    for (var i = 2; i < rr; i += 3) {
+      px(sg, cx - i, cy - Math.round(i * 0.5), 2, 2, shade(f.c, 22));
+      px(sg, cx + i - 1, cy - Math.round(i * 0.5), 2, 2, shade(f.c, 22));
+      px(sg, cx - i, cy + Math.round(i * 0.5), 2, 2, shade(f.c, 22));
+      px(sg, cx + i - 1, cy + Math.round(i * 0.5), 2, 2, shade(f.c, 22));
+    }
+    px(sg, cx - 2, cy - 2, 4, 4, shade(f.c, 30));
   }
 
   function fDesk(f) {
@@ -555,6 +588,42 @@
     px(sg, f.x, f.y + f.h - 3, f.w, 3, "#151d26");
   }
 
+  function fPoster(f) {
+    px(sg, f.x - 1, f.y - 1, f.w + 2, f.h + 2, "#20293a");
+    px(sg, f.x, f.y, f.w, f.h, f.c || "#e8ecf2");
+    px(sg, f.x + 2, f.y + 2, f.w - 4, 3, "#4b7fb8");
+    px(sg, f.x + 2, f.y + 7, f.w - 9, 1, "#a8b4c4");
+    px(sg, f.x + 2, f.y + 9, f.w - 6, 1, "#a8b4c4");
+    px(sg, f.x + 3, f.y + f.h - 4, 6, 2, "#e0b45a");
+  }
+
+  function fClock(f) {
+    px(sg, f.x, f.y, f.w, f.h, "#1e2836");
+    px(sg, f.x + 1, f.y + 1, f.w - 2, f.h - 2, "#eef2f7");
+    px(sg, f.x + 2, f.y + 2, f.w - 4, f.h - 4, "#f8fafc");
+    px(sg, f.x + Math.floor(f.w / 2), f.y + 3, 1, 3, "#26303f");
+    px(sg, f.x + Math.floor(f.w / 2), f.y + Math.floor(f.h / 2), 3, 1, "#26303f");
+  }
+
+  function fLamp(f) {
+    px(sg, f.x + 2, f.y + f.h - 2, f.w - 4, 2, "rgba(6,10,16,.25)");
+    px(sg, f.x + Math.floor(f.w / 2) - 1, f.y + 8, 2, f.h - 10, "#4c5867");
+    px(sg, f.x + Math.floor(f.w / 2) - 3, f.y + f.h - 4, 6, 3, "#3c4756");
+    px(sg, f.x + 1, f.y, f.w - 2, 8, "#f0e0b0");
+    px(sg, f.x + 2, f.y + 1, f.w - 4, 6, "#ffeec2");
+    px(sg, f.x, f.y + 7, f.w, 1, "#c9b47e");
+  }
+
+  function fTableRound(f) {
+    var cx = f.x + Math.floor(f.w / 2), cy = f.y + Math.floor(f.h / 2);
+    px(sg, f.x + 3, f.y + f.h, f.w - 6, 2, "rgba(6,10,16,.20)");
+    px(sg, cx - 12, cy - 6, 24, 12, "#6b4a30");
+    px(sg, cx - 11, cy - 5, 22, 10, "#a97c50");
+    px(sg, cx - 9, cy - 4, 18, 8, "#bb8d61");
+    px(sg, cx - 5, cy - 2, 5, 4, "#f2ede0");
+    px(sg, cx + 3, cy, 4, 3, "#e5e0d2");
+  }
+
   function fFrame(f) {
     px(sg, f.x, f.y, f.w, f.h, "#2c3543");
     px(sg, f.x + 1, f.y + 1, f.w - 2, f.h - 2, f.c);
@@ -568,14 +637,15 @@
     cabinet: fCabinet, plant: fPlant, bookshelf: fBookshelf, board: fBoard,
     whiteboard: fWhiteboard, calendar: fCalendar, phone: fPhone, sofa: fSofa,
     table: fTable, counter: fCounter, coffee: fCoffee, vending: fVending,
-    shelf: fShelf, cooler: fCooler, server: fServer, frame: fFrame
+    shelf: fShelf, cooler: fCooler, server: fServer, frame: fFrame,
+    poster: fPoster, clock: fClock, lamp: fLamp, roundtable: fTableRound
   };
 
   var LAYER = {
-    rug: 0, frame: 1, board: 1, whiteboard: 1, calendar: 1,
+    rug: 0, frame: 1, poster: 1, clock: 1, board: 1, whiteboard: 1, calendar: 1,
     desk: 2, chair: 2, monitor: 3, papers: 3, phone: 3,
     cabinet: 4, bookshelf: 4, server: 4, plant: 4, sofa: 4,
-    table: 4, counter: 4, coffee: 4, vending: 4, shelf: 4, cooler: 4
+    table: 4, roundtable: 4, counter: 4, coffee: 4, vending: 4, shelf: 4, cooler: 4, lamp: 4
   };
 
   (function paintScene() {
@@ -858,7 +928,7 @@
     var cx = Math.round(x), cy = Math.round(y);
     var bob = bobOn ? 1 : 0;
     var top = cy - 18 + bob;
-    var sw = walking ? (frame === 1 ? 1 : frame === 3 ? -1 : 0) : 0;
+    var sw = walking ? (frame === 1 ? 2 : frame === 3 ? -2 : 0) : 0;
 
     g.fillStyle = "rgba(6,10,16,.30)";
     g.fillRect(cx - 5, cy - 1, 10, 2);
@@ -1106,7 +1176,6 @@
     ctx.scale(s, s);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(sceneCanvas, 0, 0);
-
     drawGlow(tSec);
     drawSteam(tSec);
     drawBlinkers(tSec);
@@ -1147,6 +1216,11 @@
       }
     }
     ctx.restore();
+
+    /* 장면 테두리 */
+    ctx.strokeStyle = "rgba(140,190,255,.10)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox - 1, oy - 1, SCENE_W * s + 2, SCENE_H * s + 2);
 
     /* 말풍선 (화면 좌표) */
     for (var k = 0; k < order.length; k++) {
@@ -1544,6 +1618,10 @@
     if (jarvis) {
       jarvis.bubble = { text: "📥 지시 접수" };
       jarvis.bubbleUntil = nowMs() + 2600;
+      /* 지시를 받을 때는 비서실장이 대표실 책상으로 돌아와 있는다 */
+      if (jarvis.id !== agent.id && (jarvis.mode === "walk" || jarvis.mode === "idle")) {
+        goSeat(jarvis, "📥 지시 접수", 6000);
+      }
     }
 
     /* 자비스 본인이 담당하는 지시 */
