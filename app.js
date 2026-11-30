@@ -112,6 +112,7 @@
     { t: "monitor", x: 120, y: 68, w: 32, h: 12, accent: "#8fd3ff" },
     { t: "papers", x: 104, y: 74, w: 14, h: 8 },
     { t: "cabinet", x: 208, y: 32, w: 48, h: 16 },
+    { t: "cabinet", x: 208, y: 140, w: 56, h: 16 },
     { t: "plant", x: 240, y: 128, s: 1 },
     { t: "plant", x: 24, y: 24, s: 0 },
     { t: "chair", x: 32, y: 104, w: 24, h: 16, c: "#4a6b86" },
@@ -123,6 +124,7 @@
     { t: "roundtable", x: 30, y: 120, w: 24, h: 10 },
     { t: "poster", x: 330, y: 162, w: 30, h: 12, c: "#dfe7f2" },
     { t: "poster", x: 176, y: 162, w: 26, h: 12, c: "#e8e2d2" },
+    { t: "runner", x: 70, y: 186, w: 436, h: 14, c: "#46587a" },
 
     /* ---------- 리서치·자료조사실 ---------- */
     { t: "bookshelf", x: 304, y: 16, w: 80, h: 16 },
@@ -165,7 +167,8 @@
     { t: "table", x: 336, y: 344, w: 48, h: 16 },
     { t: "plant", x: 480, y: 328, s: 1 },
     { t: "poster", x: 300, y: 210, w: 28, h: 12, c: "#f0e6d2" },
-    { t: "clock", x: 444, y: 210, w: 11, h: 11 }
+    { t: "clock", x: 444, y: 210, w: 11, h: 11 },
+    { t: "lamp", x: 420, y: 300, w: 12, h: 30 }
   ];
 
   /* 격자 만들기 */
@@ -598,11 +601,26 @@
   }
 
   function fClock(f) {
-    px(sg, f.x, f.y, f.w, f.h, "#1e2836");
-    px(sg, f.x + 1, f.y + 1, f.w - 2, f.h - 2, "#eef2f7");
-    px(sg, f.x + 2, f.y + 2, f.w - 4, f.h - 4, "#f8fafc");
+    px(sg, f.x, f.y, f.w, f.h, "#222c3a");
+    px(sg, f.x + 1, f.y + 1, f.w - 2, f.h - 2, "#d8dde5");
+    px(sg, f.x + 2, f.y + 2, f.w - 4, f.h - 4, "#fdfcf6");
     px(sg, f.x + Math.floor(f.w / 2), f.y + 3, 1, 3, "#26303f");
-    px(sg, f.x + Math.floor(f.w / 2), f.y + Math.floor(f.h / 2), 3, 1, "#26303f");
+    px(sg, f.x + Math.floor(f.w / 2) + 1, f.y + Math.floor(f.h / 2), 2, 1, "#26303f");
+    px(sg, f.x + Math.floor(f.w / 2), f.y + 9, 1, 1, "#d0554a");
+  }
+
+  function fRunner(f) {
+    var x = f.x, y = f.y, w = f.w, h = f.h;
+    px(sg, x + 2, y, w - 4, h, shade(f.c, -14));
+    px(sg, x, y + 2, w, h - 4, shade(f.c, -14));
+    px(sg, x + 2, y + 2, w - 4, h - 4, f.c);
+    px(sg, x + 2, y + 2, w - 4, 1, shade(f.c, 34));
+    px(sg, x + 2, y + h - 3, w - 4, 1, shade(f.c, 34));
+    for (var i = 9; i < w - 9; i += 14) {
+      px(sg, x + i, y + Math.floor(h / 2) - 2, 2, 1, shade(f.c, 30));
+      px(sg, x + i + 1, y + Math.floor(h / 2) - 1, 2, 2, shade(f.c, 30));
+      px(sg, x + i, y + Math.floor(h / 2) + 1, 2, 1, shade(f.c, 30));
+    }
   }
 
   function fLamp(f) {
@@ -638,11 +656,11 @@
     whiteboard: fWhiteboard, calendar: fCalendar, phone: fPhone, sofa: fSofa,
     table: fTable, counter: fCounter, coffee: fCoffee, vending: fVending,
     shelf: fShelf, cooler: fCooler, server: fServer, frame: fFrame,
-    poster: fPoster, clock: fClock, lamp: fLamp, roundtable: fTableRound
+    poster: fPoster, clock: fClock, lamp: fLamp, roundtable: fTableRound, runner: fRunner
   };
 
   var LAYER = {
-    rug: 0, frame: 1, poster: 1, clock: 1, board: 1, whiteboard: 1, calendar: 1,
+    rug: 0, runner: 0, frame: 1, poster: 1, clock: 1, board: 1, whiteboard: 1, calendar: 1,
     desk: 2, chair: 2, monitor: 3, papers: 3, phone: 3,
     cabinet: 4, bookshelf: 4, server: 4, plant: 4, sofa: 4,
     table: 4, roundtable: 4, counter: 4, coffee: 4, vending: 4, shelf: 4, cooler: 4, lamp: 4
