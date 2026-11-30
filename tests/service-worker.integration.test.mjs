@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+const DATA_URL = "https://example.test/app/data/status.enc.json";
 
 function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true, status: 200, clone() { return this; } }) } = {}) {
   const handlers = new Map();
@@ -33,7 +34,7 @@ function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true,
     skipWaiting() {},
     addEventListener(type, handler) { handlers.set(type, handler); }
   };
-  vm.runInNewContext(source, { self, caches, URL, fetch: fetchImpl, Promise });
+  vm.runInNewContext(source, { self, caches, URL, Headers, Response, fetch: fetchImpl, Promise });
   return {
     storage, handlers, pending,
     async dispatch(type, event = {}) {
@@ -60,9 +61,9 @@ test("activation deletes old app caches but preserves unrelated origin caches", 
   const worker = createWorker();
   await worker.storage.set("jabis-office-v51", {});
   await worker.storage.set("another-app-v9", {});
-  await worker.storage.set("jabis-office-v52", {});
+  await worker.storage.set("jabis-office-v53", {});
   await worker.dispatch("activate");
-  assert.deepEqual([...worker.storage.keys()].sort(), ["another-app-v9", "jabis-office-v52"]);
+  assert.deepEqual([...worker.storage.keys()].sort(), ["another-app-v9", "jabis-office-v53"]);
 });
 
 test("HTTP error responses are not written into the app cache", async () => {
@@ -71,7 +72,7 @@ test("HTTP error responses are not written into the app cache", async () => {
   let response;
   await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
   assert.equal((await response).status, 503);
-  const cache = worker.storage.get("jabis-office-v52");
+  const cache = worker.storage.get("jabis-office-v53");
   assert.equal(cache.entries.size, 0);
 });
 
@@ -81,6 +82,55 @@ test("successful static asset responses are cached without late waitUntil calls"
   let response;
   await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
   assert.equal((await response).status, 200);
-  const cache = worker.storage.get("jabis-office-v52");
+  const cache = worker.storage.get("jabis-office-v53");
   assert.equal(cache.entries.get(request.url).cached, true);
+});
+
+test("status data is cached under a query-free key so refreshes do not pile up entries", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("cipher", { status: 200 }) });
+  for (const stamp of ["1", "2"]) {
+    const request = { method: "GET", url: `${DATA_URL}?t=${stamp}`, mode: "no-cors" };
+    let response;
+    await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+    assert.equal((await response).status, 200);
+  }
+  const cache = worker.storage.get("jabis-office-v53");
+  assert.deepEqual([...cache.entries.keys()], [DATA_URL]);
+});
+
+test("offline status data falls back to the cached copy and is marked as a cache hit", async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
+  await worker.dispatch("install");
+  const cache = worker.storage.get("jabis-office-v53");
+  /* 설치 시 addAll은 상대 경로를 스코프 기준 절대 URL 키로 저장한다( 실제 Cache API 동작 ). */
+  cache.entries.set(DATA_URL, new Response("cipher", { status: 200, headers: { "content-type": "application/json" } }));
+  const request = { method: "GET", url: `${DATA_URL}?t=99`, mode: "no-cors" };
+  let response;
+  await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+  const hit = await response;
+  assert.equal(await hit.text(), "cipher");
+  assert.equal(hit.headers.get("x-office-cache"), "hit");
+});
+
+test("offline status data without any cached copy resolves to nothing instead of failing the page", async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
+  const request = { method: "GET", url: `${DATA_URL}?t=7`, mode: "no-cors" };
+  let response;
+  await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+  assert.equal(await response, undefined);
+});
+
+test("query-free keys apply only to the status envelope, so other data files keep their own keys", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("body", { status: 200 }) });
+  for (const name of ["status.enc.json", "rooms.json"]) {
+    const request = { method: "GET", url: `https://example.test/app/data/${name}?t=1`, mode: "no-cors" };
+    let response;
+    await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+    await response;
+  }
+  const cache = worker.storage.get("jabis-office-v53");
+  assert.deepEqual([...cache.entries.keys()].sort(), [
+    "https://example.test/app/data/rooms.json?t=1",
+    DATA_URL
+  ]);
 });

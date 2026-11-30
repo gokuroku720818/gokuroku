@@ -2823,12 +2823,20 @@
     var key = pw || getPass();
     if (!key) return Promise.resolve(null);
     statusLoad = { mode: "loading", reason: statusLoad.reason || "", at: Date.now() };
+    var fromCache = false;
     return fetch(STATUS_URL + "?t=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        /* 서비스 워커가 네트워크 대신 보관한 암호문을 넘겼다면 '실시간'이 아니다. */
+        fromCache = !!(r.headers && r.headers.get && r.headers.get("x-office-cache") === "hit");
+        return r.json();
+      })
       .then(function (env) { return decryptStatus(key, env); })
       .then(function (j) {
         data = j;
-        statusLoad = { mode: "live", reason: "", at: Date.now() };
+        statusLoad = fromCache
+          ? { mode: "cached", reason: "sw-cache", at: Date.now() }
+          : { mode: "live", reason: "", at: Date.now() };
         return j;
       })
       .catch(function (err) {

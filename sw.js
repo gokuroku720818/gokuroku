@@ -1,11 +1,11 @@
 /* 자비스 비서실 — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v52";
+var CACHE = CACHE_PREFIX + "v53";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261201self5",
-  "./app.js?v=20261201self5",
+  "./styles.css?v=20261201self6",
+  "./app.js?v=20261201self6",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
@@ -38,6 +38,13 @@ self.addEventListener("activate", function (event) {
   }).then(function () { return self.clients.claim(); }));
 });
 
+/* 현황 데이터 요청의 캐시 키 — 타임스탬프 쿼리를 뺀 경로만 쓴다. */
+function dataKey(req) {
+  var key = new URL(req.url);
+  key.search = "";
+  return key.toString();
+}
+
 self.addEventListener("fetch", function (event) {
   var req = event.request;
   if (req.method !== "GET") return;
@@ -61,13 +68,26 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  /* 현황 암호문은 정상 응답만 캐시한다. */
-  if (url.pathname.indexOf("/data/") !== -1) {
+  /* 현황 암호문은 쿼리(?t=)를 뺀 경로 키로 저장한다.
+     새로고침마다 쿼리가 달라도 같은 항목을 덮어써 캐시가 늘지 않고,
+     네트워크가 끊겼을 때 설치 시점에 받아 둔 마지막 암호문으로 폴백한다.
+     쿼리를 지우는 규칙은 현황 파일에만 적용하고, 그 밖의 /data/ 자원은 일반 캐시 규칙을 따른다. */
+  if (url.pathname.indexOf("/data/status.enc.json") !== -1) {
     event.respondWith(caches.open(CACHE).then(function (cache) {
+      var key = dataKey(req);
       return fetch(req).then(function (res) {
-        if (res && res.ok) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
-        return res;
-      }).catch(function () { return cache.match(req); });
+        if (!res || !res.ok) return res;
+        return cache.put(key, res.clone()).catch(function () {}).then(function () { return res; });
+      }).catch(function () {
+        return cache.match(key).then(function (hit) {
+          if (!hit) return hit;
+          var headers = new Headers(hit.headers);
+          headers.set("x-office-cache", "hit");
+          return new Response(hit.body, {
+            status: hit.status, statusText: hit.statusText, headers: headers
+          });
+        });
+      });
     }));
     return;
   }
