@@ -1,5 +1,5 @@
 /* 자비스 비서실 — 오프라인에서도 열리도록 하는 서비스 워커 */
-var CACHE = "jabis-office-v10";
+var CACHE = "jabis-office-v11";
 var ASSETS = [
   "./",
   "./index.html",
@@ -36,6 +36,22 @@ self.addEventListener("fetch", function (event) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // 문서(HTML)는 항상 새 것을 먼저 — 캐시에 갇힌 옛 화면을 보여 주지 않는다
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).then(function (res) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        return res;
+      }).catch(function () {
+        return caches.match(req).then(function (hit) {
+          return hit || caches.match("./index.html");
+        });
+      })
+    );
+    return;
+  }
 
   // 현황 데이터는 항상 새 것을 먼저, 실패하면 캐시
   if (url.pathname.indexOf("/data/") !== -1) {
