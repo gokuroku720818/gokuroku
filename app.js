@@ -2159,7 +2159,7 @@
     dbgSpawn.pulse++;
     if (pulseList.length > 8) pulseList.shift();
     pulseList.push({
-      x: x, y: y, age: -(delay || 0), life: big ? 1.5 : 1.0,
+      x: x, y: y, age: -(delay || 0), life: big ? 2.2 : 1.4,
       color: color || "#8fd3ff", max: big ? 30 : 19
     });
   }
@@ -2167,8 +2167,8 @@
   /* 클릭하면 잔물결이 세 번 퍼진다 */
   function ripple(x, y, color, big) {
     spawnPulse(x, y, color, big, 0);
-    spawnPulse(x, y, color, big, 0.34);
-    spawnPulse(x, y, color, big, 0.68);
+    spawnPulse(x, y, color, big, 0.5);
+    spawnPulse(x, y, color, big, 1.0);
   }
 
   function updateFx(dt) {
