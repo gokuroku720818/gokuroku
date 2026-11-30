@@ -48,7 +48,9 @@ self.addEventListener("fetch", function (event) {
   if (req.mode === "navigate") {
     event.respondWith(caches.open(CACHE).then(function (cache) {
       return fetch(req).then(function (res) {
-        if (res && res.ok) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
+        if (res && res.ok) {
+          return cache.put(req, res.clone()).catch(function () {}).then(function () { return res; });
+        }
         return res;
       }).catch(function () {
         return cache.match(req).then(function (hit) {
@@ -74,7 +76,9 @@ self.addEventListener("fetch", function (event) {
   event.respondWith(caches.open(CACHE).then(function (cache) {
     return cache.match(req).then(function (hit) {
       var network = fetch(req).then(function (res) {
-        if (res && res.status === 200) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
+        if (res && res.status === 200) {
+          return cache.put(req, res.clone()).catch(function () {}).then(function () { return res; });
+        }
         return res;
       }).catch(function () { return hit; });
       return hit || network;
