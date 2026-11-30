@@ -467,7 +467,7 @@
 
   function loadStatus(bust) {
     var url = STATUS_URL + (bust ? "?t=" + Date.now() : "");
-    return fetch(url, { cache: bust ? "no-store" : "default" })
+    return fetch(url, { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
