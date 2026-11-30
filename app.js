@@ -1248,6 +1248,8 @@
   }
 
   function routineFree(ch) {
+    /* 사내 토론 중에는 참여하지 않은 비서가 회의 자리로 돌아다니지 않게 한다 */
+    if (debate.active && !ch.debating) { goSeat(ch, "🔇 회의 중", 22000); return; }
     var r = Math.random();
     if (r < 0.55) { goSeat(ch); return; }
     if (r < 0.85) {
@@ -4146,6 +4148,20 @@
     return s;
   }
 
+  function debateCondense(text, max) {
+    var lines = String(text == null ? "" : text).replace(/\r/g, "").split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].replace(/\*\*/g, "").replace(/^[\s>*•#\-]+/, "").replace(/\s+/g, " ").trim();
+      if (!ln) continue;
+      /* 라벨만 있는 줄(모델명)은 건너뛴다 */
+      if (/^(?:제미나이\s*Pro|그록\s*120B|Gemini(?:\s*Pro)?|Groq|120B)$/i.test(ln)) continue;
+      ln = ln.replace(/^(?:핵심\s*논거|반대\s*관점|긍정\s*관점|반박|숨은\s*전제|현실\s*리스크|핵심\s*결론|결론|실행\s*포인트|실행\s*팁|대안[^:：]*|통합\s*결론|핵심\s*쟁점(?:\s*\(Crux\))?)\s*\d*\s*[:：]\s*/i, "");
+      if (!ln) continue;
+      return condense(ln, max);
+    }
+    return condense(text, max);
+  }
+
   function debateCenter() {
     var v = debate.venue || DEBATE_VENUES[0];
     return { x: v.center.c * TILE + TILE / 2, y: v.center.r * TILE + TILE / 2 };
@@ -4349,12 +4365,12 @@
         d.api.gemini = true;
         d.apiModel = evt.model || "";
         if (!d.crux) d.crux = debateCruxOf(evt.text || "");
-        debateQueue({ who: "gemini", short: condense(evt.text, 24) || "논거 정리했습니다", full: evt.text || "", fx: "sparkle", ms: 5200 });
+        debateQueue({ who: "gemini", short: debateCondense(evt.text, 26) || "논거 정리했습니다", full: evt.text || "", fx: "sparkle", ms: 5200 });
       } else if (evt.type === "reply" && evt.speaker === "groq" && !d.api.groq) {
         d.api.groq = true;
         d.crux = String(evt.crux || "").trim() || debateCruxOf(evt.text || "") || d.crux;
         d.apiModel = evt.model || d.apiModel;
-        debateQueue({ who: "groq", short: condense(evt.text, 24) || "전제를 다시 봐야 합니다", full: evt.text || "", fx: "bulb", ms: 5600 });
+        debateQueue({ who: "groq", short: debateCondense(evt.text, 26) || "전제를 다시 봐야 합니다", full: evt.text || "", fx: "bulb", ms: 5600 });
         debateQueue(fieldNoteTurn());
         d.pendingApi = false;
         clearTimeout(d.apiTimer);
