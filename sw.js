@@ -1,10 +1,10 @@
 /* 자비스 비서실 — 오프라인에서도 열리도록 하는 서비스 워커 */
-var CACHE = "jabis-office-v7";
+var CACHE = "jabis-office-v8";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261130e",
-  "./app.js?v=20261130e",
+  "./styles.css?v=20261130f",
+  "./app.js?v=20261130f",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",

@@ -41,7 +41,7 @@
     {
       "name": "오늘의 타임라인",
       "short_name": "타임라인",
-      "url": "./index.html#timeline",
+      "url": "./index.html#timeline-section",
       "description": "오늘 진행된 업무 기록 보기"
     }
   ]
