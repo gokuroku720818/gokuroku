@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ko" data-theme="dark">
+<html lang="ko" data-theme="dark" data-layout="desktop">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>자비스 비서실 · 오피스 맵</title>
-<meta name="description" content="오공 님의 비서실 — 5개 전담 방의 업무 현황과 오늘의 타임라인을 한눈에 보는 실시간 현황판." />
-<meta name="theme-color" content="#0a1020" />
+<title>자비스 비서실 · 픽셀 오피스</title>
+<meta name="description" content="오공 님의 비서실 — 2D 픽셀 아트 가상 오피스에서 네 명의 비서가 일하는 모습을 보고, 업무를 지시하는 게임형 현황판." />
+<meta name="theme-color" content="#0b0f18" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="자비스 비서실" />
@@ -13,327 +13,94 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261130i" />
+<link rel="stylesheet" href="styles.css?v=20261130p1" />
+<script>
+  (function () {
+    try {
+      var q = new URLSearchParams(location.search);
+      var forced = q.get("layout");
+      var mob = forced ? forced === "mobile" : window.matchMedia("(max-width: 880px)").matches;
+      var root = document.documentElement;
+      root.dataset.layout = mob ? "mobile" : "desktop";
+      if (forced === "mobile" && window.innerWidth > 470) root.classList.add("sim-mobile");
+      var t = localStorage.getItem("jabis-office-theme");
+      if (t === "light" || t === "dark") root.dataset.theme = t;
+    } catch (e) {}
+  })();
+</script>
 </head>
 <body>
-<a class="skip" href="#office">오피스 맵으로 바로 가기</a>
 
-<header class="topbar">
+<header class="hud">
   <div class="brand">
-    <span class="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 100 110" width="34" height="38">
-        <defs>
-          <linearGradient id="furHead" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#bfe8ff" />
-            <stop offset="0.55" stop-color="#8ed3ff" />
-            <stop offset="1" stop-color="#63b6ee" />
-          </linearGradient>
-        </defs>
-        <ellipse cx="50" cy="102" rx="26" ry="5" fill="currentColor" opacity="0.18" />
-        <rect x="24" y="16" width="52" height="17" rx="8.5" fill="url(#furHead)" />
-        <circle cx="30" cy="14" r="4.6" fill="#cdefff" />
-        <circle cx="70" cy="14" r="4.6" fill="#cdefff" />
-        <circle cx="50" cy="12" r="4.2" fill="#dff5ff" />
-        <ellipse cx="50" cy="64" rx="28" ry="24" fill="url(#furHead)" />
-        <ellipse cx="50" cy="64" rx="21" ry="17" fill="#eefaff" />
-        <circle cx="41" cy="60" r="3.6" fill="#14304a" />
-        <circle cx="59" cy="60" r="3.6" fill="#14304a" />
-        <path d="M45 72q5 4.5 10 0" fill="none" stroke="#14304a" stroke-width="2.6" stroke-linecap="round" />
-        <circle cx="33" cy="70" r="3.6" fill="#ffb3cf" opacity="0.55" />
-        <circle cx="67" cy="70" r="3.6" fill="#ffb3cf" opacity="0.55" />
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges">
+        <rect x="4" y="1" width="8" height="1" fill="#cdeeff"/>
+        <rect x="3" y="2" width="2" height="1" fill="#cdeeff"/>
+        <rect x="11" y="2" width="2" height="1" fill="#cdeeff"/>
+        <rect x="2" y="3" width="12" height="5" fill="#7fd4ff"/>
+        <rect x="4" y="5" width="2" height="2" fill="#12253a"/>
+        <rect x="10" y="5" width="2" height="2" fill="#12253a"/>
+        <rect x="6" y="8" width="4" height="1" fill="#12253a"/>
+        <rect x="3" y="9" width="10" height="4" fill="#5fb4ec"/>
+        <rect x="5" y="10" width="6" height="2" fill="#bde8ff"/>
+        <rect x="4" y="13" width="2" height="1" fill="#2a6f9e"/>
+        <rect x="10" y="13" width="2" height="1" fill="#2a6f9e"/>
       </svg>
     </span>
     <div class="brand-text">
-      <h1>자비스 비서실</h1>
-      <p>오공 님의 실행 비서 · 실시간 현황판</p>
+      <strong>자비스 비서실</strong>
+      <span>픽셀 오피스 · 4개 부서</span>
     </div>
   </div>
 
-  <div class="topbar-side">
-    <div class="clock" aria-live="off">
+  <div class="hud-right">
+    <div class="clock">
       <strong id="clock">--:--:--</strong>
       <span id="clock-date">불러오는 중</span>
     </div>
-    <div class="badge-wrap">
-      <span class="badge" id="agent-badge">
-        <span class="pulse" aria-hidden="true"></span>
-        <span id="agent-state">가동 중</span>
-      </span>
-      <span class="badge-sub">상태 갱신 <span id="updated-at">–</span></span>
-    </div>
-    <div class="controls">
-      <button class="icon-btn" id="theme-btn" type="button" aria-label="다크·라이트 모드 바꾸기" title="다크·라이트 모드">
-        <svg class="ico-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 2.6v2.4M12 19v2.4M2.6 12h2.4M19 12h2.4M5.1 5.1l1.7 1.7M17.2 17.2l1.7 1.7M18.9 5.1l-1.7 1.7M6.8 17.2l-1.7 1.7"/></g></svg>
-        <svg class="ico-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 12.4A8.6 8.6 0 0 1 11.6 3a8.7 8.7 0 1 0 9.4 9.4z" fill="currentColor"/></svg>
-      </button>
-      <button class="icon-btn" id="refresh-btn" type="button" aria-label="현황 새로고침" title="새로고침">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 11.2a8 8 0 1 0-.6 4.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 4.6v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
+    <span class="badge" id="badge">
+      <i aria-hidden="true"></i>
+      <span id="badge-text">가동 중</span>
+    </span>
+    <div class="tools">
+      <button type="button" id="sound-btn" class="tool" aria-pressed="false" title="사운드" aria-label="사운드 켜기">🔇</button>
+      <button type="button" id="theme-btn" class="tool" title="테마" aria-label="테마 바꾸기">🌙</button>
+      <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
+      <button type="button" id="panel-btn" class="tool" title="정보 패널" aria-label="정보 패널">▤</button>
     </div>
   </div>
 </header>
 
-<main>
-  <p class="notice" id="notice" hidden></p>
-
-  <section class="stats" aria-label="전체 현황 요약">
-    <article class="stat">
-      <span class="stat-label">정기 작업</span>
-      <strong id="stat-tasks">–</strong>
-      <span class="stat-sub" id="stat-tasks-sub">5개 방 순환</span>
-    </article>
-    <article class="stat">
-      <span class="stat-label">오늘 완료</span>
-      <strong id="stat-done">–</strong>
-      <span class="stat-sub">타임라인 기준</span>
-    </article>
-    <article class="stat">
-      <span class="stat-label">지금 작업 중</span>
-      <strong id="stat-active">–</strong>
-      <span class="stat-sub" id="stat-active-sub">방 기준</span>
-    </article>
-    <article class="stat stat-next">
-      <span class="stat-label">다음 예정</span>
-      <strong id="stat-next">–</strong>
-      <span class="stat-sub" id="stat-next-sub">–</span>
-    </article>
-  </section>
-
-  <div class="workbench">
-    <section class="map-card" id="office">
-      <div class="card-head">
-        <h2>오피스 맵</h2>
-        <div class="legend" aria-hidden="true">
-          <span class="legend-item"><i class="dot dot-active"></i>작업 중</span>
-          <span class="legend-item"><i class="dot dot-scheduled"></i>정기 대기</span>
-          <span class="legend-item"><i class="dot dot-standby"></i>여유</span>
-        </div>
-      </div>
-
-      <p class="map-say" aria-live="polite"><span class="map-say-name">자비스</span> <span id="map-say-text">현황을 불러오는 중입니다…</span></p>
-
-      <div class="office" id="office-stage">
-        <svg class="floorplan" viewBox="0 0 720 700" role="group" aria-label="비서실 오피스 도면">
-          <defs>
-            <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="var(--floor-top)" />
-              <stop offset="1" stop-color="var(--floor-bottom)" />
-            </linearGradient>
-            <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M24 0H0v24" fill="none" stroke="var(--grid-line)" stroke-width="0.8" />
-            </pattern>
-          </defs>
-
-          <rect x="16" y="16" width="688" height="668" rx="24" fill="url(#floorGrad)" stroke="var(--wall)" stroke-width="2" />
-          <rect x="16" y="16" width="688" height="668" rx="24" fill="url(#grid)" opacity="0.5" />
-
-          <!-- 증시·반도체 브리핑실 -->
-          <g class="room-group" data-room="market" tabindex="0" role="button" aria-label="증시·반도체 브리핑실">
-            <rect class="room-floor" x="32" y="32" width="322" height="250" rx="16" />
-            <ellipse class="rug" cx="193" cy="236" rx="52" ry="14" />
-            <g class="furniture" aria-hidden="true">
-              <rect x="56" y="206" width="112" height="12" rx="5" />
-              <rect x="70" y="218" width="8" height="26" rx="3" />
-              <rect x="146" y="218" width="8" height="26" rx="3" />
-              <rect x="84" y="226" width="24" height="22" rx="6" class="chair" />
-              <rect x="196" y="188" width="132" height="9" rx="4" opacity="0.55" />
-              <rect x="196" y="204" width="98" height="9" rx="4" opacity="0.35" />
-              <circle cx="318" cy="196" r="15" class="plant" />
-            </g>
-            <circle class="room-dot" cx="330" cy="58" r="5" />
-            <text class="room-icon" x="60" y="72" text-anchor="middle">📈</text>
-            <text class="room-name" x="86" y="74">증시·반도체 브리핑실</text>
-            <text class="room-state" x="316" y="98" text-anchor="end">–</text>
-          </g>
-
-          <!-- 콘텐츠·블로그실 -->
-          <g class="room-group" data-room="content" tabindex="0" role="button" aria-label="콘텐츠·블로그실">
-            <rect class="room-floor" x="366" y="32" width="322" height="250" rx="16" />
-            <ellipse class="rug" cx="527" cy="236" rx="52" ry="14" />
-            <g class="furniture" aria-hidden="true">
-              <rect x="392" y="206" width="104" height="12" rx="5" />
-              <rect x="404" y="218" width="8" height="26" rx="3" />
-              <rect x="472" y="218" width="8" height="26" rx="3" />
-              <rect x="414" y="226" width="24" height="22" rx="6" class="chair" />
-              <rect x="520" y="188" width="120" height="9" rx="4" opacity="0.5" />
-              <rect x="520" y="204" width="86" height="9" rx="4" opacity="0.32" />
-              <circle cx="660" cy="186" r="15" class="plant" />
-              <rect x="592" y="220" width="60" height="34" rx="9" class="chair" />
-            </g>
-            <circle class="room-dot" cx="664" cy="58" r="5" />
-            <text class="room-icon" x="394" y="72" text-anchor="middle">🩺</text>
-            <text class="room-name" x="420" y="74">콘텐츠·블로그실</text>
-            <text class="room-state" x="650" y="98" text-anchor="end">–</text>
-          </g>
-
-          <!-- 복도 -->
-          <g class="corridor" aria-hidden="true">
-            <rect x="32" y="288" width="656" height="44" rx="12" />
-            <path d="M60 310h600" class="corridor-line" />
-            <circle cx="352" cy="310" r="8" class="corridor-prop" />
-            <circle cx="372" cy="310" r="8" class="corridor-prop" />
-            <text class="corridor-label" x="686" y="315" text-anchor="end">복도</text>
-          </g>
-
-          <!-- 생활·행정 자동화실 -->
-          <g class="room-group" data-room="admin" tabindex="0" role="button" aria-label="생활·행정 자동화실">
-            <rect class="room-floor" x="32" y="342" width="196" height="244" rx="16" />
-            <ellipse class="rug" cx="130" cy="562" rx="46" ry="12" />
-            <g class="furniture" aria-hidden="true">
-              <rect x="52" y="498" width="78" height="11" rx="5" />
-              <rect x="64" y="509" width="7" height="26" rx="3" />
-              <rect x="114" y="509" width="7" height="26" rx="3" />
-              <rect x="74" y="515" width="22" height="22" rx="6" class="chair" />
-              <rect x="148" y="486" width="60" height="42" rx="9" class="chair" />
-            </g>
-            <circle class="room-dot" cx="204" cy="358" r="5" />
-            <text class="room-icon" x="60" y="382" text-anchor="middle">💊</text>
-            <text class="room-name" x="88" y="384">생활·행정</text>
-            <text class="room-name" x="88" y="410">자동화실</text>
-            <text class="room-state" x="190" y="430" text-anchor="end">–</text>
-          </g>
-
-          <!-- 가족·일정 케어실 -->
-          <g class="room-group" data-room="care" tabindex="0" role="button" aria-label="가족·일정 케어실">
-            <rect class="room-floor" x="238" y="342" width="206" height="244" rx="16" />
-            <ellipse class="rug" cx="341" cy="562" rx="46" ry="12" />
-            <g class="furniture" aria-hidden="true">
-              <rect x="258" y="498" width="72" height="11" rx="5" />
-              <rect x="270" y="509" width="7" height="26" rx="3" />
-              <rect x="312" y="509" width="7" height="26" rx="3" />
-              <rect x="280" y="515" width="22" height="22" rx="6" class="chair" />
-              <rect x="352" y="484" width="70" height="44" rx="9" class="chair" />
-            </g>
-            <circle class="room-dot" cx="422" cy="358" r="5" />
-            <text class="room-icon" x="266" y="382" text-anchor="middle">🏫</text>
-            <text class="room-name" x="294" y="384">가족·일정</text>
-            <text class="room-name" x="294" y="410">케어실</text>
-            <text class="room-state" x="408" y="430" text-anchor="end">–</text>
-          </g>
-
-          <!-- AI·개발 랩 -->
-          <g class="room-group" data-room="lab" tabindex="0" role="button" aria-label="AI·개발 랩">
-            <rect class="room-floor" x="454" y="342" width="234" height="244" rx="16" />
-            <ellipse class="rug" cx="571" cy="562" rx="46" ry="12" />
-            <g class="furniture" aria-hidden="true">
-              <rect x="476" y="498" width="88" height="11" rx="5" />
-              <rect x="490" y="509" width="7" height="26" rx="3" />
-              <rect x="544" y="509" width="7" height="26" rx="3" />
-              <rect x="500" y="515" width="22" height="22" rx="6" class="chair" />
-              <rect x="598" y="478" width="64" height="54" rx="10" class="chair" />
-              <circle cx="590" cy="466" r="4" class="spark" />
-              <circle cx="610" cy="452" r="2.6" class="spark" />
-            </g>
-            <circle class="room-dot" cx="666" cy="358" r="5" />
-            <text class="room-icon" x="482" y="382" text-anchor="middle">🤖</text>
-            <text class="room-name" x="516" y="384">AI·개발 랩</text>
-            <text class="room-state" x="650" y="430" text-anchor="end">–</text>
-          </g>
-
-          <!-- 라운지 -->
-          <g class="lounge" aria-hidden="true">
-            <rect x="32" y="598" width="656" height="70" rx="16" />
-            <rect x="60" y="618" width="76" height="24" rx="9" class="sofa" />
-            <rect x="150" y="614" width="28" height="28" rx="7" class="sofa" />
-            <circle cx="206" cy="628" r="9" class="cup" />
-            <rect x="596" y="616" width="64" height="26" rx="9" class="sofa" />
-            <circle cx="568" cy="626" r="11" class="plant" />
-            <text class="lounge-label" x="380" y="640" text-anchor="middle">라운지 · 잠깐 쉬어 가는 자리</text>
-          </g>
-        </svg>
-
-        <div class="jarvis" id="jarvis" aria-hidden="true">
-          <div class="bubble" id="bubble">안녕하세요, 오공 님. 비서실 문 열었습니다.</div>
-          <svg class="char" viewBox="0 0 100 110" width="100%" height="100%">
-            <defs>
-              <linearGradient id="furBody" x1="0" y1="0" x2="0.35" y2="1">
-                <stop offset="0" stop-color="#d6f2ff" />
-                <stop offset="0.5" stop-color="#93d8ff" />
-                <stop offset="1" stop-color="#5fb4ec" />
-              </linearGradient>
-              <radialGradient id="furGlow" cx="0.5" cy="0.4" r="0.6">
-                <stop offset="0" stop-color="#eaf9ff" stop-opacity="0.95" />
-                <stop offset="1" stop-color="#bfe7ff" stop-opacity="0" />
-              </radialGradient>
-            </defs>
-            <ellipse class="char-shadow" cx="50" cy="104" rx="27" ry="5" />
-            <circle cx="50" cy="70" r="40" fill="url(#furGlow)" opacity="0.75" />
-            <!-- 털 뭉치 -->
-            <g class="fluff">
-              <rect x="25" y="15" width="50" height="17" rx="8.5" fill="url(#furBody)" />
-              <circle cx="28" cy="13" r="5" fill="#cdeeff" />
-              <circle cx="40" cy="10" r="5.6" fill="#e2f7ff" />
-              <circle cx="52" cy="9" r="5" fill="#eafaff" />
-              <circle cx="64" cy="10.5" r="5.4" fill="#dcf4ff" />
-              <circle cx="74" cy="14" r="4.6" fill="#c6ebff" />
-              <circle cx="24" cy="24" r="4" fill="#bfe6ff" />
-              <circle cx="77" cy="24" r="4" fill="#bfe6ff" />
-            </g>
-            <ellipse cx="50" cy="64" rx="27" ry="23" fill="url(#furBody)" />
-            <ellipse cx="50" cy="64" rx="20" ry="16.2" fill="#eefaff" />
-            <g class="fluff-ring">
-              <circle cx="23" cy="60" r="5" fill="#c9edff" />
-              <circle cx="24" cy="72" r="4.4" fill="#bfe7ff" />
-              <circle cx="32" cy="88" r="4.6" fill="#cbefff" />
-              <circle cx="48" cy="92" r="4.4" fill="#d7f4ff" />
-              <circle cx="64" cy="88" r="4.2" fill="#c9edff" />
-              <circle cx="76" cy="72" r="4.4" fill="#bde5ff" />
-              <circle cx="77" cy="60" r="5" fill="#c6ebff" />
-            </g>
-            <!-- 얼굴 -->
-            <g class="face">
-              <circle cx="41" cy="61" r="3.7" fill="#14304a" />
-              <circle cx="59" cy="61" r="3.7" fill="#14304a" />
-              <circle cx="42.4" cy="59.6" r="1.2" fill="#ffffff" opacity="0.9" />
-              <circle cx="60.4" cy="59.6" r="1.2" fill="#ffffff" opacity="0.9" />
-              <path d="M45 71q5 5 10 0" fill="none" stroke="#14304a" stroke-width="2.7" stroke-linecap="round" />
-              <circle cx="34" cy="72" r="3.4" fill="#ffb3cf" opacity="0.6" />
-              <circle cx="66" cy="72" r="3.4" fill="#ffb3cf" opacity="0.6" />
-            </g>
-            <g class="char-sparkles" aria-hidden="true">
-              <circle cx="86" cy="40" r="1.8" fill="#ffffff" opacity="0.9" />
-              <circle cx="14" cy="46" r="1.4" fill="#ffffff" opacity="0.7" />
-              <circle cx="80" cy="86" r="1.5" fill="#ffffff" opacity="0.6" />
-            </g>
-          </svg>
-        </div>
-
-        <p class="map-hint">방을 눌러 자비스의 업무를 확인하세요</p>
-      </div>
-    </section>
-
-    <section class="panel" id="panel" aria-live="polite">
-      <div class="panel-empty" id="panel-empty">
-        <p>현황을 불러오는 중입니다…</p>
-      </div>
-      <div class="panel-body" id="panel-body" hidden></div>
-    </section>
-  </div>
-
-  <section class="timeline-card" id="timeline-section">
-    <div class="card-head">
-      <h2>오늘의 타임라인 <span class="date-chip" id="timeline-date">2026-11-30</span></h2>
-      <button class="text-btn" id="expand-btn" type="button" aria-expanded="false">전체 보기</button>
+<main class="stage-wrap">
+  <section class="stage" id="stage" aria-label="가상 오피스">
+    <canvas id="office" role="img" aria-label="2D 픽셀 오피스. 방이나 비서를 누르면 상세 정보가 열립니다."></canvas>
+    <div class="stage-top">
+      <span class="hint" id="stage-hint">방 · 비서를 눌러 보세요</span>
     </div>
-    <div class="filters" id="filters" role="group" aria-label="방별 타임라인 필터"></div>
-    <ol class="timeline" id="timeline"></ol>
-    <p class="timeline-foot" id="timeline-foot" hidden></p>
+    <ol class="live" id="live-log" aria-live="polite"></ol>
+    <div class="boot" id="boot"><span>사무실 불 켜는 중…</span></div>
   </section>
 
-  <section class="notes-card">
-    <h2>알아 두기</h2>
-    <ul id="notes">
-      <li>이 페이지는 비식별 정보만 담습니다 — 실명·연락처·주소·계정은 표시하지 않습니다.</li>
-    </ul>
-  </section>
+  <aside class="panel" id="panel" aria-label="상세 정보">
+    <div class="panel-inner" id="panel-body"></div>
+  </aside>
+  <div class="backdrop" id="backdrop" hidden></div>
 </main>
 
-<footer>
-  <p>자비스 비서실 · GitHub Pages로 제공되는 정적 페이지 · 데이터는 <code>data/status.json</code></p>
+<footer class="cmd">
+  <form id="cmd-form" class="cmd-form" autocomplete="off">
+    <label class="sr" for="cmd-input">업무 지시</label>
+    <span class="caret" aria-hidden="true">›</span>
+    <input id="cmd-input" type="text" placeholder="업무를 지시하세요   예) 오늘 일정 정리해줘" maxlength="120" />
+    <button id="cmd-send" type="submit">지시</button>
+  </form>
+  <div class="chips" id="chips" role="group" aria-label="예시 지시"></div>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261130i"></script>
+<script src="app.js?v=20261130p1"></script>
 </body>
 </html>
