@@ -14,10 +14,12 @@ var ASSETS = [
   "./data/status.enc.json"
 ];
 
-/* 필수 자산 하나라도 캐시에 들어가지 않으면 새 워커 설치를 실패시켜 기존 워커를 유지한다. */
+/* 필수 자산 설치가 실패하면 새 캐시를 지우고 설치를 실패시켜 기존 워커를 유지한다. */
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) {
-    return cache.addAll(ASSETS);
+    return cache.addAll(ASSETS).catch(function (error) {
+      return caches.delete(CACHE).then(function () { throw error; });
+    });
   }));
 });
 
@@ -42,35 +44,37 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  /* HTMLはネットワーク優先。HTTPエラー応答で正常キャッシュを上書きしない。 */
+  /* HTML은 네트워크 우선. 정상 응답만 캐시하고 네트워크 장애 때 마지막 정상본을 쓴다. */
   if (req.mode === "navigate") {
     event.respondWith(caches.open(CACHE).then(function (cache) {
       return fetch(req).then(function (res) {
-        if (res && res.ok) cache.put(req, res.clone());
+        if (res && res.ok) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
         return res;
       }).catch(function () {
-        return cache.match(req).then(function (hit) { return hit || cache.match("./index.html"); });
+        return cache.match(req).then(function (hit) {
+          return hit || cache.match(new URL("./index.html", self.registration.scope).toString());
+        });
       });
     }));
     return;
   }
 
-  /* 現況データは正常応答のみ保存し、通信失敗時は同じアプリのキャッシュを使う。 */
+  /* 현황 암호문은 정상 응답만 캐시한다. */
   if (url.pathname.indexOf("/data/") !== -1) {
     event.respondWith(caches.open(CACHE).then(function (cache) {
       return fetch(req).then(function (res) {
-        if (res && res.ok) cache.put(req, res.clone());
+        if (res && res.ok) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
         return res;
       }).catch(function () { return cache.match(req); });
     }));
     return;
   }
 
-  /* 静的資産はアプリ専用キャッシュで cache-first + stale-while-revalidate。 */
+  /* 정적 자산은 앱 전용 캐시의 cache-first + stale-while-revalidate. */
   event.respondWith(caches.open(CACHE).then(function (cache) {
     return cache.match(req).then(function (hit) {
       var network = fetch(req).then(function (res) {
-        if (res && res.status === 200) cache.put(req, res.clone());
+        if (res && res.status === 200) event.waitUntil(cache.put(req, res.clone()).catch(function () {}));
         return res;
       }).catch(function () { return hit; });
       return hit || network;
