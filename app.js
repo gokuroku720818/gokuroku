@@ -4174,6 +4174,8 @@
   }
 
   function debateMoveTo(ch, tile, cb) {
+    /* 토론이 먼저 끝났으면 회의 자리로 가지 않는다 */
+    if (!debate.active || !ch.debating) { ch.mode = "stand"; ch.nextThink = nowMs() + 700; return; }
     ch.path = [];
     ch.onArrive = null;
     ch.mode = "walk";
@@ -4209,6 +4211,7 @@
       var slot = d.venue.slots[i % d.venue.slots.length];
       setBubble(ch, pick(["🚶 회의 합류", "🗣️ 토론 가자", "📝 자료 챙기는 중"]), 1700);
       var onArrive = function () {
+        if (!d.active || !ch.debating) { ch.mode = "stand"; ch.nextThink = nowMs() + 700; return; }
         ch.mode = "stand";
         ch.working = false;
         faceToward(ch, debateCenter().x, debateCenter().y);
@@ -4219,7 +4222,10 @@
         if (arrived >= total) finish();
       };
       if (ch.mode === "sit" || ch.mode === "stand") {
-        leaveSeat(ch, function () { debateMoveTo(ch, slot, onArrive); });
+        leaveSeat(ch, function () {
+          if (!d.active || !ch.debating) { ch.nextThink = nowMs() + 700; return; }
+          debateMoveTo(ch, slot, onArrive);
+        });
       } else {
         debateMoveTo(ch, slot, onArrive);
       }
