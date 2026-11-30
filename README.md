@@ -192,3 +192,17 @@ python3 /workspace/scripts/update_pickle_office_status.py \
 - 서비스 워커 v52는 필수 캐시 설치 실패 시 후보 캐시를 삭제하고 설치를 실패 처리하며, 앱 전용 캐시만 정리하고, 정상 HTTP 응답만 캐시합니다.
 - main 직접 푸시/미검증 병합을 실제로 막으려면 GitHub Settings의 main 브랜치 보호에서 Pull Request와 필수 상태 검사(Static + browser safety checks)를 별도로 활성화해야 합니다.
 - 자가발전 스케줄러와 일회성 실행 스크립트는 이 저장소 외부에 있어 이번 저장소 변경 범위에 포함되지 않습니다.
+
+## 재귀적 자가발전 실행 프로토콜
+
+외부 PickleAI 러너가 기존 3시간 스케줄로 실행할 때 아래 프로토콜을 읽고 회의 결과를 실제 코드/에이전트 개선으로 연결합니다.
+
+- 실행 계약: `selfdev/EXECUTION_PROTOCOL.md`
+- 기계 설정: `selfdev/config.json`
+- 회의 입력 스키마: `selfdev/schemas/meeting-input.schema.json`
+- 회차 결과 스키마: `selfdev/schemas/cycle-result.schema.json`
+- 입력 검증: `node scripts/validate-selfdev-input.mjs <meeting.json> <base-sha>`
+
+각 회차는 이전 결과 회고 → 독립 진단 → 비판/레드팀 검증 → 위험도 기반 작업 선정 → 최소 변경 → 테스트 → 구현자와 분리된 독립 리뷰 → 전후 지표 측정 → Draft PR → 다음 회차 학습으로 이어집니다.
+
+**중요:** 이 저장소에는 외부 3시간 스케줄러 자체가 없습니다. 이번 프로토콜과 검증기를 외부 러너가 호출하도록 연결해야 실제 반복 실행됩니다. 스케줄 생성·수정, PR 병합, 운영 배포는 하지 않습니다. 모델 가중치를 재학습하는 방식이 아니라 코드·테스트·프롬프트·도구 라우팅·평가 체계를 측정 가능한 방식으로 개선합니다.

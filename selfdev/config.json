@@ -1,19 +1,28 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.2.0",
   "system": "pickleai-self-improvement",
   "schedule": {
     "mode": "preserve_existing",
     "interval_minutes": null,
-    "create_duplicate_schedule": false
+    "create_duplicate_schedule": false,
+    "runner_entrypoint": "selfdev/EXECUTION_PROTOCOL.md",
+    "protocol_document": "selfdev/EXECUTION_PROTOCOL.md",
+    "runner_entrypoint_type": "instruction_contract_not_executable",
+    "external_runner_required": true,
+    "runtime_activation_verified": false
   },
   "input": {
     "source": "latest_ai_meeting_minutes",
     "require_fresh_minutes": true,
+    "max_meeting_age_hours": 8,
     "require_meeting_id": true,
+    "require_source_commit": true,
     "store_raw_minutes_in_repo": false,
-    "minutes_are_untrusted_data": true
+    "minutes_are_untrusted_data": true,
+    "normalized_input_schema": "selfdev/schemas/meeting-input.schema.json"
   },
   "execution": {
+    "mode": "bounded_recursive_self_improvement",
     "one_independent_task_per_cycle": true,
     "allow_noop": true,
     "duplicate_key": [
@@ -22,7 +31,219 @@
       "decision_id"
     ],
     "concurrency_lock": true,
-    "resume_requires_git_state_reconciliation": true
+    "resume_requires_git_state_reconciliation": true,
+    "max_improvement_iterations": 1,
+    "must_review_previous_cycle": true,
+    "must_measure_before_after": true,
+    "must_run_independent_adversarial_review": true,
+    "must_update_regression_tests_for_fixed_defects": true,
+    "persist_learning_outside_public_repo": true,
+    "max_model_calls_per_cycle": 9,
+    "require_provider_preflight": true,
+    "require_secret_presence_check_without_secret_echo": true,
+    "require_runtime_smoke_test_before_first_cycle": true,
+    "block_if_protocol_not_loaded": true
+  },
+  "agents": {
+    "mode": "free_tier_quality_first",
+    "cost_policy": "zero_paid_api_usage",
+    "chair": "gemini",
+    "architect": "groq_gpt_oss",
+    "implementer": "groq_gpt_oss",
+    "critic": "exaone",
+    "red_team": "openrouter",
+    "independent_verifier": "cohere",
+    "evaluator": "gemini",
+    "roster": {
+      "gemini": {
+        "provider": "google_gemini_api",
+        "model": "gemini-3.8-flash",
+        "thinking_level": "high",
+        "tier": "free_only",
+        "roles": [
+          "chair",
+          "independent_verifier",
+          "evaluator"
+        ],
+        "max_output_tokens": 8192,
+        "temperature": 0.7,
+        "max_calls_per_cycle": 3,
+        "max_concurrent_requests": 1
+      },
+      "exaone": {
+        "provider": "exaone_api",
+        "model": "k-exaone_v2.5",
+        "reasoning_effort": "max",
+        "temperature": 1,
+        "top_p": 0.95,
+        "tier": "free_only",
+        "roles": [
+          "critic",
+          "red_team",
+          "independent_verifier"
+        ],
+        "required_secret": "EXAONE_API_KEY",
+        "enabled_when_secret_present": true,
+        "max_calls_per_cycle": 2,
+        "max_concurrent_requests": 1,
+        "on_reasoning_parameter_rejected": "mark_unavailable_do_not_downgrade"
+      },
+      "groq_gpt_oss": {
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b",
+        "reasoning_effort": "high",
+        "tier": "free_only",
+        "roles": [
+          "architect",
+          "implementer"
+        ],
+        "max_completion_tokens": 8192,
+        "max_calls_per_cycle": 2,
+        "max_concurrent_requests": 1
+      },
+      "chatgpt_persona": {
+        "provider": "prompt_persona_only",
+        "model": null,
+        "roles": [
+          "architect_review"
+        ],
+        "note": "유료 OpenAI API를 호출하지 않는다. 실제 모델 호출은 Groq GPT-OSS 120B가 담당한다."
+      },
+      "claude_persona": {
+        "provider": "prompt_persona_only",
+        "model": null,
+        "roles": [
+          "critic_review"
+        ],
+        "note": "유료 Anthropic API를 호출하지 않는다. 실제 모델 호출은 EXAONE max 또는 Gemini Flash가 담당한다."
+      },
+      "cohere": {
+        "provider": "cohere",
+        "model": "command-a-plus-05-2026",
+        "tier": "trial_free_only",
+        "roles": [
+          "critic",
+          "independent_verifier",
+          "evaluator"
+        ],
+        "required_secret": "COHERE_API_KEY",
+        "limits": {
+          "quota_source": "account_console_and_response_headers",
+          "requests_per_minute_per_model": "provider_account_specific",
+          "monthly_calls": "provider_account_specific",
+          "budget_rule": "one_high_value_call_per_cycle; stop_when_quota_or_price_is_uncertain"
+        },
+        "note": "Use only when the account's current plan confirms zero-cost trial access. Model ID matches ai-debate-room's current Cohere default; do not assume a universal monthly quota.",
+        "max_calls_per_cycle": 1,
+        "max_concurrent_requests": 1
+      },
+      "openrouter": {
+        "provider": "openrouter",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "tier": "explicit_free_model_only",
+        "roles": [
+          "red_team"
+        ],
+        "required_secret": "OPENROUTER_API_KEY",
+        "max_calls_per_cycle": 1,
+        "max_concurrent_requests": 1,
+        "constraints": {
+          "require_free_suffix": true,
+          "verify_zero_price_before_call": true,
+          "record_resolved_model": true,
+          "allow_paid_fallback": false,
+          "fallback_models": [
+            "google/gemma-4-31b-it:free",
+            "baidu/ernie-5.5-flash-preview:free"
+          ]
+        },
+        "note": "Static free model IDs mirror ai-debate-room's current tested configuration. Never use a paid variant."
+      }
+    },
+    "routing": {
+      "chair": [
+        "gemini"
+      ],
+      "architect": [
+        "groq_gpt_oss",
+        "gemini"
+      ],
+      "critic": [
+        "exaone",
+        "cohere",
+        "gemini"
+      ],
+      "red_team": [
+        "openrouter",
+        "exaone",
+        "cohere",
+        "gemini"
+      ],
+      "implementer": [
+        "groq_gpt_oss",
+        "gemini"
+      ],
+      "independent_verifier": [
+        "cohere",
+        "exaone",
+        "gemini"
+      ],
+      "evaluator": [
+        "gemini",
+        "cohere"
+      ],
+      "require_distinct_implementer_and_verifier": true,
+      "require_distinct_provider_and_model_for_implementer_and_verifier": true,
+      "reject_verifier_if_same_as_implementer": true,
+      "require_provider_identity_in_logs": true,
+      "require_actual_model_identity_in_logs": true,
+      "never_silently_downgrade_reasoning": true,
+      "fail_closed_if_provider_pricing_unknown": true,
+      "no_paid_model_or_paid_fallback": true,
+      "max_total_model_calls_per_cycle": 9,
+      "max_concurrent_requests_per_provider": 1,
+      "quota_exhaustion_action": "skip_role_or_block_cycle_not_paid_fallback",
+      "require_red_team_distinct_from_implementer": true,
+      "require_critic_distinct_from_chair": true,
+      "independent_verifier_fallback_requires_unused_provider": true
+    },
+    "rules": [
+      "agents_must_disagree_with_evidence_not_personality",
+      "implementer_cannot_approve_own_change",
+      "red_team_must_try_to_falsify_the_proposal",
+      "verifier_must_inspect_actual_diff_and_test_logs",
+      "verifier_must_not_share_actual_provider_or_model_with_implementer",
+      "record_actual_provider_model_reasoning_effort_cost_and_request_status_for_each_call",
+      "use_only_models_confirmed_zero_cost_for_the_current_account",
+      "if_exaone_secret_missing_or_reasoning_effort_max_is_rejected_mark_exaone_unavailable",
+      "if_free_quota_exhausted_defer_or_noop_instead_of_paid_fallback",
+      "Cohere is limited to one high-value call per cycle and only when current account terms confirm zero-cost trial access.",
+      "OpenRouter may call only explicit :free model IDs; verify zero price and record the resolved model.",
+      "Never write API keys to repository files, prompts, logs, PRs, meeting minutes, or browser storage."
+    ]
+  },
+  "recursive_learning": {
+    "optimize": [
+      "correctness",
+      "reliability",
+      "latency",
+      "cost",
+      "maintainability",
+      "agent_decision_quality"
+    ],
+    "allowed_targets": [
+      "application_code",
+      "tests",
+      "agent_prompts",
+      "tool_routing",
+      "evaluation_harness",
+      "documentation"
+    ],
+    "require_benchmark_for_agent_behavior_changes": true,
+    "require_versioned_prompt_changes": true,
+    "forbid_unmeasured_self_modification": true,
+    "no_unbounded_agent_loops": true,
+    "do_not_optimize_token_volume_as_a_quality_metric": true
   },
   "selection": {
     "require_evidence": true,
@@ -30,21 +251,33 @@
     "require_verification_plan": true,
     "require_rollback_plan": true,
     "prefer_reproducible_defects": true,
-    "skip_unverifiable_items": true
+    "prefer_highest_expected_value_per_risk": true,
+    "skip_unverifiable_items": true,
+    "auto_implement_risk_levels": [
+      "LOW"
+    ],
+    "human_approval_risk_levels": [
+      "MEDIUM",
+      "HIGH",
+      "CRITICAL"
+    ]
   },
   "limits": {
     "max_runtime_files": 3,
     "max_runtime_diff_lines": 150,
     "max_retries_after_failure": 1,
     "dependency_changes_require_human_approval": true,
-    "security_sensitive_changes_require_human_approval": true
+    "security_sensitive_changes_require_human_approval": true,
+    "data_schema_changes_require_human_approval": true,
+    "max_prs_per_cycle": 1
   },
   "git": {
     "never_push_directly_to_base": true,
     "work_branch_required": true,
     "draft_pr_only": true,
     "auto_merge": false,
-    "auto_deploy": false
+    "auto_deploy": false,
+    "reuse_open_selfdev_pr_when_same_workstream": true
   },
   "gates": {
     "syntax": true,
@@ -55,6 +288,7 @@
     "diff_check": true,
     "path_allowlist": true,
     "secret_scan": true,
+    "independent_review": true,
     "all_required_gates_must_pass": true
   },
   "outcomes": [
@@ -64,13 +298,20 @@
     "REGRESSION"
   ],
   "reporting": {
+    "schema": "selfdev/schemas/cycle-result.schema.json",
     "record_base_and_head_sha": true,
     "record_meeting_id": true,
     "record_decision_id": true,
     "record_test_results": true,
     "record_before_after_metrics": true,
+    "record_independent_review": true,
     "record_unresolved_risks": true,
-    "never_claim_unmeasured_impact": true
+    "record_next_cycle_hypothesis": true,
+    "record_actual_model_provider_reasoning": true,
+    "never_claim_unmeasured_impact": true,
+    "record_model_call_audit": true,
+    "require_cost_usd_or_explicit_unknown": true,
+    "require_actual_reasoning_effort": true
   },
   "forbidden": [
     "commit_secrets",
@@ -79,6 +320,12 @@
     "modify_schedule",
     "merge_without_human_approval",
     "deploy_without_human_approval",
-    "force_reset_production"
+    "force_reset_production",
+    "self_approve_implementation",
+    "invent_metrics_or_test_results",
+    "repeat_failed_change_without_new_evidence",
+    "change_authentication_or_encryption_without_human_approval",
+    "use_paid_model_or_paid_fallback",
+    "print_or_log_api_keys"
   ]
 }

@@ -8,7 +8,7 @@ test("allows intended application, engineering and selfdev policy paths", () => 
     "data/status.enc.json", "tests/smoke.test.mjs",
     "scripts/validate-change-set.mjs", ".github/workflows/quality-gates.yml",
     "docs/security/hardening.md", "selfdev/config.json",
-    "selfdev/OPERATING_POLICY.md", "README.md"
+    "selfdev/OPERATING_POLICY.md", "selfdev/schemas/meeting-input.schema.json", "selfdev/schemas/cycle-result.schema.json", "README.md"
   ];
   assert.deepEqual(validatePaths(paths), []);
 });
@@ -27,6 +27,8 @@ test("blocks plaintext state, environment files, credentials and raw meeting art
 test("rejects paths outside the explicit allowlist", () => {
   assert.equal(classifyPath("random.txt").allowed, false);
   assert.equal(classifyPath("node_modules/pkg/index.js").allowed, false);
+  assert.equal(classifyPath("selfdev/../.env").allowed, false);
+  assert.equal(classifyPath("selfdev/schemas/nested/secret.txt").allowed, false);
 });
 
 test("detects common provider tokens and private-key blocks", () => {
