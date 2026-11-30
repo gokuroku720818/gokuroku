@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyPath, validatePaths, findSecretPatterns } from "../scripts/validate-change-set.mjs";
+import { classifyPath, validatePaths, findSecretPatterns, validateDiffBudget } from "../scripts/validate-change-set.mjs";
 
 test("allows only intended application and engineering paths", () => {
   const paths = [
@@ -32,4 +32,12 @@ test("detects common provider tokens and private-key blocks", () => {
   assert.equal(findSecretPatterns("const token = '" + "ghp_" + "123456789012345678901234567890123456" + "';").length > 0, true);
   assert.equal(findSecretPatterns("-----BEGIN " + "PRIVATE KEY-----").length > 0, true);
   assert.deepEqual(findSecretPatterns("const label = 'hello world';"), []);
+});
+
+test("enforces a 150-line and three-runtime-file diff budget", () => {
+  assert.deepEqual(validateDiffBudget(["90\t40\tsw.js"].join("\n")), []);
+  assert.equal(validateDiffBudget(["151\t0\tapp.js"].join("\n")).length, 1);
+  assert.equal(validateDiffBudget([
+    "1\t1\tapp.js", "1\t1\tindex.html", "1\t1\tstyles.css", "1\t1\tsw.js"
+  ].join("\n")).length, 1);
 });
