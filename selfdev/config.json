@@ -5,7 +5,11 @@
     "mode": "preserve_existing",
     "interval_minutes": null,
     "create_duplicate_schedule": false,
-    "runner_entrypoint": "selfdev/EXECUTION_PROTOCOL.md"
+    "runner_entrypoint": "selfdev/EXECUTION_PROTOCOL.md",
+    "protocol_document": "selfdev/EXECUTION_PROTOCOL.md",
+    "runner_entrypoint_type": "instruction_contract_not_executable",
+    "external_runner_required": true,
+    "runtime_activation_verified": false
   },
   "input": {
     "source": "latest_ai_meeting_minutes",
@@ -33,17 +37,22 @@
     "must_measure_before_after": true,
     "must_run_independent_adversarial_review": true,
     "must_update_regression_tests_for_fixed_defects": true,
-    "persist_learning_outside_public_repo": true
+    "persist_learning_outside_public_repo": true,
+    "max_model_calls_per_cycle": 9,
+    "require_provider_preflight": true,
+    "require_secret_presence_check_without_secret_echo": true,
+    "require_runtime_smoke_test_before_first_cycle": true,
+    "block_if_protocol_not_loaded": true
   },
   "agents": {
     "mode": "free_tier_quality_first",
     "cost_policy": "zero_paid_api_usage",
     "chair": "gemini",
-    "architect": "gpt_oss_120b",
-    "implementer": "best_available_coding_agent_using_free_models_only",
+    "architect": "groq_gpt_oss",
+    "implementer": "groq_gpt_oss",
     "critic": "exaone_k_exaone_2_5_max",
-    "red_team": "exaone_k_exaone_2_5_max",
-    "independent_verifier": "gemini_flash_3_8_high",
+    "red_team": "openrouter_nemotron_free",
+    "independent_verifier": "cohere_command_a_plus_or_gemini",
     "evaluator": "gemini_flash_3_8_high",
     "roster": {
       "gemini": {
@@ -57,7 +66,9 @@
           "evaluator"
         ],
         "max_output_tokens": 8192,
-        "temperature": 0.7
+        "temperature": 0.7,
+        "max_calls_per_cycle": 3,
+        "max_concurrent_requests": 1
       },
       "exaone": {
         "provider": "exaone_api",
@@ -65,7 +76,6 @@
         "reasoning_effort": "max",
         "temperature": 1,
         "top_p": 0.95,
-        "preserve_thinking": true,
         "tier": "free_only",
         "roles": [
           "critic",
@@ -73,7 +83,10 @@
           "independent_verifier"
         ],
         "required_secret": "EXAONE_API_KEY",
-        "enabled_when_secret_present": true
+        "enabled_when_secret_present": true,
+        "max_calls_per_cycle": 2,
+        "max_concurrent_requests": 1,
+        "on_reasoning_parameter_rejected": "mark_unavailable_do_not_downgrade"
       },
       "groq_gpt_oss": {
         "provider": "groq",
@@ -82,10 +95,11 @@
         "tier": "free_only",
         "roles": [
           "architect",
-          "implementer",
-          "grok_persona"
+          "implementer"
         ],
-        "max_completion_tokens": 8192
+        "max_completion_tokens": 8192,
+        "max_calls_per_cycle": 2,
+        "max_concurrent_requests": 1
       },
       "chatgpt_persona": {
         "provider": "prompt_persona_only",
@@ -105,7 +119,7 @@
       },
       "cohere": {
         "provider": "cohere",
-        "model": "command-a-reasoning-08-2025",
+        "model": "command-a-plus-05-2026",
         "tier": "trial_free_only",
         "roles": [
           "critic",
@@ -114,60 +128,64 @@
         ],
         "required_secret": "COHERE_API_KEY",
         "limits": {
-          "monthly_calls": 1000,
-          "requests_per_minute_per_model": 20
+          "quota_source": "account_console_and_response_headers",
+          "requests_per_minute_per_model": "provider_account_specific",
+          "monthly_calls": "provider_account_specific",
+          "budget_rule": "one_high_value_call_per_cycle; stop_when_quota_or_price_is_uncertain"
         },
         "reasoning": "native_command_a_reasoning",
-        "note": "Trial/evaluation tier only; do not use for commercial production without confirming provider terms."
+        "note": "Use only when the account's current plan confirms zero-cost trial access. Model ID matches ai-debate-room's current Cohere default; do not assume a universal monthly quota.",
+        "max_calls_per_cycle": 1,
+        "max_concurrent_requests": 1
       },
       "openrouter": {
         "provider": "openrouter",
-        "model": "openrouter/free",
-        "tier": "free_models_only",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "tier": "explicit_free_model_only",
         "roles": [
-          "red_team",
-          "independent_verifier",
-          "critic",
-          "evaluator"
+          "red_team"
         ],
         "required_secret": "OPENROUTER_API_KEY",
+        "max_calls_per_cycle": 1,
+        "max_concurrent_requests": 1,
         "constraints": {
-          "must_route_to_zero_price_models": true,
+          "require_free_suffix": true,
+          "verify_zero_price_before_call": true,
           "record_resolved_model": true,
-          "allow_paid_fallback": false
+          "allow_paid_fallback": false,
+          "fallback_models": [
+            "google/gemma-4-31b-it:free",
+            "baidu/ernie-5.5-flash-preview:free"
+          ]
         },
-        "limits": {
-          "requests_per_minute": 20,
-          "requests_per_day_without_credits": 50
-        },
-        "note": "Dynamic free-model router; resolved model varies. Reject any non-zero-price route."
+        "note": "Static free model IDs mirror ai-debate-room's current tested configuration. Never use a paid variant."
+      },
+      "openrouter_nemotron_free": {
+        "provider": "openrouter",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "roles": [
+          "red_team"
+        ],
+        "required_secret": "OPENROUTER_API_KEY"
       }
     },
     "routing": {
       "chair": [
-        "gemini",
-        "cohere",
-        "exaone",
-        "groq_gpt_oss"
+        "gemini"
       ],
       "architect": [
         "groq_gpt_oss",
-        "gemini",
-        "exaone"
+        "gemini"
       ],
       "critic": [
         "exaone",
         "cohere",
-        "gemini",
-        "openrouter",
-        "groq_gpt_oss"
+        "gemini"
       ],
       "red_team": [
-        "exaone",
         "openrouter",
-        "groq_gpt_oss",
-        "cohere",
-        "gemini"
+        "exaone",
+        "groq_gpt_oss"
       ],
       "implementer": [
         "groq_gpt_oss",
@@ -176,35 +194,36 @@
       "independent_verifier": [
         "cohere",
         "exaone",
-        "openrouter",
-        "gemini",
-        "groq_gpt_oss"
+        "gemini"
       ],
       "evaluator": [
         "gemini",
-        "cohere",
-        "exaone",
-        "openrouter",
-        "groq_gpt_oss"
+        "cohere"
       ],
       "require_distinct_implementer_and_verifier": true,
+      "require_distinct_provider_and_model_for_implementer_and_verifier": true,
+      "reject_verifier_if_same_as_implementer": true,
       "require_provider_identity_in_logs": true,
+      "require_actual_model_identity_in_logs": true,
       "never_silently_downgrade_reasoning": true,
       "fail_closed_if_provider_pricing_unknown": true,
-      "no_paid_model_or_paid_fallback": true
+      "no_paid_model_or_paid_fallback": true,
+      "max_total_model_calls_per_cycle": 9,
+      "max_concurrent_requests_per_provider": 1,
+      "quota_exhaustion_action": "skip_role_or_block_cycle_not_paid_fallback"
     },
     "rules": [
       "agents_must_disagree_with_evidence_not_personality",
       "implementer_cannot_approve_own_change",
       "red_team_must_try_to_falsify_the_proposal",
       "verifier_must_inspect_actual_diff_and_test_logs",
-      "rotate_agent_order_when_provider_health_allows",
-      "use_free_tier_models_only_and_never_fallback_to_paid_models",
-      "record_actual_provider_model_and_reasoning_effort_for_each_call",
-      "if_exaone_secret_missing_mark_exaone_unavailable_and_use_free_fallback",
+      "verifier_must_not_share_actual_provider_or_model_with_implementer",
+      "record_actual_provider_model_reasoning_effort_cost_and_request_status_for_each_call",
+      "use_only_models_confirmed_zero_cost_for_the_current_account",
+      "if_exaone_secret_missing_or_reasoning_effort_max_is_rejected_mark_exaone_unavailable",
       "if_free_quota_exhausted_defer_or_noop_instead_of_paid_fallback",
-      "Cohere Command A Reasoning is trial-free but capped at 1000 calls/month; budget its use for high-value critic/verifier tasks.",
-      "OpenRouter must use only zero-price free routes; resolve and log the actual model and reject paid variants.",
+      "Cohere is limited to one high-value call per cycle and only when current account terms confirm zero-cost trial access.",
+      "OpenRouter may call only explicit :free model IDs; verify zero price and record the resolved model.",
       "Never write API keys to repository files, prompts, logs, PRs, meeting minutes, or browser storage."
     ]
   },
@@ -294,7 +313,10 @@
     "record_unresolved_risks": true,
     "record_next_cycle_hypothesis": true,
     "record_actual_model_provider_reasoning": true,
-    "never_claim_unmeasured_impact": true
+    "never_claim_unmeasured_impact": true,
+    "record_model_call_audit": true,
+    "require_cost_usd_or_explicit_unknown": true,
+    "require_actual_reasoning_effort": true
   },
   "forbidden": [
     "commit_secrets",
