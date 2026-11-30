@@ -17,7 +17,9 @@
   var STATUS_URL = "data/status.enc.json";   /* 암호화된 현황 — 잠금 해제 후 브라우저에서 복호화 */
   /* 작업함(Google Sheets + Apps Script) — 공개 웹앱 주소만 씁니다. 개인정보·키 없음 */
   var TASKS_API = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
-  var DEFAULT_BRAIN_API = "https://ai-debate-room.onrender.com";
+  var DEFAULT_BRAIN_API = "https://ai-debate-room-lm4j.onrender.com";
+  /* 옛 임시 주소(404/Failed to fetch) — 저장된 설정에 남아 있으면 자동으로 새 주소로 이관 */
+  var LEGACY_BRAIN_APIS = ["https://ai-debate-room.onrender.com"];
   var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
   var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
   var BRAIN_MODE_KEY = "jabis-office-input-mode-v1";
@@ -2229,6 +2231,15 @@
   var brainTurns = loadBrainHistory();
   var inputMode = loadInputMode();
 
+  function normalizeBrainApi(url) {
+    var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
+    if (!v) return DEFAULT_BRAIN_API;
+    for (var i = 0; i < LEGACY_BRAIN_APIS.length; i++) {
+      if (v.toLowerCase() === LEGACY_BRAIN_APIS[i].toLowerCase()) return DEFAULT_BRAIN_API;
+    }
+    return v;
+  }
+
   function loadBrainCfg() {
     var cfg = { apiUrl: DEFAULT_BRAIN_API, pin: "" };
     try {
@@ -2239,6 +2250,11 @@
         if (parsed && typeof parsed.pin === "string") cfg.pin = parsed.pin;
       }
     } catch (e) {}
+    var normalized = normalizeBrainApi(cfg.apiUrl);
+    if (normalized !== cfg.apiUrl) {
+      cfg.apiUrl = normalized;
+      saveBrainCfg(cfg);   /* 옛 임시 주소로 저장돼 있던 설정을 새 주소로 영구 교체 */
+    }
     return cfg;
   }
 
@@ -2253,7 +2269,7 @@
       var qApi = u.searchParams.get("brain_api");
       if (qApi && /^https?:\/\//i.test(qApi.trim())) {
         var cur = loadBrainCfg();
-        cur.apiUrl = qApi.trim().replace(/\/+$/, "");
+        cur.apiUrl = normalizeBrainApi(qApi);
         saveBrainCfg(cur);
         u.searchParams.delete("brain_api");
         if (window.history && window.history.replaceState) {
@@ -2372,7 +2388,7 @@
     html += '<div class="p-state ' + (st.dot || "") + '"><span class="live-dot"></span>' + esc(st.label) + "</div>";
 
     html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
-    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room.onrender.com" /></label>';
+    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-lm4j.onrender.com" /></label>';
     html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
     html += '<div class="b-cfg-row">';
     html += '<button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button>';
