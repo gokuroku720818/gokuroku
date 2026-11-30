@@ -1340,6 +1340,18 @@
     g.restore();
   }
 
+  /* 그라디언트 캐시 — 매 프레임 새로 만들지 않는다(같은 ctx·같은 도형 좌표면 재사용)
+     캔버스 그라디언트는 '그릴 때의 변환'을 따르므로 캐릭터가 움직여도 그대로 맞는다. */
+  var _gradCache = (typeof WeakMap === "function") ? new WeakMap() : null;
+  function cachedGrad(g, key, make) {
+    if (!_gradCache) return make();
+    var m = _gradCache.get(g);
+    if (!m) { m = {}; _gradCache.set(g, m); }
+    var v = m[key];
+    if (!v) { v = make(); m[key] = v; }
+    return v;
+  }
+
   /* 머리 실루엣 — 위가 살짝 좁고 턱이 둥근 타원 */
   function headShape(g, hy, rx, ry) {
     g.beginPath();
@@ -1392,7 +1404,9 @@
     g.save();
     g.translate(x + 0.6, y + 1.3);
     g.scale(1, 0.34);
-    var shG = g.createRadialGradient(0, 0, 0.3, 0, 0, 12.5);
+    var shG = cachedGrad(g, pal.look + "|shadow", function () {
+      return g.createRadialGradient(0, 0, 0.3, 0, 0, 12.5);
+    });
     shG.addColorStop(0, "rgba(2,6,11,.50)");
     shG.addColorStop(0.52, "rgba(2,6,11,.24)");
     shG.addColorStop(1, "rgba(2,6,11,0)");
@@ -1415,7 +1429,9 @@
       g.save();
       g.translate(sign * 4.35, sho + 1.0 + (dy || 0));
       g.rotate(ang);
-      var gr = g.createLinearGradient(-1.5, 0, 1.5, 0);
+      var gr = cachedGrad(g, pal.look + "|arm", function () {
+        return g.createLinearGradient(-1.5, 0, 1.5, 0);
+      });
       gr.addColorStop(0, lightC(pal.shirt, 0.26));
       gr.addColorStop(0.55, pal.shirt);
       gr.addColorStop(1, darkC(pal.shirt, 0.30));
@@ -1431,7 +1447,9 @@
       roundRect(g, -1.4, len - 1.9, 2.8, 1.15, 0.55);
       g.fill();
       /* 손 */
-      var hg = g.createRadialGradient(-0.45, len + 0.2, 0.15, 0, len + 0.55, 1.8);
+      var hg = cachedGrad(g, pal.look + "|hand" + len, function () {
+        return g.createRadialGradient(-0.45, len + 0.2, 0.15, 0, len + 0.55, 1.8);
+      });
       hg.addColorStop(0, lightC(pal.skin, 0.30));
       hg.addColorStop(1, darkC(pal.skin, 0.24));
       g.fillStyle = hg;
@@ -1444,7 +1462,9 @@
       g.save();
       g.translate(bx + swing2 * 1.7, hip + 0.4);
       g.rotate(swing2 * 0.17);
-      var lg = g.createLinearGradient(-1.6, 0, 1.6, 0);
+      var lg = cachedGrad(g, pal.look + "|leg", function () {
+        return g.createLinearGradient(-1.6, 0, 1.6, 0);
+      });
       lg.addColorStop(0, lightC(pal.pants, 0.18));
       lg.addColorStop(0.55, pal.pants);
       lg.addColorStop(1, darkC(pal.pants, 0.34));
@@ -1456,7 +1476,9 @@
       roundRect(g, -1.6, 0, 3.2, 7.0, 1.55);
       g.stroke();
       /* 신발 */
-      var sg2 = g.createLinearGradient(-2, 5.8, 2, 8.8);
+      var sg2 = cachedGrad(g, pal.look + "|shoe", function () {
+        return g.createLinearGradient(-2, 5.8, 2, 8.8);
+      });
       sg2.addColorStop(0, lightC(pal.shoe, 0.22));
       sg2.addColorStop(1, pal.shoe);
       g.fillStyle = sg2;
@@ -1472,7 +1494,9 @@
     if (!sit) { drawLeg(-2.45, sw); drawLeg(2.45, -sw); }
 
     /* ---------- 몸통 ---------- */
-    var tg = g.createLinearGradient(-4.6, sho - 1.4, 4.6, hip + 1);
+    var tg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|body", function () {
+      return g.createLinearGradient(-4.6, sho - 1.4, 4.6, hip + 1);
+    });
     tg.addColorStop(0, lightC(pal.shirt, 0.36));
     tg.addColorStop(0.40, pal.shirt);
     tg.addColorStop(1, darkC(pal.shirt2 || pal.shirt, 0.24));
@@ -1528,7 +1552,9 @@
         g.beginPath(); g.ellipse(RX - 0.35, hy + 0.9, 0.95, 1.35, 0, 0, Math.PI * 2); g.fill();
       }
     }
-    var hgr = g.createRadialGradient(-1.7, hy - RY * 0.55, 0.5, -0.4, hy + 0.4, RX * 1.7);
+    var hgr = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|head", function () {
+      return g.createRadialGradient(-1.7, hy - RY * 0.55, 0.5, -0.4, hy + 0.4, RX * 1.7);
+    });
     hgr.addColorStop(0, lightC(pal.skin, 0.36));
     hgr.addColorStop(0.52, pal.skin);
     hgr.addColorStop(1, darkC(pal.skin, 0.32));
@@ -1538,7 +1564,9 @@
 
     /* ---------- 머리카락 ---------- */
     function hairGrad() {
-      var hg = g.createLinearGradient(-RX, hy - RY * 1.35, RX * 0.8, hy + 1.2);
+      var hg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|hair", function () {
+        return g.createLinearGradient(-RX, hy - RY * 1.35, RX * 0.8, hy + 1.2);
+      });
       hg.addColorStop(0, lightC(pal.hair, 0.34));
       hg.addColorStop(0.55, pal.hair);
       hg.addColorStop(1, darkC(pal.hair2 || pal.hair, 0.26));
@@ -1704,8 +1732,7 @@
       g.fillStyle = "rgba(255,255,255,.16)";
       roundRect(g, -0.6, -1.7, 0.55, 2.4, 0.28);
       g.fill();
-      g.shadowColor = rgbaC(acc, 0.95);
-      g.shadowBlur = 4;
+      softDisc(g, 0, 1.25, 2.2, 2.2, rgbaC(acc, 0.5), rgbaC(acc, 0));
       g.fillStyle = rgbaC(acc, 1);
       g.beginPath(); g.arc(0, 1.25, 0.55, 0, Math.PI * 2); g.fill();
       g.restore();
@@ -1793,7 +1820,9 @@
       g.stroke();
       (view === "side" ? [-1] : [-1, 1]).forEach(function (s) {
         var ex = s * (RX + 0.45);
-        var cg = g.createLinearGradient(ex - 1.6, 0, ex + 1.6, 0);
+        var cg = cachedGrad(g, pal.look + "|cup" + s, function () {
+          return g.createLinearGradient(ex - 1.6, 0, ex + 1.6, 0);
+        });
         cg.addColorStop(0, "#e48aa8");
         cg.addColorStop(0.6, "#c2607f");
         cg.addColorStop(1, "#8f3f5c");
@@ -1810,7 +1839,9 @@
       g.save();
       g.translate(0, py);
       g.rotate(Math.sin(t * 0.6 + ph) * 0.10);
-      var dg = g.createLinearGradient(-2.6, -4.4, 2.6, 4.4);
+      var dg = cachedGrad(g, pal.look + "|prism", function () {
+        return g.createLinearGradient(-2.6, -4.4, 2.6, 4.4);
+      });
       dg.addColorStop(0, "#eaf8ff");
       dg.addColorStop(0.42, acc);
       dg.addColorStop(1, "#3a3f9e");
@@ -1838,7 +1869,9 @@
       if (view !== "up") {
         var vy = hy + 0.85;
         g.save();
-        var vg = g.createLinearGradient(-RX, vy - 2.2, RX, vy + 2.2);
+        var vg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|visor", function () {
+          return g.createLinearGradient(-RX, vy - 2.2, RX, vy + 2.2);
+        });
         vg.addColorStop(0, "#0f131b");
         vg.addColorStop(0.45, "#3d1a10");
         vg.addColorStop(0.72, "#7d2f16");
@@ -1880,7 +1913,9 @@
       /* 캘린더 배지 */
       g.save();
       g.translate(2.9, sho + 3.0);
-      var bg2 = g.createLinearGradient(-1.5, -1.5, 1.5, 1.5);
+      var bg2 = cachedGrad(g, pal.look + "|badge", function () {
+        return g.createLinearGradient(-1.5, -1.5, 1.5, 1.5);
+      });
       bg2.addColorStop(0, "#ffe7a3");
       bg2.addColorStop(1, "#c98b2e");
       g.fillStyle = bg2;
@@ -1917,15 +1952,13 @@
       /* 손목 홀로그램 태블릿 */
       var gx = -7.3, gy = sho + 5.6 + Math.sin(t * 1.9 + ph) * 0.9;
       g.save();
-      g.shadowColor = rgbaC(acc, 0.9);
-      g.shadowBlur = 5;
+      softDisc(g, gx, gy, 5.5, 4.6, rgbaC(acc, 0.34), rgbaC(acc, 0));
       var pg = g.createLinearGradient(gx - 3.2, gy - 2.4, gx + 3.2, gy + 2.4);
       pg.addColorStop(0, "rgba(160,232,255,.62)");
       pg.addColorStop(1, "rgba(52,140,215,.28)");
       g.fillStyle = pg;
       roundRect(g, gx - 3.3, gy - 2.3, 6.6, 4.6, 1.2);
       g.fill();
-      g.shadowBlur = 0;
       g.strokeStyle = "rgba(200,242,255,.85)";
       g.lineWidth = 0.45;
       roundRect(g, gx - 3.3, gy - 2.3, 6.6, 4.6, 1.2);
@@ -1938,12 +1971,10 @@
       /* 떠 있는 미니 차트 */
       var cx2 = 8.2, cy2 = sho + 3.4 + Math.sin(t * 1.7 + ph + 0.6) * 1.0;
       g.save();
-      g.shadowColor = rgbaC(acc, 0.75);
-      g.shadowBlur = 4;
+      softDisc(g, cx2, cy2, 5.2, 4.6, rgbaC(acc, 0.30), rgbaC(acc, 0));
       g.fillStyle = "rgba(12,42,38,.72)";
       roundRect(g, cx2 - 3.1, cy2 - 2.6, 6.2, 5.2, 1.0);
       g.fill();
-      g.shadowBlur = 0;
       g.strokeStyle = rgbaC(acc, 0.75);
       g.lineWidth = 0.45;
       roundRect(g, cx2 - 3.1, cy2 - 2.6, 6.2, 5.2, 1.0);
@@ -1960,8 +1991,7 @@
       /* 번개 스파크 */
       var lx = 7.6, ly = sho + 4.2 + Math.sin(t * 2.4 + ph) * 0.8;
       g.save();
-      g.shadowColor = rgbaC(acc, 0.95);
-      g.shadowBlur = 5;
+      softDisc(g, lx, ly, 5.4, 5.4, rgbaC(acc, 0.36), rgbaC(acc, 0));
       var lg2 = g.createLinearGradient(lx - 2, ly - 3, lx + 2, ly + 3);
       lg2.addColorStop(0, "#ffe9a8");
       lg2.addColorStop(1, "#ff7a2f");
@@ -1979,7 +2009,9 @@
       /* 머그컵 */
       var mx = -6.6, my = hip - 1.4;
       g.save();
-      var mg2 = g.createLinearGradient(mx - 2, my - 2, mx + 2, my + 2);
+      var mg2 = cachedGrad(g, pal.look + "|mug", function () {
+        return g.createLinearGradient(mx - 2, my - 2, mx + 2, my + 2);
+      });
       mg2.addColorStop(0, "#fff4ef");
       mg2.addColorStop(0.55, "#f6d7cd");
       mg2.addColorStop(1, "#cf9c90");
@@ -2260,31 +2292,44 @@
     g.restore();
   }
 
+  var glowCache = null;
   function drawGlow(tSec) {
-    for (var i = 0; i < monitors.length; i++) {
-      var m = monitors[i];
+    if (!glowCache) {
+      glowCache = [];
+      for (var gi = 0; gi < monitors.length; gi++) {
+        var gm = monitors[gi];
+        var gcx = gm.x + gm.w / 2, gcy = gm.y + gm.h / 2;
+        var gr0 = ctx.createRadialGradient(gcx, gcy, 1, gcx, gcy, gm.w * 0.95 + 9);
+        gr0.addColorStop(0, rgbaC(gm.accent, 0.32));
+        gr0.addColorStop(0.42, rgbaC(gm.accent, 0.15));
+        gr0.addColorStop(1, rgbaC(gm.accent, 0));
+        var sg0 = ctx.createLinearGradient(gm.x, gm.y, gm.x + gm.w, gm.y + gm.h);
+        sg0.addColorStop(0, rgbaC(gm.accent, 0.34));
+        sg0.addColorStop(0.6, rgbaC(gm.accent, 0.14));
+        sg0.addColorStop(1, rgbaC(gm.accent, 0.06));
+        glowCache.push({ glow: gr0, sheet: sg0, r: gm.w * 0.95 + 9, m: gm });
+      }
+    }
+    for (var i = 0; i < glowCache.length; i++) {
+      var gc = glowCache[i];
+      var m = gc.m;
       var near = null;
       for (var j = 0; j < chars.length; j++) {
         var c = chars[j];
         if (Math.abs(c.seat.x - (m.x + m.w / 2)) < 46 && c.mode === "sit") { near = c; break; }
       }
       var on = !!near;
-      var cx = m.x + m.w / 2, cy = m.y + m.h / 2;
       var pulse = on ? 0.55 + Math.sin(tSec * 3.2 + m.ph) * 0.12 : 0.20;
-      var gr = ctx.createRadialGradient(cx, cy, 1, cx, cy, m.w * 0.95 + 9);
-      gr.addColorStop(0, rgbaC(m.accent, 0.32 * pulse));
-      gr.addColorStop(0.42, rgbaC(m.accent, 0.15 * pulse));
-      gr.addColorStop(1, rgbaC(m.accent, 0));
-      ctx.fillStyle = gr;
-      ctx.beginPath(); ctx.arc(cx, cy, m.w * 0.95 + 9, 0, Math.PI * 2); ctx.fill();
-
-      var sg3 = ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
-      sg3.addColorStop(0, rgbaC(m.accent, on ? 0.34 : 0.13));
-      sg3.addColorStop(0.6, rgbaC(m.accent, on ? 0.14 : 0.06));
-      sg3.addColorStop(1, rgbaC(m.accent, on ? 0.06 : 0.03));
-      ctx.fillStyle = sg3;
+      var gcx2 = m.x + m.w / 2, gcy2 = m.y + m.h / 2;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = gc.glow;
+      ctx.beginPath(); ctx.arc(gcx2, gcy2, gc.r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = on ? 1 : 0.4;
+      ctx.fillStyle = gc.sheet;
       roundRect(ctx, m.x, m.y, m.w, m.h, 1.4);
       ctx.fill();
+      ctx.restore();
     }
   }
 
