@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-test("service worker fails installation atomically when a required asset is missing", async () => {
+test("failed service worker installs clean up the candidate cache and preserve the active worker", async () => {
   const source = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(source, /return cache\.addAll\(ASSETS\);/);
-  assert.doesNotMatch(source, /cache\.addAll\(ASSETS\)\.catch/);
+  assert.match(source, /cache\.addAll\(ASSETS\)\.catch\(function \(error\)/);
+  assert.match(source, /caches\.delete\(CACHE\)\.then\(function \(\) \{ throw error; \}\)/);
 });
 
 test("service worker only removes caches owned by this app", async () => {
@@ -14,7 +14,14 @@ test("service worker only removes caches owned by this app", async () => {
   assert.match(source, /key\.indexOf\(CACHE_PREFIX\) === 0 && key !== CACHE/);
 });
 
-test("service worker never caches non-successful navigation or data responses", async () => {
+test("all cache lookups are scoped to this app cache", async () => {
+  const source = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+  assert.match(source, /caches\.open\(CACHE\)/);
+  assert.doesNotMatch(source, /caches\.match\(req\)/);
+});
+
+test("service worker only stores successful responses", async () => {
   const source = await readFile(new URL("../sw.js", import.meta.url), "utf8");
   assert.match(source, /if \(res && res\.ok\)/);
+  assert.match(source, /res\.status === 200/);
 });
