@@ -6,6 +6,9 @@
 - 런타임 파일(app.js, index.html, styles.css, sw.js, manifest.json)은 한 회차에 최대 3개, 총 diff 150줄까지만 허용한다. 초과 변경은 CI에서 차단하고 별도 검토로 분리한다.
 - 평문 status.json, .env*, .config/, 비밀키, 회의 원문/노트는 커밋하지 않는다.
 - data/status.enc.json은 AES-GCM-256 / PBKDF2-SHA256 봉투 형식, salt/IV/암호문 길이 및 반복 횟수를 CI에서 검사한다. 이는 암호문 구조 검증이지 복호화 성공 증명은 아니다.
+- 비밀번호는 localStorage에서 sessionStorage로 이전해 탭 세션 동안만 보관하고, 기존 localStorage 값은 제거한다.
+- 복호화된 status 데이터의 localStorage 저장/오프라인 평문 fallback을 제거한다. 오프라인은 서비스 워커가 보관한 암호문을 세션 비밀번호로 복호화한다.
+- 인증 검증은 현재 Apps Script JSONP GET 쿼리로 비밀번호를 전송하므로 URL/로그 노출 가능성이 남아 있다. 서버 인증 API의 POST/CORS 계약을 확인하기 전에는 임의로 변경하지 않는다.
 - data/status.enc.json은 암호문이지만 공개 저장소에 게시되는 데이터다. 암호화 키와 평문 원본은 별도 비밀 저장소/실행 환경에서만 관리한다.
 - 품질 게이트가 실패하면 병합하지 않는다. 현재 브라우저 테스트는 잠금 화면 첫 로드만 검사한다.
 
