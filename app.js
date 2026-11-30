@@ -1582,6 +1582,43 @@
     panel.hidden = true;
   });
 
+  /* 모바일 하단 부서 상태 */
+  function shortRoomName(id) {
+    var r = roomData(id);
+    if (r && r.name) return r.name;
+    return MAP[id] ? MAP[id].name.replace(/^[①②③④]\s*/, "") : id;
+  }
+
+  function buildMobileStatus() {
+    var el = $("mstatus");
+    if (!el) return;
+    el.innerHTML = "";
+    chars.forEach(function (ch) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = '<i style="background:' + ch.pal.hair + '"></i>' +
+        '<span class="ms-room">' + esc(shortRoomName(ch.room)) + "</span>" +
+        '<span class="ms-bubble" data-b="' + ch.id + '"></span>';
+      b.addEventListener("click", function () { openPanel({ type: "room", id: ch.room }); });
+      el.appendChild(b);
+    });
+  }
+
+  var lastMStatus = 0;
+  function updateMobileStatus(tSec) {
+    if (!isMobile) return;
+    var n = nowMs();
+    if (n - lastMStatus < 600) return;
+    lastMStatus = n;
+    var el = $("mstatus");
+    if (!el) return;
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      var s = el.querySelector('[data-b="' + ch.id + '"]');
+      if (s) s.textContent = bubbleText(ch, tSec);
+    }
+  }
+
   /* ===================== 10. 라이브 로그 · 토스트 ===================== */
 
   var liveEl = $("live-log");
@@ -1834,6 +1871,7 @@
       document.documentElement.dataset.layout = window.matchMedia("(max-width: 880px)").matches ? "mobile" : "desktop";
     }
     isMobile = document.documentElement.dataset.layout === "mobile";
+    if (isMobile && data) buildMobileStatus();
     if (!isMobile) {
       panel.classList.remove("open");
       backdrop.hidden = true;
@@ -1873,6 +1911,7 @@
     }
 
     render(tSec, dt);
+    updateMobileStatus(tSec);
 
     /* 패널의 상태 문구는 부드럽게 갱신 */
     var st = document.querySelector(".p-state");
@@ -1899,6 +1938,7 @@
       setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 500);
     }
     addLive("자비스 · 사무실 문 열었습니다. 업무를 지시해 보세요", "agent");
+    buildMobileStatus();
     if (d) {
       var ag = d.agent || {};
       elBadge.textContent = ag.state || "가동 중";
