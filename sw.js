@@ -1,10 +1,10 @@
 /* 자비스 비서실 — 픽셀 오피스 · 오프라인에서도 열리도록 하는 서비스 워커 */
-var CACHE = "jabis-office-v24";
+var CACHE = "jabis-office-v25";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261130pd",
-  "./app.js?v=20261130pd",
+  "./styles.css?v=20261130brain1",
+  "./app.js?v=20261130brain1",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",

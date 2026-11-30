@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261130pd" />
+<link rel="stylesheet" href="styles.css?v=20261130brain1" />
 <script>
   (function () {
     try {
@@ -67,6 +67,7 @@
       <button type="button" id="sound-btn" class="tool" aria-pressed="false" title="사운드" aria-label="사운드 켜기">🔇</button>
       <button type="button" id="theme-btn" class="tool" title="테마" aria-label="테마 바꾸기">🌙</button>
       <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
+      <button type="button" id="brain-btn" class="tool" title="브레인 자문실 (제미나이×그록)" aria-label="브레인 자문실 열기">🧠</button>
       <button type="button" id="tasks-btn" class="tool" title="작업함" aria-label="작업함 열기">📋</button>
       <button type="button" id="panel-btn" class="tool" title="정보 패널" aria-label="정보 패널">▤</button>
     </div>
@@ -93,12 +94,13 @@
 
 <footer class="cmd">
   <form id="cmd-form" class="cmd-form" autocomplete="off">
-    <label class="sr" for="cmd-input">업무 지시</label>
-    <span class="caret" aria-hidden="true">›</span>
-    <input id="cmd-input" type="text" placeholder="업무를 지시하세요   예) 오늘 일정 정리해줘" maxlength="120" />
-    <button id="cmd-send" type="submit">지시</button>
+    <label class="sr" for="cmd-input">질문 또는 업무 지시</label>
+    <button type="button" id="mode-btn" class="mode-btn" data-mode="auto" title="클릭하여 입력 모드 전환 (자동 / 브레인 대화 / 피클 업무)">✨ 자동</button>
+    <input id="cmd-input" type="text" placeholder="무엇이든 물어보거나 업무를 지시하세요  예) 요즘 HBM 전망 어때? / @피클 오늘 일정 정리해줘" maxlength="1000" />
+    <span id="route-hint" class="route-hint" data-target="brain">→ 🧠 브레인</span>
+    <button id="cmd-send" type="submit">질문</button>
   </form>
-  <div class="chips" id="chips" role="group" aria-label="예시 지시"></div>
+  <div class="chips" id="chips" role="group" aria-label="예시 질문 및 지시"></div>
 </footer>
 
 <div class="task-modal" id="task-modal" hidden>
@@ -129,6 +131,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261130pd"></script>
+<script src="app.js?v=20261130brain1"></script>
 </body>
 </html>

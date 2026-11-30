@@ -17,6 +17,10 @@
   var STATUS_URL = "data/status.json";
   /* 작업함(Google Sheets + Apps Script) — 공개 웹앱 주소만 씁니다. 개인정보·키 없음 */
   var TASKS_API = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
+  var DEFAULT_BRAIN_API = "https://ai-debate-room.onrender.com";
+  var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
+  var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
+  var BRAIN_MODE_KEY = "jabis-office-input-mode-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;
   var CACHE_KEY = "jabis-office-status-v2";
@@ -175,7 +179,8 @@
     { t: "plant", x: 480, y: 328, s: 1 },
     { t: "poster", x: 300, y: 210, w: 28, h: 12, c: "#f0e6d2" },
     { t: "clock", x: 444, y: 210, w: 11, h: 11 },
-    { t: "lamp", x: 420, y: 300, w: 12, h: 30 }
+    { t: "lamp", x: 420, y: 300, w: 12, h: 30 },
+    { t: "roundtable", x: 396, y: 268, w: 24, h: 12 }
   ];
 
   /* 격자 만들기 */
@@ -699,7 +704,9 @@
     jarvis: { skin: "#ffe2c6", hair: "#8fdcff", hair2: "#4aa8e0", shirt: "#2f6f9e", shirt2: "#22536f", pants: "#26415a", shoe: "#16212e" },
     research: { skin: "#f6d9bb", hair: "#333f52", hair2: "#232c3c", shirt: "#2f9d84", shirt2: "#227a66", pants: "#2a3b46", shoe: "#1a252f" },
     comms: { skin: "#f3d3ae", hair: "#5d3c22", hair2: "#432a17", shirt: "#c98b2e", shirt2: "#a06c1f", pants: "#3b3126", shoe: "#241c16" },
-    care: { skin: "#fbdcc1", hair: "#e2779f", hair2: "#c75c86", shirt: "#b3607f", shirt2: "#8f4a66", pants: "#3a2a33", shoe: "#2a1d24" }
+    care: { skin: "#fbdcc1", hair: "#e2779f", hair2: "#c75c86", shirt: "#b3607f", shirt2: "#8f4a66", pants: "#3a2a33", shoe: "#2a1d24" },
+    gemini: { skin: "#ffe4cc", hair: "#7aa2ff", hair2: "#4f74e8", shirt: "#3b5bdb", shirt2: "#2b44a8", pants: "#23304d", shoe: "#141d30" },
+    groq: { skin: "#f8d8bc", hair: "#ff9248", hair2: "#d96b27", shirt: "#2b3648", shirt2: "#1d2533", pants: "#202836", shoe: "#121822" }
   };
 
   var AGENTS = [
@@ -731,6 +738,21 @@
       bubbles: ["☕ 휴식중", "🎧 충전 중", "🌿 숨 고르기"],
       wander: [{ c: 21, r: 18 }, { c: 26, r: 21 }, { c: 31, r: 20 }, { c: 33, r: 14 }, { c: 20, r: 11 }],
       pal: PAL.care
+    },
+    {
+      id: "gemini", name: "제미나이 Pro", role: "수석 전략·구조 고문 (8K 추론)", room: "research",
+      seat: { x: 464, y: 66 }, approach: { c: 29, r: 3 }, spawn: { c: 27, r: 7 },
+      bubbles: ["💎 브레인 대기", "🧠 가설 구상", "✨ 질문 환영"],
+      wander: [{ c: 27, r: 7 }, { c: 28, r: 6 }, { c: 20, r: 11 }, { c: 29, r: 2 }],
+      pal: PAL.gemini
+    },
+    {
+      id: "groq", name: "그록 120B", role: "레드팀·실전 검증 고문 (High)", room: "lounge",
+      seat: { x: 428, y: 276 }, approach: { c: 26, r: 17 }, spawn: { c: 25, r: 17 },
+      seatType: "rest",
+      bubbles: ["⚡ 반박 장전", "🔍 팩트 검증", "🎯 Crux 탐색"],
+      wander: [{ c: 26, r: 17 }, { c: 21, r: 18 }, { c: 28, r: 7 }, { c: 24, r: 11 }],
+      pal: PAL.groq
     }
   ];
 
@@ -1091,9 +1113,9 @@
       var near = null;
       for (var j = 0; j < chars.length; j++) {
         var c = chars[j];
-        if (Math.abs(c.seat.x - (m.x + m.w / 2)) < 46) { near = c; break; }
+        if (Math.abs(c.seat.x - (m.x + m.w / 2)) < 46 && c.mode === "sit") { near = c; break; }
       }
-      var on = near && near.mode === "sit";
+      var on = !!near;
       var flick = on ? 0.30 + Math.sin(tSec * 3.4 + m.ph) * 0.06 : 0.10;
       ctx.globalAlpha = flick;
       ctx.fillStyle = m.accent;
@@ -1813,17 +1835,21 @@
       paintAvatarCanvas(charById(sel.id));
     } else if (sel.type === "tasks") {
       panelBody.innerHTML = tasksHTML();
+    } else if (sel.type === "brain") {
+      panelBody.innerHTML = brainHTML();
+      bindBrainPanelEvents();
     } else {
       panelBody.innerHTML = roomHTML(sel.id);
     }
     bindTaskRows(panelBody);
     var close = document.getElementById("p-close");
     if (close) close.addEventListener("click", function () { closePanel(); });
-    if (isMobile) panel.scrollTop = 0;
+    if (isMobile && sel.type !== "brain") panel.scrollTop = 0;
   }
 
   function openPanel(target) {
     sel = target;
+    panel.classList.toggle("brain-wide", !!(target && target.type === "brain"));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -1836,6 +1862,7 @@
 
   function closePanel() {
     panel.classList.remove("open");
+    panel.classList.remove("brain-wide");
     if (isMobile) {
       backdrop.hidden = true;
       setTimeout(function () { if (!panel.classList.contains("open")) { /* 유지 */ } }, 260);
@@ -1860,6 +1887,16 @@
       closePanel();
     }
   });
+
+  /* 브레인 자문실 패널 버튼 */
+  var brainBtn = $("brain-btn");
+  if (brainBtn) {
+    brainBtn.addEventListener("click", function () {
+      openPanel({ type: "brain", id: "brain" });
+      pingBrainStatus();
+      blip(780, 0.05);
+    });
+  }
 
   /* 작업함 패널 버튼 */
   var tasksBtn = $("tasks-btn");
@@ -1887,7 +1924,16 @@
     var el = $("mstatus");
     if (!el) return;
     el.innerHTML = "";
+    var bb = document.createElement("button");
+    bb.type = "button";
+    bb.innerHTML = '<i style="background:#7aa2ff"></i>' +
+      '<span class="ms-room">🧠 브레인 자문실</span>' +
+      '<span class="ms-bubble">제미나이 Pro × 그록 120B</span>';
+    bb.addEventListener("click", function () { openPanel({ type: "brain", id: "brain" }); pingBrainStatus(); });
+    el.appendChild(bb);
+
     chars.forEach(function (ch) {
+      if (ch.id === "gemini" || ch.id === "groq") return;
       var b = document.createElement("button");
       b.type = "button";
       b.innerHTML = '<i style="background:' + ch.pal.hair + '"></i>' +
@@ -2085,10 +2131,617 @@
     else goReport();
   }
 
+  /* ===================== 11.5 브레인 자문실 (제미나이 Pro × 그록 120B) ===================== */
+
+  var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, geminiModel: "gemini-3.8-pro", groqModel: "openai/gpt-oss-120b (high)", msg: "연결 확인 중…" };
+  var brainCfgOpen = false;
+  var brainBusy = false;
+  var brainTurns = loadBrainHistory();
+  var inputMode = loadInputMode();
+
+  function loadBrainCfg() {
+    var cfg = { apiUrl: DEFAULT_BRAIN_API, pin: "" };
+    try {
+      var raw = localStorage.getItem(BRAIN_CFG_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.apiUrl === "string" && parsed.apiUrl.trim()) cfg.apiUrl = parsed.apiUrl.trim();
+        if (parsed && typeof parsed.pin === "string") cfg.pin = parsed.pin;
+      }
+    } catch (e) {}
+    return cfg;
+  }
+
+  function saveBrainCfg(next) {
+    try { localStorage.setItem(BRAIN_CFG_KEY, JSON.stringify(next)); } catch (e) {}
+  }
+
+  /* URL 쿼리(?brain_api=...)가 있으면 서버 주소를 1회 저장 후 주소창에서 정리 */
+  (function applyQueryBrainApi() {
+    try {
+      var u = new URL(location.href);
+      var qApi = u.searchParams.get("brain_api");
+      if (qApi && /^https?:\/\//i.test(qApi.trim())) {
+        var cur = loadBrainCfg();
+        cur.apiUrl = qApi.trim().replace(/\/+$/, "");
+        saveBrainCfg(cur);
+        u.searchParams.delete("brain_api");
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState(null, "", u.pathname + u.search + u.hash);
+        }
+      }
+    } catch (e) {}
+  })();
+
+  function loadBrainHistory() {
+    try {
+      var raw = localStorage.getItem(BRAIN_HIST_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.slice(-20) : [];
+    } catch (e) { return []; }
+  }
+
+  function saveBrainHistory() {
+    try {
+      var trimmed = brainTurns.slice(-20).map(function (t) {
+        return {
+          id: t.id, time: t.time, question: t.question, mode: t.mode, round: t.round,
+          searchCount: t.searchCount || 0, obsidianCount: t.obsidianCount || 0,
+          gemini: t.gemini || "", geminiModel: t.geminiModel || "",
+          groq: t.groq || "", groqModel: t.groqModel || "",
+          crux: t.crux || "", actionTask: t.actionTask || "",
+          done: !!t.done, error: t.error || ""
+        };
+      });
+      localStorage.setItem(BRAIN_HIST_KEY, JSON.stringify(trimmed));
+    } catch (e) {}
+  }
+
+  function loadInputMode() {
+    try {
+      var m = localStorage.getItem(BRAIN_MODE_KEY);
+      if (m === "auto" || m === "brain" || m === "pickle") return m;
+    } catch (e) {}
+    return "auto";
+  }
+
+  function pingBrainStatus(cb) {
+    var cfg = loadBrainCfg();
+    var headers = {};
+    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/status", { headers: headers })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        brainStatus = {
+          checked: true,
+          ok: !!(j && j.ok),
+          pinRequired: !!(j && j.pin_required),
+          pinValid: j ? j.pin_valid !== false : true,
+          geminiModel: (j && j.gemini_model) || "gemini-3.8-pro",
+          groqModel: (j && j.groq_model) || "openai/gpt-oss-120b (high)",
+          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "브레인 듀오 준비 완료") : "응답 이상"
+        };
+        if (sel && sel.type === "brain") renderPanel();
+        if (cb) cb(true, brainStatus);
+      })
+      .catch(function () {
+        brainStatus.checked = true;
+        brainStatus.ok = false;
+        brainStatus.msg = "서버 깨우는 중이거나 오프라인";
+        if (sel && sel.type === "brain") renderPanel();
+        if (cb) cb(false, brainStatus);
+      });
+  }
+
+  /* 안전한 경량 마크다운 변환 — 반드시 esc() 선행 후 **굵게**·목록만 변환 */
+  function formatBrainText(raw) {
+    var lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+    var html = "";
+    var inList = false;
+    function inlineFmt(s) {
+      return esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) {
+        if (inList) { html += "</ul>"; inList = false; }
+        continue;
+      }
+      var bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+      if (bullet) {
+        if (!inList) { html += "<ul>"; inList = true; }
+        html += "<li>" + inlineFmt(bullet[1]) + "</li>";
+      } else {
+        if (inList) { html += "</ul>"; inList = false; }
+        html += "<p>" + inlineFmt(line) + "</p>";
+      }
+    }
+    if (inList) html += "</ul>";
+    return html || "<p>" + esc(raw) + "</p>";
+  }
+
+  function brainStatusSummary() {
+    if (!brainStatus.checked) return { dot: "idle", label: "브레인 서버 연결 확인 중…" };
+    if (!brainStatus.ok) return { dot: "idle", label: "브레인 서버 대기 중 (첫 호출 시 자동 기상)" };
+    if (brainStatus.pinRequired && !brainStatus.pinValid) return { dot: "idle", label: "접속 PIN 필요 · ⚙️ 설정에서 입력" };
+    return { dot: "", label: brainStatus.geminiModel + " × " + brainStatus.groqModel };
+  }
+
+  function brainHTML() {
+    var cfg = loadBrainCfg();
+    var st = brainStatusSummary();
+    var html = "";
+    html += '<div class="p-head">';
+    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🧠</span>';
+    html += '<div class="p-title"><h2>브레인 자문실</h2><p>제미나이 Pro × 그록 120B 듀오</p></div>';
+    html += '<div class="b-head-actions">';
+    html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
+    html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>';
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
+    html += "</div></div>";
+    html += '<div class="p-state ' + (st.dot || "") + '"><span class="live-dot"></span>' + esc(st.label) + "</div>";
+
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
+    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room.onrender.com" /></label>';
+    html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
+    html += '<div class="b-cfg-row">';
+    html += '<button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button>';
+    html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
+    html += "</div></div>";
+
+    if (!brainTurns.length) {
+      html += '<div class="b-empty-guide">';
+      html += "<strong>평소 궁금한 질문·고민·아이디어를 물어보세요!</strong><br/>";
+      html += "① <b>제미나이 Pro</b>(8K 추론)가 제1원리 분석·추천을 내고,<br/>";
+      html += "② <b>그록 120B</b>(High)가 숨은 전제를 짚어 핵심 결론(Crux)을 정리합니다.<br/><br/>";
+      html += "💡 업무를 시킬 때는 <code>@피클</code> 또는 <code>오늘 일정 정리해줘</code>처럼 입력하면 피클 비서실로 자동 연결됩니다.";
+      html += "</div>";
+    } else {
+      html += '<div class="b-thread" id="b-thread">';
+      brainTurns.forEach(function (t) {
+        html += '<div class="b-turn" data-turn="' + esc(t.id) + '">';
+        html += '<div class="b-user"><span class="b-user-meta">' + esc(t.time) + (t.round > 1 ? " · 🔥 심화 라운드 " + t.round : "") + "</span>" + esc(t.question) + "</div>";
+        if (t.searchCount > 0 || t.obsidianCount > 0) {
+          html += '<div class="b-badges">';
+          if (t.searchCount > 0) html += '<span class="b-badge">📰 실시간 웹·뉴스 ' + t.searchCount + "건</span>";
+          if (t.obsidianCount > 0) html += '<span class="b-badge">📚 내 옵시디언 노트 ' + t.obsidianCount + "건 참고</span>";
+          html += "</div>";
+        }
+
+        /* 제미나이 카드 */
+        html += '<div class="b-card gemini"><div class="b-card-head"><span class="b-speaker">💎 제미나이 Pro</span><span class="b-model">' + esc(t.geminiModel || "gemini-3.8-pro") + "</span></div>";
+        if (t.gemini) {
+          html += '<div class="b-body">' + formatBrainText(t.gemini) + "</div>";
+        } else if (!t.error) {
+          html += '<div class="b-loading">' + esc(t.loadingText || "제1원리 추론 중…") + "</div>";
+        }
+        html += "</div>";
+
+        /* 그록 카드 */
+        if (t.gemini || t.groq) {
+          html += '<div class="b-card groq"><div class="b-card-head"><span class="b-speaker">⚡ 그록 120B</span><span class="b-model">' + esc(t.groqModel || "gpt-oss-120b (high)") + "</span></div>";
+          if (t.groq) {
+            html += '<div class="b-body">' + formatBrainText(t.groq) + "</div>";
+            if (t.crux) {
+              html += '<div class="b-crux"><strong>🎯 핵심 갈림길 (Crux)</strong>' + esc(t.crux) + "</div>";
+            }
+          } else if (!t.error) {
+            html += '<div class="b-loading">숨은 전제 타격 · 결론 정리 중…</div>';
+          }
+          html += "</div>";
+        }
+
+        if (t.error) {
+          html += '<div class="b-card err">' + esc(t.error) + "</div>";
+        }
+
+        if (t.done && !t.error) {
+          html += '<div class="b-actions">';
+          html += '<button type="button" class="b-act" data-act="deeper" data-id="' + esc(t.id) + '"' + (brainBusy ? " disabled" : "") + ">🔥 한 라운드 더 설전!</button>";
+          html += '<button type="button" class="b-act pickle" data-act="pickle" data-id="' + esc(t.id) + '">📋 피클에게 지시</button>';
+          html += '<button type="button" class="b-act" data-act="obsidian" data-id="' + esc(t.id) + '">💾 옵시디언 저장</button>';
+          html += "</div>";
+        }
+        html += "</div>";
+      });
+      html += "</div>";
+    }
+    html += '<p class="p-foot">평소 질문은 브레인 듀오, 업무는 피클 작업함으로 자동 분기됩니다.</p>';
+    return html;
+  }
+
+  function findTurnById(id) {
+    for (var i = 0; i < brainTurns.length; i++) if (brainTurns[i].id === id) return brainTurns[i];
+    return null;
+  }
+
+  function downloadMarkdownFile(filename, text) {
+    try {
+      var blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = filename || "brain-note.md";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {}
+  }
+
+  function saveRoundToObsidian(turn) {
+    if (!turn) return;
+    var cfg = loadBrainCfg();
+    var headers = { "Content-Type": "application/json" };
+    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    var entries = ["[오공 님] " + turn.question];
+    if (turn.gemini) entries.push("[제미나이 Pro] " + turn.gemini);
+    if (turn.groq) entries.push("[그록 120B] " + turn.groq + (turn.crux ? "\n핵심 쟁점: " + turn.crux : ""));
+
+    pushToast("💾 옵시디언 저장 중…");
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ topic: turn.question.slice(0, 60), entries: entries })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.committed) {
+          pushToast("✅ 옵시디언 00_Inbox 저장 완료!");
+          addLive("옵시디언 저장 완료 · " + (j.path || "00_Inbox"), "done");
+          blip(880, 0.08);
+        } else if (j && j.markdown) {
+          downloadMarkdownFile(j.filename || "brain-note.md", j.markdown);
+          pushToast("💾 .md 파일로 내려받았습니다" + (j.commit_error ? " (원격 커밋 보류)" : ""));
+        } else {
+          throw new Error("save failed");
+        }
+      })
+      .catch(function () {
+        var md = "# " + turn.question + "\n\n" + entries.join("\n\n---\n\n") + "\n";
+        downloadMarkdownFile("brain-note.md", md);
+        pushToast("💾 로컬 .md 파일로 내려받았습니다");
+      });
+  }
+
+  function bindBrainPanelEvents() {
+    var cfgBtn = document.getElementById("b-cfg-btn");
+    if (cfgBtn) cfgBtn.addEventListener("click", function () { brainCfgOpen = !brainCfgOpen; renderPanel(); });
+
+    var clearBtn = document.getElementById("b-clear-btn");
+    if (clearBtn) clearBtn.addEventListener("click", function () {
+      if (brainBusy) { pushToast("답변 작성 중에는 비울 수 없습니다"); return; }
+      brainTurns = [];
+      saveBrainHistory();
+      renderPanel();
+      pushToast("🧹 브레인 대화 기록을 비웠습니다");
+    });
+
+    var saveCfgBtn = document.getElementById("b-cfg-save");
+    if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
+      var urlEl = document.getElementById("b-api-url");
+      var pinEl = document.getElementById("b-pin");
+      var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
+      var nextPin = pinEl ? pinEl.value.trim() : "";
+      saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
+      pushToast("연결 테스트 중…");
+      pingBrainStatus(function (ok, st) {
+        if (ok && st.pinValid) {
+          brainCfgOpen = false;
+          renderPanel();
+          pushToast("✅ 브레인 서버 연결 확인!");
+        } else if (ok && !st.pinValid) {
+          pushToast("⚠ PIN이 일치하지 않습니다");
+        } else {
+          pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
+        }
+      });
+    });
+
+    var resetCfgBtn = document.getElementById("b-cfg-reset");
+    if (resetCfgBtn) resetCfgBtn.addEventListener("click", function () {
+      var urlEl = document.getElementById("b-api-url");
+      if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
+    });
+
+    var acts = panelBody.querySelectorAll("[data-act]");
+    for (var i = 0; i < acts.length; i++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          var act = btn.getAttribute("data-act");
+          var t = findTurnById(btn.getAttribute("data-id"));
+          if (!t) return;
+          if (act === "deeper") {
+            askBrainDuo(t.crux || t.question, { mode: "deeper", round: (t.round || 1) + 1, lastCrux: t.crux || "" });
+          } else if (act === "pickle") {
+            var taskCmd = t.actionTask || t.question;
+            issueCommand(taskCmd);
+            pushToast("📋 피클에게 업무 지시 완료: " + taskCmd.slice(0, 36));
+          } else if (act === "obsidian") {
+            saveRoundToObsidian(t);
+          }
+        });
+      })(acts[i]);
+    }
+
+    var inner = panel.querySelector(".panel-inner");
+    if (inner && brainTurns.length) {
+      setTimeout(function () { inner.scrollTop = inner.scrollHeight; }, 20);
+    }
+  }
+
+  function animateBrainCharacters(phase) {
+    var gem = charById("gemini");
+    var groq = charById("groq");
+    if (phase === "start") {
+      if (gem) goSeat(gem, "💎 8K 추론 중…", 35000);
+      if (groq) {
+        var walkNow = function () {
+          var ok = walkToTile(groq, { c: 28, r: 6 }, function () {
+            groq.mode = "idle"; groq.dir = "up";
+            setBubble(groq, "👀 논리 감시 중", 35000);
+            groq.nextThink = nowMs() + 35000;
+          });
+          if (!ok) setBubble(groq, "👀 논리 감시 중", 35000);
+        };
+        if (groq.mode === "sit" || groq.mode === "stand") leaveSeat(groq, walkNow);
+        else walkNow();
+      }
+    } else if (phase === "gemini_done") {
+      if (gem) setBubble(gem, "✨ 가설 제시 완료!", 7000);
+      if (groq) setBubble(groq, "⚡ 숨은 전제 타격 중!", 30000);
+    } else if (phase === "done") {
+      if (groq) {
+        setBubble(groq, "🎯 Crux 도출 완료!", 8000);
+        groq.nextThink = nowMs() + 9000;
+      }
+      if (gem) gem.nextThink = nowMs() + 10000;
+    } else if (phase === "error") {
+      if (gem) setBubble(gem, "⚠ 연결 대기", 4000);
+      if (groq) setBubble(groq, "⚠ 연결 대기", 4000);
+    }
+  }
+
+  function buildHistoryForApi() {
+    var out = [];
+    brainTurns.slice(-4).forEach(function (t) {
+      if (!t.done || t.error) return;
+      out.push({ speaker: "오공 님", text: t.question });
+      if (t.gemini) out.push({ speaker: "제미나이 Pro", text: t.gemini });
+      if (t.groq) out.push({ speaker: "그록 120B", text: t.groq });
+    });
+    return out.slice(-12);
+  }
+
+  function askBrainDuo(text, opts) {
+    var q = String(text || "").trim();
+    if (!q) return;
+    if (brainBusy) {
+      pushToast("🧠 브레인 듀오가 아직 답변을 작성 중입니다");
+      return;
+    }
+    opts = opts || {};
+    var cfg = loadBrainCfg();
+    var roundNum = opts.round || 1;
+    var mode = opts.mode || "chat";
+    var turn = {
+      id: "bt-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+      time: hhmm(),
+      question: q,
+      mode: mode,
+      round: roundNum,
+      searchCount: 0,
+      obsidianCount: 0,
+      gemini: "",
+      geminiModel: "",
+      groq: "",
+      groqModel: "",
+      crux: "",
+      actionTask: "",
+      done: false,
+      error: "",
+      loadingText: "제1원리 추론 + 검색·볼트 대조 중…"
+    };
+
+    var historyPayload = buildHistoryForApi();
+    brainTurns.push(turn);
+    if (brainTurns.length > 20) brainTurns = brainTurns.slice(-20);
+    brainBusy = true;
+
+    openPanel({ type: "brain", id: "brain" });
+    addLive("브레인 질문 · " + q.slice(0, 32), "user");
+    animateBrainCharacters("start");
+    blip(840, 0.05);
+
+    var wakeTimer = setTimeout(function () {
+      if (!turn.gemini && !turn.error) {
+        turn.loadingText = "🔌 Render 브레인 서버 깨우는 중… (슬립 복구 시 20~30초 소요)";
+        if (sel && sel.type === "brain") renderPanel();
+      }
+    }, 4500);
+
+    var headers = { "Content-Type": "application/json" };
+    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+
+    function handleEvent(evt) {
+      if (!evt || !evt.type) return;
+      if (evt.type === "context") {
+        turn.searchCount = evt.search_count || 0;
+        turn.obsidianCount = evt.obsidian_count || 0;
+      } else if (evt.type === "reply" && evt.speaker === "gemini") {
+        clearTimeout(wakeTimer);
+        turn.gemini = evt.text || "";
+        turn.geminiModel = evt.model || "gemini-3.8-pro";
+        animateBrainCharacters("gemini_done");
+        blip(740, 0.06);
+      } else if (evt.type === "reply" && evt.speaker === "groq") {
+        turn.groq = evt.text || "";
+        turn.groqModel = evt.model || "openai/gpt-oss-120b (high)";
+        turn.crux = evt.crux || "";
+        turn.actionTask = evt.action_task || "";
+        turn.done = true;
+        animateBrainCharacters("done");
+        blip(920, 0.08);
+      } else if (evt.type === "done") {
+        turn.done = true;
+      } else if (evt.type === "error") {
+        turn.error = evt.message || "브레인 응답 오류가 발생했습니다.";
+        turn.done = true;
+        animateBrainCharacters("error");
+      }
+      if (sel && sel.type === "brain") renderPanel();
+    }
+
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/chat", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({
+        message: q,
+        history: historyPayload,
+        mode: mode,
+        round: roundNum,
+        last_crux: opts.lastCrux || "",
+        use_search: true,
+        use_obsidian: true,
+        stream: true
+      })
+    })
+      .then(function (resp) {
+        if (!resp.ok) {
+          return resp.json().catch(function () { return {}; }).then(function (errJson) {
+            if (resp.status === 401) {
+              brainCfgOpen = true;
+              throw new Error(errJson.message || "접속 PIN이 필요합니다. 위 ⚙️ 설정에서 PIN을 입력해 주세요.");
+            }
+            throw new Error(errJson.message || ("HTTP " + resp.status + " 오류가 발생했습니다."));
+          });
+        }
+        if (resp.body && resp.body.getReader) {
+          var reader = resp.body.getReader();
+          var decoder = new TextDecoder("utf-8");
+          var buf = "";
+          function pump() {
+            return reader.read().then(function (res) {
+              if (res.done) {
+                buf += decoder.decode();
+                buf.split("\n").forEach(function (line) {
+                  var s = line.trim();
+                  if (s) { try { handleEvent(JSON.parse(s)); } catch (e) {} }
+                });
+                return;
+              }
+              buf += decoder.decode(res.value, { stream: true });
+              var parts = buf.split("\n");
+              buf = parts.pop();
+              parts.forEach(function (line) {
+                var s = line.trim();
+                if (s) { try { handleEvent(JSON.parse(s)); } catch (e) {} }
+              });
+              return pump();
+            });
+          }
+          return pump();
+        }
+        return resp.text().then(function (txt) {
+          txt.split("\n").forEach(function (line) {
+            var s = line.trim();
+            if (s) { try { handleEvent(JSON.parse(s)); } catch (e) {} }
+          });
+        });
+      })
+      .then(function () {
+        clearTimeout(wakeTimer);
+        turn.done = true;
+        brainBusy = false;
+        if (!turn.error) {
+          brainStatus.checked = true;
+          brainStatus.ok = true;
+          brainStatus.pinValid = true;
+          addLive("브레인 · 제미나이×그록 답변 완료", "done");
+        }
+        saveBrainHistory();
+        if (sel && sel.type === "brain") renderPanel();
+      })
+      .catch(function (err) {
+        clearTimeout(wakeTimer);
+        brainBusy = false;
+        turn.done = true;
+        turn.error = (err && err.message) ? err.message : "브레인 서버와 연결하지 못했습니다.";
+        animateBrainCharacters("error");
+        saveBrainHistory();
+        if (sel && sel.type === "brain") renderPanel();
+        if (brainCfgOpen) {
+          setTimeout(function () {
+            var pinEl = document.getElementById("b-pin");
+            if (pinEl) pinEl.focus();
+          }, 50);
+        }
+      });
+  }
+
   /* ===================== 12. 입력 · 칩 · 터치 ===================== */
 
   var form = $("cmd-form");
   var input = $("cmd-input");
+  var modeBtn = $("mode-btn");
+  var routeHint = $("route-hint");
+  var sendBtn = $("cmd-send");
+
+  var PICKLE_PREFIX_RE = /^(@피클|\/피클|!피클|!지시|!업무)\s*/i;
+  var BRAIN_PREFIX_RE = /^(@브레인|\/브레인|\/질문|!토론|@제미나이|@그록)\s*/i;
+  var AUTO_PICKLE_RE = /(오늘\s*일정|내일\s*일정|스케줄|캘린더|학사\s*공지|출석\s*체크|민원|정산\s*서류|블로그\s*노출|증시\s*브리핑|오늘\s*보고|작업함).*(정리|확인|점검|체크|요약|올려|등록)|(커피\s*마시면서\s*쉬|잠깐\s*쉬어|휴식해)/;
+
+  function detectRoute(rawText, mode) {
+    var text = String(rawText || "").trim();
+    if (PICKLE_PREFIX_RE.test(text)) {
+      return { target: "pickle", cleanText: text.replace(PICKLE_PREFIX_RE, "").trim() || text, deeper: false };
+    }
+    if (BRAIN_PREFIX_RE.test(text)) {
+      var isDebate = /^!토론/i.test(text);
+      return { target: "brain", cleanText: text.replace(BRAIN_PREFIX_RE, "").trim() || text, deeper: isDebate };
+    }
+    if (mode === "pickle") return { target: "pickle", cleanText: text, deeper: false };
+    if (mode === "brain") return { target: "brain", cleanText: text, deeper: false };
+    if (AUTO_PICKLE_RE.test(text)) return { target: "pickle", cleanText: text, deeper: false };
+    return { target: "brain", cleanText: text, deeper: false };
+  }
+
+  var MODE_META = {
+    auto: { label: "✨ 자동", next: "brain" },
+    brain: { label: "🧠 브레인", next: "pickle" },
+    pickle: { label: "📋 피클", next: "auto" }
+  };
+
+  function paintModeUI() {
+    var meta = MODE_META[inputMode] || MODE_META.auto;
+    if (modeBtn) {
+      modeBtn.dataset.mode = inputMode;
+      modeBtn.textContent = meta.label;
+    }
+    var r = detectRoute(input ? input.value : "", inputMode);
+    if (routeHint) {
+      routeHint.dataset.target = r.target;
+      routeHint.textContent = r.target === "pickle" ? "→ 📋 피클 업무" : "→ 🧠 브레인";
+    }
+    if (sendBtn) {
+      sendBtn.dataset.target = r.target;
+      sendBtn.textContent = r.target === "pickle" ? "지시" : "질문";
+    }
+  }
+
+  if (modeBtn) {
+    modeBtn.addEventListener("click", function () {
+      var meta = MODE_META[inputMode] || MODE_META.auto;
+      inputMode = meta.next;
+      try { localStorage.setItem(BRAIN_MODE_KEY, inputMode); } catch (e) {}
+      paintModeUI();
+      blip(700, 0.04);
+    });
+  }
+  if (input) {
+    input.addEventListener("input", paintModeUI);
+  }
+  paintModeUI();
 
   /* 지시 하나를 화면 연출 + 실제 작업함(시트) 등록으로 보낸다 */
   function issueCommand(raw) {
@@ -2110,20 +2763,33 @@
     });
   }
 
+  function submitText(raw) {
+    var text = String(raw || "").trim();
+    if (!text) return;
+    var route = detectRoute(text, inputMode);
+    if (route.target === "pickle") {
+      issueCommand(route.cleanText);
+    } else {
+      askBrainDuo(route.cleanText, { mode: route.deeper ? "deeper" : "chat", round: 1 });
+    }
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var v = input.value;
     if (!v.trim()) { input.focus(); return; }
-    issueCommand(v);
+    submitText(v);
     input.value = "";
+    paintModeUI();
   });
 
   var CHIPS = [
+    "요즘 HBM4 전망 어때?",
+    "약국 재고 관리 자동화 아이디어",
+    "오늘 점심 메뉴 추천해줘",
     "오늘 일정 정리해줘",
     "증시 브리핑 확인해줘",
-    "블로그 노출 점검해줘",
-    "커피 마시면서 쉬어",
-    "오늘 보고 정리해줘"
+    "커피 마시면서 쉬어"
   ];
   var chipsEl = $("chips");
   CHIPS.forEach(function (c) {
@@ -2132,7 +2798,7 @@
     b.className = "chip";
     b.textContent = c;
     b.addEventListener("click", function () {
-      issueCommand(c);
+      submitText(c);
       blip(820, 0.05);
     });
     chipsEl.appendChild(b);
@@ -2182,6 +2848,11 @@
     var h = hitTest(p.x, p.y);
     if (!h) return;
     blip(h.type === "agent" ? 700 : 560, 0.05);
+    if (h.type === "agent" && (h.id === "gemini" || h.id === "groq")) {
+      openPanel({ type: "brain", id: "brain" });
+      pingBrainStatus();
+      return;
+    }
     openPanel(h);
   });
 
@@ -2268,6 +2939,7 @@
     addLive("자비스 · 사무실 문 열었습니다. 업무를 지시해 보세요", "agent");
     buildMobileStatus();
     loadTasks();
+    pingBrainStatus();
     setInterval(function () { loadTasks(); }, TASK_POLL_MS);
     if (d) {
       var ag = d.agent || {};
