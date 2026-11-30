@@ -4078,7 +4078,15 @@
     { who: "jarvis", short: "🤔 자료 정리되는 중" },
     { who: "research", short: "📈 지표 크로스체크" },
     { who: "gemini", short: "🧠 구조 잡는 중…" },
-    { who: "groq", short: "⚡ 반박 준비 중" }
+    { who: "groq", short: "⚡ 반박 준비 중" },
+    { who: "jarvis", short: "🗂 논점 정리해 두죠" },
+    { who: "research", short: "🔍 사례 찾는 중" },
+    { who: "gemini", short: "💎 가설 세우는 중" },
+    { who: "groq", short: "🎯 허점 찾는 중" },
+    { who: "jarvis", short: "⏳ 조금만 기다려요" },
+    { who: "research", short: "📊 수치 확인 중" },
+    { who: "gemini", short: "✨ 논리 다듬는 중" },
+    { who: "groq", short: "🔨 전제 검증 중" }
   ];
 
   var debate = {
@@ -4200,7 +4208,7 @@
         debateMoveTo(ch, slot, onArrive);
       }
     });
-    setTimeout(finish, 9000);   /* 길이 막혀도 토론은 시작한다 */
+    setTimeout(finish, 14000);   /* 길이 막혀도 토론은 시작한다 */
   }
 
   function debateSpeak(turn, ms) {
@@ -4241,7 +4249,7 @@
       if (d.pendingApi) {
         var w = DEBATE_WAIT_LINES[d.waitIdx % DEBATE_WAIT_LINES.length];
         d.waitIdx++;
-        var wms = 2500;
+    var wms = 4200;
         debateSpeak({ who: w.who, short: w.short, full: w.short, quiet: true, fx: "sparkle" }, wms);
         d.timer = setTimeout(debatePump, wms + 260);
         return;
@@ -4280,6 +4288,14 @@
       return { who: "jarvis", short: "🎯 쟁점: " + condense(crux, 16), full: "정리합니다. 핵심 갈림길은 " + crux, fx: "sparkle", ms: 5200 };
     }
     return { who: "jarvis", short: "🤝 두 관점 다 살립니다", full: "정리합니다. 두 관점 모두 살려서, 실행은 작게 시작하고 데이터로 확인한 뒤 늘리는 쪽으로 합의합니다.", fx: "sparkle", ms: 4800 };
+  }
+
+  function debateCruxOf(text) {
+    var s = String(text || "");
+    var m = s.match(/핵심\s*쟁점\s*(?:\(Crux\)|Crux)?\s*[:：]\s*\**\s*([^\n]+)/i);
+    if (!m) m = s.match(/Crux\s*[:：]\s*\**\s*([^\n]+)/i);
+    if (!m) return "";
+    return String(m[1]).replace(/\*\*/g, "").replace(/[\s.。]+$/, "").trim().slice(0, 200);
   }
 
   /* 브레인 API 응답이 없거나 늦을 때 — 현장 토론으로 자연스럽게 잇는다 */
@@ -4325,17 +4341,18 @@
     d.apiTimer = setTimeout(function () {
       if (d.id !== id || !d.pendingApi) return;
       debateApiFallback("브레인 응답이 늦어 현장 토론으로 이어갑니다");
-    }, 90000);
+    }, 145000);
 
     function handle(evt) {
       if (d.id !== id || !evt || !evt.type) return;
       if (evt.type === "reply" && evt.speaker === "gemini" && !d.api.gemini) {
         d.api.gemini = true;
         d.apiModel = evt.model || "";
+        if (!d.crux) d.crux = debateCruxOf(evt.text || "");
         debateQueue({ who: "gemini", short: condense(evt.text, 24) || "논거 정리했습니다", full: evt.text || "", fx: "sparkle", ms: 5200 });
       } else if (evt.type === "reply" && evt.speaker === "groq" && !d.api.groq) {
         d.api.groq = true;
-        d.crux = String(evt.crux || "").trim();
+        d.crux = String(evt.crux || "").trim() || debateCruxOf(evt.text || "") || d.crux;
         d.apiModel = evt.model || d.apiModel;
         debateQueue({ who: "groq", short: condense(evt.text, 24) || "전제를 다시 봐야 합니다", full: evt.text || "", fx: "bulb", ms: 5600 });
         debateQueue(fieldNoteTurn());
@@ -4424,8 +4441,8 @@
       spawnFx(ch.x, ch.y - 26, "sparkle", 3, ch.pal.accent || "#ffe9a8");
     });
     addLive("👏 토론 결론 · " + d.conclusion.slice(0, 40), "debate");
-    if (sel && sel.type === "debate") renderPanel();
     if (d.apiModel) d.apiNote = d.apiNote || ("브레인 모델 · " + d.apiModel);
+    if (sel && sel.type === "debate") renderPanel();
     setTimeout(function () { endDebate("정리 완료"); }, 2700);
   }
 
