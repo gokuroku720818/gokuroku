@@ -1180,6 +1180,8 @@
 
   function bubbleText(ch, tSec) {
     if (ch.bubble && nowMs() < ch.bubbleUntil) return ch.bubble.text;
+    /* 토론 중에는 발언자만 말풍선을 띄운다 (듣는 쪽은 조용히) */
+    if (ch.debating) return "";
     if (ch.mode !== "walk") {
       var active = activeTaskIn(ch.room);
       if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
@@ -1231,6 +1233,8 @@
 
   function routine(ch) {
     if (ch.mode === "walk") return;
+    /* 토론 중에는 제자리를 지킨다 */
+    if (ch.debating) { ch.nextThink = nowMs() + 5000; return; }
     /* 보고가 들어오는 동안은 비서실장이 자리를 지킨다 */
     if (ch.id === "jarvis" && pendingReports > 0) {
       ch.nextThink = nowMs() + 1500;
@@ -1393,6 +1397,7 @@
     var blink = o.blink || 0;
     var greet = o.greet || 0;
     var hop = o.hop || 0;
+    var talk = o.talk || 0;
     var acc = pal.accent || pal.hair || "#8fd3ff";
 
     var RX = 5.3, RY = 5.6;
@@ -1420,7 +1425,7 @@
 
     var view = sit ? "down" : (dir === "up" ? "up" : (dir === "right" || dir === "left") ? "side" : "down");
     var breathe = Math.sin(t * 1.9 + ph) * 0.4;
-    g.translate(0, breathe * 0.55);
+    g.translate(0, breathe * 0.55 + (talk && o.nod ? Math.sin(t * 7.2 + ph) * 0.5 : 0));
 
     var sw = walking ? [0, 1, 0, -1][frame] : 0;
 
@@ -1944,6 +1949,8 @@
       var wave = greet ? Math.sin(t * 9.5) * 0.26 : 0;
       drawArm(-1, sw * 0.24, 6.6, 0);
       if (greet) drawArm(1, -2.45 + wave, 6.6, 0);
+      /* 발언 중 — 손을 들어 짚는 제스처 */
+      else if (talk) drawArm(1, -1.45 + Math.sin(t * 3.6 + ph) * 0.5, 6.6, 0);
       else drawArm(1, sw * -0.24, 6.6, 0);
     }
 
@@ -2080,6 +2087,7 @@
       for (var j = i + 1; j < chars.length; j++) {
         var a = chars[i], b = chars[j];
         if (a.mode === "walk" || b.mode === "walk") continue;
+        if (a.debating || b.debating) continue;   /* 토론 중 인사 금지 — 말풍선이 겹치지 않게 */
         if (now < (a.greetUntil || 0) || now < (b.greetUntil || 0)) continue;
         if (now < (a.nextGreet || 0) || now < (b.nextGreet || 0)) continue;
         var dx = b.x - a.x, dy = b.y - a.y;
@@ -2141,7 +2149,8 @@
 
   function drawChar(g, ch, tSec) {
     var blink = blinkOf(ch, tSec);
-    var greet = greetPhase(ch);
+    var speaking = !!(ch.debating && nowMs() < (ch.speakUntil || 0));
+    var greet = speaking ? 0 : greetPhase(ch);
     var hop = hopPhase(ch);
     if (ch.mode === "sit") {
       drawAvatar3D(g, ch.x, ch.y, ch.pal, {
@@ -2154,7 +2163,8 @@
     var frame = Math.floor(ch.walkPhase) % 4;
     drawAvatar3D(g, ch.x, ch.y, ch.pal, {
       pose: "stand", dir: ch.dir, frame: frame, walking: walking,
-      t: tSec, blink: blink, greet: greet, hop: hop
+      t: tSec, blink: blink, greet: greet, hop: hop,
+      talk: speaking ? 1 : 0, nod: speaking ? 1 : 0
     });
   }
 
@@ -2495,6 +2505,20 @@
     }
 
     var order = chars.slice().sort(function (a, b) { return a.y - b.y; });
+    /* 토론 중 — 회의 자리 바닥에 옅은 원을 그린다 */
+    if (debate.active && debate.venue) {
+      var dcx = debate.venue.center.c * TILE + TILE / 2;
+      var dcy = debate.venue.center.r * TILE + TILE / 2;
+      ctx.save();
+      ctx.globalAlpha = 0.42 + Math.sin(tSec * 2.4) * 0.08;
+      ctx.strokeStyle = "rgba(255,226,150,.9)";
+      ctx.lineWidth = 1 / s;
+      ctx.setLineDash([3 / s, 4 / s]);
+      ctx.beginPath();
+      ctx.ellipse(dcx, dcy + 3, 44, 21, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     for (var i = 0; i < order.length; i++) {
       var ch = order[i];
       if (sel && sel.type === "agent" && sel.id === ch.id) {
@@ -2515,6 +2539,25 @@
         ctx.restore();
       }
 
+      /* 토론 — 발언자 위에 펄스 링, 듣는 쪽은 옅은 링 */
+      if (ch.debating) {
+        var dac = ch.pal.accent || ch.pal.hair;
+        var dspk = nowMs() < (ch.speakUntil || 0);
+        ctx.save();
+        ctx.strokeStyle = dac;
+        ctx.globalAlpha = dspk ? 0.55 + Math.sin(tSec * 7.5) * 0.22 : 0.18;
+        ctx.lineWidth = (dspk ? 1.7 : 0.9) / s;
+        ctx.beginPath();
+        ctx.ellipse(ch.x, ch.y - 0.5, dspk ? 12.5 : 10.6, dspk ? 5.4 : 4.3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        if (dspk) {
+          ctx.globalAlpha = 0.16;
+          ctx.beginPath();
+          ctx.ellipse(ch.x, ch.y - 0.5, 16 + Math.sin(tSec * 4) * 2, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       drawChar(ctx, ch, tSec);
     }
     /* 반짝이·하트·펄스 */
@@ -2530,9 +2573,11 @@
     measureRoomLabels();
     for (var k = 0; k < order.length; k++) {
       var c2 = order[k];
+      var btxt = bubbleText(c2, tSec);
+      if (!btxt) continue;
       var sx = view.ox + c2.x * s;
       var headY = view.oy + (c2.mode === "sit" ? (c2.y - 24) : (c2.y - 28)) * s;
-      drawBubble(bubbleText(c2, tSec), sx, headY, c2.pal.hair);
+      drawBubble(btxt, sx, headY, c2.pal.hair);
     }
 
     drawRoomLabels();
@@ -3055,6 +3100,9 @@
     } else if (sel.type === "brain") {
       panelBody.innerHTML = brainHTML();
       bindBrainPanelEvents();
+    } else if (sel.type === "debate") {
+      panelBody.innerHTML = debateHTML();
+      bindDebatePanelEvents();
     } else {
       panelBody.innerHTML = roomHTML(sel.id);
     }
@@ -3066,7 +3114,7 @@
 
   function openPanel(target) {
     sel = target;
-    panel.classList.toggle("brain-wide", !!(target && target.type === "brain"));
+    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "debate")));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -3112,6 +3160,15 @@
       openPanel({ type: "brain", id: "brain" });
       pingBrainStatus();
       blip(780, 0.05);
+    });
+  }
+
+  /* 사내 토론 패널 버튼 */
+  var debateBtn = $("debate-btn");
+  if (debateBtn) {
+    debateBtn.addEventListener("click", function () {
+      openPanel({ type: "debate", id: "debate" });
+      blip(820, 0.05);
     });
   }
 
@@ -3262,6 +3319,11 @@
   function dispatchCommand(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
+    /* 업무 지시가 들어오면 진행 중인 사내 토론은 먼저 정리한다 */
+    if (debate.active) {
+      endDebate("업무 지시 접수");
+      addLive("🛑 업무 지시로 사내 토론 정리", "debate");
+    }
     var rule = matchRule(text);
     var agent = charById(rule.agent) || charById("jarvis");
     var jarvis = charById("jarvis");
@@ -3910,6 +3972,677 @@
       });
   }
 
+  /* ===================== 11.7 사내 토론 (비서 릴레이 토론) ===================== */
+
+  /* 회의 장소 — 휴게실 소파 앞 / 리서치실 빈 자리.
+     슬롯 타일은 실제로 걸을 수 있는 칸만 골랐다(가구·벽 회피). */
+  var DEBATE_VENUES = [
+    {
+      id: "lounge", label: "휴게실 소파 앞",
+      center: { c: 26, r: 18 },
+      slots: [{ c: 26, r: 16 }, { c: 28, r: 17 }, { c: 28, r: 19 }, { c: 26, r: 20 }, { c: 24, r: 18 }, { c: 24, r: 17 }]
+    },
+    {
+      id: "research", label: "리서치실 회의 자리",
+      center: { c: 26, r: 7 },
+      slots: [{ c: 26, r: 5 }, { c: 28, r: 6 }, { c: 28, r: 8 }, { c: 26, r: 9 }, { c: 24, r: 8 }, { c: 24, r: 6 }]
+    }
+  ];
+
+  /* 자율 사내 토론 주제 — 실무·트렌드 8종, 개인정보 없는 주제만 */
+  var DEBATE_TOPICS = [
+    {
+      title: "HBM4 수율 경쟁, 지금이 기회일까?",
+      t: [
+        ["jarvis", "오늘 안건: HBM4 수율 경쟁", "오늘 안건은 HBM4 수율 경쟁입니다. 지금이 기회인지, 이미 반영된 재료인지 짧게 정리해 봅시다."],
+        ["research", "수율 60%대 진입 보도", "업계 보도로는 주요 메모리 3사가 60%대 수율 안정화에 근접했다는 관측이 나옵니다. 숫자보다 양산 시점이 핵심입니다."],
+        ["gemini", "3년 우상향, 단기 흔들림", "구조적으로는 AI 서버 수요가 3년은 우상향입니다. 다만 단기 주가는 양산 뉴스에 민감하게 흔들립니다."],
+        ["groq", "수율은 발표와 다르다", "수율은 발표와 실측이 다릅니다. 고객 인증 통과 전 숫자로 베팅하면 뒤늦게 조정받기 쉽습니다."]
+      ],
+      close: ["👏 결론: 분할 접근", "결론은 분할 접근입니다. 뉴스보다 실제 인증·출하 데이터가 확인될 때 비중을 늘리는 쪽이 안전합니다."]
+    },
+    {
+      title: "블로그 SEO — 노출 먼저, 체류시간 먼저?",
+      t: [
+        ["jarvis", "안건: 노출 vs 체류시간", "신규 글의 검색 노출과 체류시간, 무엇을 먼저 잡아야 하는지 정리해 봅시다."],
+        ["research", "신규 글 노출 회복 추세", "최근 신규 글에서 검색 노출과 유입이 회복되는 흐름이 보입니다. 지표는 노출 → 클릭 → 체류 순서로 봐야 합니다."],
+        ["gemini", "병목 지점부터 찾자", "노출·클릭·체류 중 가장 막힌 구간을 먼저 찾는 게 순서입니다. 병목을 모르면 글만 늘어납니다."],
+        ["groq", "체류 없으면 노출도 준다", "체류시간이 없으면 검색은 결국 노출을 줄입니다. 제목과 첫 문단부터 손봐야 합니다."]
+      ],
+      close: ["🤝 결론: 한 달 실험", "결론은 한 달 단위 실험입니다. 글 수를 늘리기보다 제목·첫 문단 개선 효과를 먼저 재 봅시다."]
+    },
+    {
+      title: "업무 자동화, 어디부터 맡길까?",
+      t: [
+        ["jarvis", "안건: 자동화 우선순위", "반복 업무와 판단 업무 중 어디부터 자동화할지 정해 봅시다."],
+        ["research", "반복 업무가 하루 절반", "기록을 보면 반복·정형 업무가 하루 시간의 절반을 차지합니다. 여기부터 줄이는 게 효과가 큽니다."],
+        ["gemini", "판단은 초안까지만", "판단이 필요한 일은 자동화보다 초안 자동화가 맞습니다. 사람이 마지막 결정을 쥐는 구조가 안전합니다."],
+        ["groq", "유지비를 먼저 봐라", "자동화는 만드는 비용보다 유지 비용이 문제입니다. 깨졌을 때 누가 고치는지부터 정해야 합니다."]
+      ],
+      close: ["✅ 결론: 반복부터, 작게", "결론은 반복 업무부터 작게 자동화하고, 판단 업무는 초안까지만 맡기는 것입니다."]
+    },
+    {
+      title: "짧은 휴식과 긴 몰입, 어느 쪽이 남나?",
+      t: [
+        ["jarvis", "안건: 휴식과 생산성", "짧은 휴식과 긴 몰입, 어느 쪽이 실제로 더 많이 남는지 얘기해 봅시다."],
+        ["research", "90분 주기로 집중이 준다", "집중력은 90분 안팎으로 떨어진다는 연구가 많습니다. 그 사이 짧은 휴식이 회복에 유리합니다."],
+        ["gemini", "몰입은 방해 차단이 핵심", "긴 몰입은 방해가 없을 때만 성립합니다. 알림을 끊는 장치가 먼저 갖춰져야 합니다."],
+        ["groq", "휴식도 계획해야 지킨다", "휴식은 계획하지 않으면 지켜지지 않습니다. 시간표에 먼저 넣어야 실제로 쉬게 됩니다."]
+      ],
+      close: ["🤝 결론: 90분 + 10분", "결론은 90분 몰입 뒤 10분 휴식입니다. 알림 차단과 휴식 예약을 함께 겁시다."]
+    },
+    {
+      title: "AI 비서에게 어디까지 맡길까?",
+      t: [
+        ["jarvis", "안건: 자율성 경계", "비서에게 어디까지 맡기고, 어디서 멈춰 물어볼지 경계를 정해 봅시다."],
+        ["research", "기준은 되돌릴 수 있는가", "사례를 보면 기준은 '되돌릴 수 있는가'입니다. 결제·발신·예약은 확인을 거칩니다."],
+        ["gemini", "초안은 맡기고 확정은 사람", "초안·조사·정리는 맡겨도 되지만, 확정과 서명은 사람 몫으로 남겨야 합니다."],
+        ["groq", "권한이 크면 사고도 크다", "권한이 커지면 실수도 커집니다. 작은 권한부터 주고 기록으로 검증해야 합니다."]
+      ],
+      close: ["✅ 결론: 초안 자동, 확정 수동", "결론은 초안까지 자동, 확정은 수동입니다. 모든 실행은 기록을 남기게 합시다."]
+    },
+    {
+      title: "숏폼 vs 롱폼, 2026년 채널 전략",
+      t: [
+        ["jarvis", "안건: 숏폼이냐 롱폼이냐", "짧은 영상과 긴 영상 중 어디에 힘을 실을지 정리해 봅시다."],
+        ["research", "숏폼 유입, 롱폼 체류", "숏폼은 유입이 빠르고 롱폼은 체류와 구독 전환이 좋습니다. 둘은 대체가 아니라 연결입니다."],
+        ["gemini", "숏폼으로 모으고 롱폼으로 남긴다", "숏폼으로 사람을 모으고 롱폼으로 남기는 구조가 효율적입니다. 같은 소재를 두 번 씁니다."],
+        ["groq", "숏폼만 쌓으면 자산이 없다", "숏폼만 쌓으면 채널에 자산이 남지 않습니다. 검색되는 긴 콘텐츠가 있어야 합니다."]
+      ],
+      close: ["🤝 결론: 숏폼 유입, 롱폼 자산", "결론은 숏폼으로 유입을 만들고 롱폼으로 자산을 쌓는 2단 구조입니다."]
+    },
+    {
+      title: "회의 줄이기 — 문서냐 실시간이냐",
+      t: [
+        ["jarvis", "안건: 회의를 줄이는 법", "비동기 문서와 실시간 회의, 무엇을 남기고 무엇을 줄일지 얘기해 봅시다."],
+        ["research", "회의 대부분이 보고형", "기록을 보면 회의 대부분이 공유·보고형입니다. 이건 문서로 대체가 가능합니다."],
+        ["gemini", "결정만 실시간으로", "결정이 필요한 안건만 실시간으로 모으고, 나머지는 문서로 돌리는 게 맞습니다."],
+        ["groq", "긴 문서는 아무도 안 읽는다", "문서가 길면 아무도 읽지 않습니다. 한 장 요약과 결정 사항만 남겨야 합니다."]
+      ],
+      close: ["🤝 결론: 한 장 문서 + 결정 회의", "결론은 한 장 문서로 공유하고, 결정만 짧게 모이는 방식입니다."]
+    },
+    {
+      title: "금리·환율이 소비 심리에 닿는 길",
+      t: [
+        ["jarvis", "안건: 금리·환율 체감 경로", "금리와 환율이 실제 소비 심리까지 어떻게 닿는지 짚어 봅시다."],
+        ["research", "환율은 수입 물가로 먼저", "환율은 수입 물가를 통해 생활물가로 먼저 닿습니다. 체감은 시차를 두고 옵니다."],
+        ["gemini", "금리는 대출·예금으로 즉시", "금리는 대출 이자와 예금 금리로 바로 닿습니다. 그래서 심리 회복은 더 늦습니다."],
+        ["groq", "지표와 체감은 다르다", "지표가 좋아도 체감은 다를 수 있습니다. 고정 지출 비중이 큰 가계일수록 더합니다."]
+      ],
+      close: ["✅ 결론: 고정 지출부터 본다", "결론은 고정 지출 비중부터 보는 것입니다. 그게 체감을 가장 크게 흔듭니다."]
+    }
+  ];
+
+  /* 브레인 응답을 기다리는 동안의 워밍업 대사 (회의록에는 남기지 않는다) */
+  var DEBATE_WAIT_LINES = [
+    { who: "jarvis", short: "🤔 자료 정리되는 중" },
+    { who: "research", short: "📈 지표 크로스체크" },
+    { who: "gemini", short: "🧠 구조 잡는 중…" },
+    { who: "groq", short: "⚡ 반박 준비 중" }
+  ];
+
+  var debate = {
+    active: false, phase: "idle", topic: "", source: "auto", venue: null,
+    parts: [], turns: [], queue: [], speaking: false, id: 0,
+    timer: null, apiTimer: null, pendingApi: false, waitIdx: 0,
+    api: null, crux: "", conclusion: "", apiNote: "", apiModel: ""
+  };
+  var debateAutoTimer = null;
+
+  function debateChar(id) { return charById(id); }
+
+  function debateShuffle(arr) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+
+  /* 참여자 — 사회(자비스)·데이터(리서치)·전략(제미나이)·반박(그록)은 고정, 필요하면 일정/케어가 합류 */
+  function debateParticipants(n) {
+    var ids = ["jarvis", "research", "gemini", "groq"];
+    var out = [];
+    ids.forEach(function (id) { var c = debateChar(id); if (c) out.push(c); });
+    var extra = [];
+    var care = debateChar("care"), comms = debateChar("comms");
+    if (care) extra.push(care);
+    if (comms) extra.push(comms);
+    debateShuffle(extra);
+    var want = clamp(n || out.length, 3, 6);
+    while (out.length < want && extra.length) out.push(extra.shift());
+    return out;
+  }
+
+  function debateTopicTurns(bank) {
+    var fx = ["sparkle", "bulb", "sparkle", "bulb"];
+    var out = [];
+    bank.t.forEach(function (row, i) {
+      out.push({ who: row[0], short: row[1], full: row[2], fx: fx[i % fx.length] });
+    });
+    return out;
+  }
+
+  /* 캔버스 말풍선용 짧은 문장 — 첫 문장만, 최대 길이 제한 */
+  function condense(text, max) {
+    var s = String(text == null ? "" : text)
+      .replace(/\*\*/g, "")
+      .replace(/^[\s>#\-*•]+/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!s) return "";
+    var m = s.match(/^.{6,90}?(?:[.!?。]|다\.|요\.|죠\.)/);
+    if (m) s = m[0];
+    var lim = max || 26;
+    if (s.length > lim) s = s.slice(0, lim).replace(/[\s,·、]$/, "") + "…";
+    return s;
+  }
+
+  function debateCenter() {
+    var v = debate.venue || DEBATE_VENUES[0];
+    return { x: v.center.c * TILE + TILE / 2, y: v.center.r * TILE + TILE / 2 };
+  }
+
+  function faceToward(ch, tx, ty) {
+    var dx = tx - ch.x, dy = ty - ch.y;
+    if (Math.abs(dx) > Math.abs(dy) * 1.15) ch.dir = dx > 0 ? "right" : "left";
+    else ch.dir = dy > 0 ? "down" : "up";
+  }
+
+  function debateMoveTo(ch, tile, cb) {
+    ch.path = [];
+    ch.onArrive = null;
+    ch.mode = "walk";
+    var ok = walkToTile(ch, tile, function () {
+      ch.mode = "stand";
+      ch.working = false;
+      if (cb) cb();
+    });
+    if (!ok) {
+      var t = nearestWalkable(tile.c, tile.r) || tile;
+      ch.x = t.c * TILE + TILE / 2;
+      ch.y = t.r * TILE + TILE / 2;
+      ch.mode = "stand";
+      ch.working = false;
+      if (cb) cb();
+    }
+  }
+
+  function debateGather(done) {
+    var d = debate;
+    var total = d.parts.length, arrived = 0, finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      done();
+    }
+    d.parts.forEach(function (ch, i) {
+      ch.debating = true;
+      ch.speakUntil = 0;
+      ch.greetUntil = 0;
+      ch.nextGreet = nowMs() + 40000;
+      ch.nextThink = nowMs() + 120000;
+      var slot = d.venue.slots[i % d.venue.slots.length];
+      setBubble(ch, pick(["🚶 회의 합류", "🗣️ 토론 가자", "📝 자료 챙기는 중"]), 1700);
+      var onArrive = function () {
+        ch.mode = "stand";
+        ch.working = false;
+        faceToward(ch, debateCenter().x, debateCenter().y);
+        ch.nextThink = nowMs() + 120000;
+        ch.bubble = null;
+        ch.bubbleUntil = 0;
+        arrived++;
+        if (arrived >= total) finish();
+      };
+      if (ch.mode === "sit" || ch.mode === "stand") {
+        leaveSeat(ch, function () { debateMoveTo(ch, slot, onArrive); });
+      } else {
+        debateMoveTo(ch, slot, onArrive);
+      }
+    });
+    setTimeout(finish, 9000);   /* 길이 막혀도 토론은 시작한다 */
+  }
+
+  function debateSpeak(turn, ms) {
+    var d = debate;
+    var sp = debateChar(turn.who);
+    var now = nowMs();
+    var c = debateCenter();
+    d.parts.forEach(function (ch) {
+      if (!ch.debating || ch.mode === "walk") return;
+      if (ch === sp) faceToward(ch, c.x, c.y);
+      else if (sp) faceToward(ch, sp.x, sp.y);
+    });
+    if (sp) {
+      sp.speakUntil = now + ms;
+      sp.bubble = { text: turn.short };
+      sp.bubbleUntil = now + ms + 150;
+      if (sp.mode !== "walk") faceToward(sp, c.x, c.y);
+      spawnPulse(sp.x, sp.y - 1, sp.pal.accent || sp.pal.hair, false);
+      spawnFx(sp.x, sp.y - 27, turn.fx || pick(["sparkle", "bulb"]), 3, sp.pal.accent || "#ffe9a8");
+      blip(600 + Math.random() * 170, 0.045);
+    }
+    if (turn.quiet) return;
+    d.turns.push({
+      who: turn.who || (sp ? sp.id : ""),
+      name: sp ? sp.name : (turn.name || ""),
+      short: turn.short,
+      full: turn.full || turn.short,
+      time: hhmm()
+    });
+    if (sel && sel.type === "debate") renderPanel();
+  }
+
+  function debatePump() {
+    var d = debate;
+    if (!d.active || d.speaking) return;
+    var t = d.queue.shift();
+    if (!t) {
+      if (d.pendingApi) {
+        var w = DEBATE_WAIT_LINES[d.waitIdx % DEBATE_WAIT_LINES.length];
+        d.waitIdx++;
+        var wms = 2500;
+        debateSpeak({ who: w.who, short: w.short, full: w.short, quiet: true, fx: "sparkle" }, wms);
+        d.timer = setTimeout(debatePump, wms + 260);
+        return;
+      }
+      if (d.phase === "talk") debateWrap();
+      return;
+    }
+    d.speaking = true;
+    var ms = t.ms || clamp(2500 + String(t.short || "").length * 70, 3000, 5200);
+    debateSpeak(t, ms);
+    d.timer = setTimeout(function () { d.speaking = false; debatePump(); }, ms + 430);
+  }
+
+  function debateQueue(turn) {
+    debate.queue.push(turn);
+    debatePump();
+  }
+
+  function fieldNoteTurn() {
+    var d = debate;
+    var who = "care";
+    for (var i = 0; i < d.parts.length; i++) {
+      if (d.parts[i].id === "comms") { who = "comms"; break; }
+      if (d.parts[i].id === "care") who = "care";
+    }
+    if (who === "comms") {
+      return { who: "comms", short: "실행은 하루 이틀 두고", full: "일정·실행 관점에서는 검증할 시간을 하루 이틀 두는 편이 안전합니다. 서두르면 되돌리는 비용이 더 큽니다.", fx: "sparkle", ms: 3800 };
+    }
+    return { who: "care", short: "무리하면 오래 못 가요", full: "지원·케어 관점에서는 한 번에 다 하려 하지 말고, 작게 시작해 유지하는 쪽을 권합니다.", fx: "sparkle", ms: 3800 };
+  }
+
+  function debateCloseTurn() {
+    var d = debate;
+    var crux = String(d.crux || "").trim();
+    if (crux) {
+      return { who: "jarvis", short: "🎯 쟁점: " + condense(crux, 16), full: "정리합니다. 핵심 갈림길은 " + crux, fx: "sparkle", ms: 5200 };
+    }
+    return { who: "jarvis", short: "🤝 두 관점 다 살립니다", full: "정리합니다. 두 관점 모두 살려서, 실행은 작게 시작하고 데이터로 확인한 뒤 늘리는 쪽으로 합의합니다.", fx: "sparkle", ms: 4800 };
+  }
+
+  /* 브레인 API 응답이 없거나 늦을 때 — 현장 토론으로 자연스럽게 잇는다 */
+  function debateApiFallback(reason) {
+    var d = debate;
+    if (reason) d.apiNote = reason;
+    if (!d.api || !d.api.gemini) {
+      debateQueue({
+        who: "gemini", short: "전략 관점부터 정리하죠", fx: "sparkle", ms: 4400,
+        full: "서버 응답이 없어 현장 분석으로 대체합니다. 장기 구조와 단기 변동성을 나눠 보면, 결국 핵심은 '지속 가능한가'입니다."
+      });
+      if (d.api) d.api.gemini = true;
+    }
+    if (!d.api || !d.api.groq) {
+      debateQueue({
+        who: "groq", short: "전제부터 다시 확인해야죠", fx: "bulb", ms: 4400,
+        full: "반박 관점에서 보면 전제가 흔들리면 결론도 흔들립니다. 숫자와 시점을 먼저 확정해야 합니다."
+      });
+      if (d.api) d.api.groq = true;
+    }
+    d.pendingApi = false;
+    debateQueue(fieldNoteTurn());
+    debateQueue(debateCloseTurn());
+    if (sel && sel.type === "debate") renderPanel();
+  }
+
+  function debateApiPrompt(topic) {
+    return "[사내 토론] 주제: " + topic + "\n" +
+      "비서들이 회의에 모였습니다. 제미나이 Pro는 전략·찬성 논거를, 그록 120B는 레드팀으로 반박과 현실 검증을 맡습니다.\n" +
+      "제미나이 Pro는 핵심 논거 2가지와 실행 포인트를, 그록 120B는 숨은 전제를 찌르는 반박 2가지와 핵심 쟁점(Crux)을 각각 3문장 이내로 짧게 말해 주세요.";
+  }
+
+  function askBrainForDebate(topic) {
+    var d = debate;
+    var id = d.id;
+    var cfg = loadBrainCfg();
+    var headers = { "Content-Type": "application/json" };
+    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    d.pendingApi = true;
+    d.api = { gemini: false, groq: false };
+
+    clearTimeout(d.apiTimer);
+    d.apiTimer = setTimeout(function () {
+      if (d.id !== id || !d.pendingApi) return;
+      debateApiFallback("브레인 응답이 늦어 현장 토론으로 이어갑니다");
+    }, 90000);
+
+    function handle(evt) {
+      if (d.id !== id || !evt || !evt.type) return;
+      if (evt.type === "reply" && evt.speaker === "gemini" && !d.api.gemini) {
+        d.api.gemini = true;
+        d.apiModel = evt.model || "";
+        debateQueue({ who: "gemini", short: condense(evt.text, 24) || "논거 정리했습니다", full: evt.text || "", fx: "sparkle", ms: 5200 });
+      } else if (evt.type === "reply" && evt.speaker === "groq" && !d.api.groq) {
+        d.api.groq = true;
+        d.crux = String(evt.crux || "").trim();
+        d.apiModel = evt.model || d.apiModel;
+        debateQueue({ who: "groq", short: condense(evt.text, 24) || "전제를 다시 봐야 합니다", full: evt.text || "", fx: "bulb", ms: 5600 });
+        debateQueue(fieldNoteTurn());
+        d.pendingApi = false;
+        clearTimeout(d.apiTimer);
+        debateQueue(debateCloseTurn());
+      } else if (evt.type === "error") {
+        d.pendingApi = false;
+        clearTimeout(d.apiTimer);
+        debateApiFallback(evt.message || "브레인 응답 오류");
+      }
+    }
+
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/chat", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({
+        message: debateApiPrompt(topic),
+        history: [],
+        mode: "chat",
+        round: 1,
+        use_search: false,
+        use_obsidian: false,
+        stream: true
+      })
+    })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status + " · 브레인 응답 실패");
+        if (resp.body && resp.body.getReader) {
+          var reader = resp.body.getReader();
+          var decoder = new TextDecoder("utf-8");
+          var buf = "";
+          function pump() {
+            return reader.read().then(function (res) {
+              if (res.done) {
+                buf += decoder.decode();
+                buf.split("\n").forEach(function (line) {
+                  var s = line.trim();
+                  if (s) { try { handle(JSON.parse(s)); } catch (e) {} }
+                });
+                return;
+              }
+              buf += decoder.decode(res.value, { stream: true });
+              var parts = buf.split("\n");
+              buf = parts.pop();
+              parts.forEach(function (line) {
+                var s = line.trim();
+                if (s) { try { handle(JSON.parse(s)); } catch (e) {} }
+              });
+              return pump();
+            });
+          }
+          return pump();
+        }
+        return resp.text().then(function (txt) {
+          txt.split("\n").forEach(function (line) {
+            var s = line.trim();
+            if (s) { try { handle(JSON.parse(s)); } catch (e) {} }
+          });
+        });
+      })
+      .then(function () {
+        if (d.id !== id) return;
+        if (d.pendingApi) debateApiFallback("브레인 응답이 일부만 와서 현장 토론으로 마무리합니다");
+      })
+      .catch(function (err) {
+        if (d.id !== id) return;
+        if (!d.pendingApi) return;
+        debateApiFallback((err && err.message ? err.message : "브레인 서버 연결 실패") + " · 현장 토론으로 전환");
+      });
+  }
+
+  function debateWrap() {
+    var d = debate;
+    if (d.phase === "wrap") return;
+    d.phase = "wrap";
+    d.conclusion = d.conclusion || (d.crux ? "핵심 쟁점은 " + d.crux : "작게 시작하고 데이터로 확인한 뒤 확장");
+    var now = nowMs();
+    d.parts.forEach(function (ch) {
+      if (!ch.debating) return;
+      ch.bubble = { text: pick(["👏 결론 도출!", "🤝 합의 완료", "✅ 정리 완료"]) };
+      ch.bubbleUntil = now + 2700;
+      ch.hopStart = now;
+      ch.hopUntil = now + 520;
+      ch.speakUntil = 0;
+      spawnFx(ch.x, ch.y - 26, "sparkle", 3, ch.pal.accent || "#ffe9a8");
+    });
+    addLive("👏 토론 결론 · " + d.conclusion.slice(0, 40), "debate");
+    if (sel && sel.type === "debate") renderPanel();
+    if (d.apiModel) d.apiNote = d.apiNote || ("브레인 모델 · " + d.apiModel);
+    setTimeout(function () { endDebate("정리 완료"); }, 2700);
+  }
+
+  function endDebate(reason) {
+    var d = debate;
+    if (!d.active) return;
+    d.active = false;
+    d.phase = "idle";
+    d.pendingApi = false;
+    d.speaking = false;
+    d.queue = [];
+    clearTimeout(d.timer);
+    clearTimeout(d.apiTimer);
+    d.parts.forEach(function (ch) {
+      ch.debating = false;
+      ch.speakUntil = 0;
+      ch.bubbleUntil = 0;
+      ch.nextThink = nowMs() + 900 + Math.random() * 1800;
+      ch.nextGreet = nowMs() + 4000;
+    });
+    if (sel && sel.type === "debate") renderPanel();
+    scheduleAutoDebate(false);
+  }
+
+  function startDebate(topic, opts) {
+    opts = opts || {};
+    var d = debate;
+    if (d.active) {
+      pushToast("이미 사내 토론이 진행 중입니다");
+      if (sel && sel.type === "debate") renderPanel();
+      return false;
+    }
+    var raw = String(topic == null ? "" : topic).trim();
+    var source = opts.source || (raw ? "manual" : "auto");
+    var bank = raw ? null : pick(DEBATE_TOPICS);
+    var title = raw || (bank ? bank.title : "사내 토론");
+    if (!raw && source === "manual") {
+      bank = pick(DEBATE_TOPICS);
+      title = bank.title;
+    }
+
+    clearTimeout(debateAutoTimer);
+    debateAutoTimer = null;
+    clearTimeout(d.timer);
+    clearTimeout(d.apiTimer);
+
+    d.active = true;
+    d.phase = "gather";
+    d.source = source;
+    d.topic = title;
+    d.venue = pick(DEBATE_VENUES);
+    d.parts = debateParticipants(source === "manual" ? 5 : (Math.random() < 0.55 ? 4 : 5));
+    d.turns = [];
+    d.queue = [];
+    d.speaking = false;
+    d.pendingApi = false;
+    d.waitIdx = 0;
+    d.crux = "";
+    d.apiNote = "";
+    d.apiModel = "";
+    d.conclusion = bank ? (bank.close ? bank.close[1] : "") : "";
+    d.api = null;
+    d.id = d.id + 1;
+    var id = d.id;
+
+    addLive("[토론] " + title.slice(0, 34) + " — " + d.parts.map(function (c) { return c.name; }).join(", "), "debate");
+    if (source === "manual") {
+      pushToast("🗣️ 사내 토론 시작 · " + title.slice(0, 30));
+      openPanel({ type: "debate", id: "debate" });
+    }
+    blip(700, 0.06);
+
+    debateGather(function () {
+      if (d.id !== id || !d.active) return;
+      d.phase = "talk";
+      if (source === "manual") {
+        debateQueue({
+          who: "jarvis", short: "안건: " + condense(title, 18), fx: "sparkle", ms: 4200,
+          full: title + " — 각자 관점을 정리해서 말씀해 주세요."
+        });
+        debateQueue({
+          who: "research", short: "관련 자료부터 훑는 중", fx: "bulb", ms: 3600,
+          full: "관련 자료를 먼저 확인하고 있습니다. 브레인 듀오의 분석이 오면 바로 이어받겠습니다."
+        });
+        askBrainForDebate(title);
+      } else {
+        var turns = debateTopicTurns(bank);
+        for (var i = 0; i < turns.length; i++) debateQueue(turns[i]);
+        if (d.parts.length > 4) debateQueue(fieldNoteTurn());
+        if (bank.close) debateQueue({ who: "jarvis", short: bank.close[0], full: bank.close[1], fx: "sparkle", ms: 4800 });
+      }
+      debatePump();
+    });
+    return true;
+  }
+
+  function scheduleAutoDebate(first) {
+    clearTimeout(debateAutoTimer);
+    var delay = first ? (18000 + Math.random() * 7000) : (55000 + Math.random() * 25000);
+    debateAutoTimer = setTimeout(function () {
+      debateAutoTimer = null;
+      if (document.hidden || debate.active || brainBusy) { scheduleAutoDebate(false); return; }
+      startDebate("", { source: "auto" });
+    }, delay);
+  }
+
+  function debatePhaseLabel() {
+    var d = debate;
+    if (!d.active) return d.turns.length ? "종료 · 회의록 보관" : "대기 중";
+    if (d.phase === "gather") return "🗣️ 회의 자리로 모이는 중…";
+    if (d.phase === "wrap") return "✅ 결론 정리 중";
+    return "💬 릴레이 토론 " + d.turns.length + "턴 진행 중";
+  }
+
+  function debateHTML() {
+    var d = debate;
+    var html = "";
+    html += '<div class="p-head">';
+    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🗣️</span>';
+    html += '<div class="p-title"><h2>사내 토론 회의록</h2><p>' + esc(debatePhaseLabel()) + '</p></div>';
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
+    html += "</div>";
+    html += '<div class="p-state' + (d.active ? "" : " idle") + '"><span class="live-dot"></span>' + esc(
+      d.active
+        ? (d.pendingApi ? "브레인 듀오 답변 대기 · 캐릭터가 워밍업 중" : (d.phase === "gather" ? "휴게실로 모이는 중" : "비서들이 실시간으로 토론 중"))
+        : "새 주제로 토론을 시작할 수 있습니다"
+    ) + "</div>";
+
+    if (d.topic) {
+      html += '<div class="d-topic"><span class="d-topic-k">주제</span><strong>' + esc(d.topic) + "</strong>";
+      if (d.venue) html += '<span class="d-venue">📍 ' + esc(d.venue.label) + "</span>";
+      html += "</div>";
+      if (d.parts.length) {
+        html += '<div class="d-parts">';
+        d.parts.forEach(function (ch) {
+          html += '<span class="d-part"><i style="background:' + ch.pal.hair + '"></i>' + esc(ch.name) + "</span>";
+        });
+        html += "</div>";
+      }
+    }
+
+    if (d.turns.length) {
+      html += '<div class="p-sec"><h3>토론 타임라인 <span>' + d.turns.length + "</span></h3>";
+      html += '<div class="d-log">';
+      d.turns.forEach(function (t) {
+        var ch = debateChar(t.who);
+        var col = ch ? (ch.pal.accent || ch.pal.hair) : "#8fd3ff";
+        html += '<div class="d-turn">';
+        html += '<div class="d-who"><i style="background:' + col + '"></i>' + esc(t.name || (ch ? ch.name : t.who)) + "<time>" + esc(t.time) + "</time></div>";
+        html += '<p class="d-say">' + esc(t.short) + "</p>";
+        if (t.full && t.full !== t.short) html += '<div class="d-full">' + formatBrainText(t.full) + "</div>";
+        html += "</div>";
+      });
+      html += "</div></div>";
+      if (d.crux) html += '<div class="b-crux"><strong>🎯 핵심 갈림길 (Crux)</strong>' + esc(d.crux) + "</div>";
+      if (!d.active && d.conclusion) html += '<div class="d-concl"><strong>🤝 결론</strong>' + esc(d.conclusion) + "</div>";
+    } else if (d.active) {
+      html += '<p class="d-empty">비서들이 회의 자리로 걸어오는 중입니다…</p>';
+    }
+
+    if (d.apiNote) html += '<p class="d-note">⚠ ' + esc(d.apiNote) + "</p>";
+
+    if (!d.active) {
+      html += '<div class="d-actions">';
+      html += '<button type="button" class="b-act" data-dact="again">🔁 같은 주제로 다시 토론</button>';
+      html += "</div>";
+      html += '<div class="d-form">';
+      html += '<label for="d-topic">토론 주제</label>';
+      html += '<input id="d-topic" type="text" maxlength="80" placeholder="예) AI 반도체 vs 빅테크, 어디에 베팅할까?" autocomplete="off" />';
+      html += '<div class="d-form-row">';
+      html += '<button type="button" class="b-mini-btn primary" id="d-start">🗣️ 토론 시작</button>';
+      html += '<button type="button" class="b-mini-btn" id="d-random">🎲 추천 주제</button>';
+      html += "</div>";
+      html += '<div class="d-sugs">';
+      debateShuffle(DEBATE_TOPICS.slice()).slice(0, 3).forEach(function (b) {
+        html += '<button type="button" class="d-sug" data-dtopic="' + esc(b.title) + '">' + esc(b.title) + "</button>";
+      });
+      html += "</div></div>";
+    } else {
+      html += '<p class="d-wait">토론이 끝나면 회의록과 결론이 여기에 정리됩니다.</p>';
+    }
+
+    html += '<p class="p-foot">자비스 사회 · 리서치 데이터 · 제미나이 Pro 전략 · 그록 120B 반박</p>';
+    return html;
+  }
+
+  function bindDebatePanelEvents() {
+    var startBtn = document.getElementById("d-start");
+    var inputEl = document.getElementById("d-topic");
+    if (startBtn) startBtn.addEventListener("click", function () {
+      var v = inputEl ? inputEl.value.trim() : "";
+      if (!v) { pushToast("주제를 입력하거나 추천 주제를 골라 주세요"); if (inputEl) inputEl.focus(); return; }
+      startDebate(v, { source: "manual" });
+    });
+    if (inputEl) inputEl.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); if (startBtn) startBtn.click(); }
+    });
+    var rnd = document.getElementById("d-random");
+    if (rnd) rnd.addEventListener("click", function () { startDebate(pick(DEBATE_TOPICS).title, { source: "manual" }); });
+    var sug = panelBody.querySelectorAll("[data-dtopic]");
+    for (var i = 0; i < sug.length; i++) {
+      (function (b) {
+        b.addEventListener("click", function () { startDebate(b.getAttribute("data-dtopic"), { source: "manual" }); });
+      })(sug[i]);
+    }
+    var acts = panelBody.querySelectorAll("[data-dact]");
+    for (var j = 0; j < acts.length; j++) {
+      (function (b) {
+        b.addEventListener("click", function () {
+          if (b.getAttribute("data-dact") === "again") startDebate(debate.topic, { source: "manual" });
+        });
+      })(acts[j]);
+    }
+    var inner = panel.querySelector(".panel-inner");
+    if (inner && debate.turns.length) setTimeout(function () { inner.scrollTop = inner.scrollHeight; }, 20);
+  }
+
   /* ===================== 12. 입력 · 칩 · 터치 ===================== */
 
   var form = $("cmd-form");
@@ -3920,7 +4653,18 @@
 
   var PICKLE_PREFIX_RE = /^(@피클|\/피클|!피클|!지시|!업무)\s*/i;
   var BRAIN_PREFIX_RE = /^(@브레인|\/브레인|\/질문|!토론|@제미나이|@그록)\s*/i;
+  var DEBATE_PREFIX_RE = /^(\/토론|사내토론:|토론:|🗣️|!사내토론)\s*/i;
+  var DEBATE_ASK_RE = /(토론\s*(해\s*보|해봐|해줘|해주세요|하자|시작|해|ㄱㄱ|했으면)|토론해보자)/;
   var AUTO_PICKLE_RE = /(오늘\s*일정|내일\s*일정|스케줄|캘린더|학사\s*공지|출석\s*체크|민원|정산\s*서류|블로그\s*노출|증시\s*브리핑|오늘\s*보고|작업함).*(정리|확인|점검|체크|요약|올려|등록)|(커피\s*마시면서\s*쉬|잠깐\s*쉬어|휴식해)/;
+
+  /* "🗣️ AI 반도체 vs 빅테크 토론해봐" → 주제만 남긴다 */
+  function cleanDebateTopic(text) {
+    var s = String(text || "").replace(DEBATE_PREFIX_RE, "").trim();
+    s = s.replace(/[.!?~]+\s*$/, "");
+    s = s.replace(/\s*(한\s*번\s*)?토론\s*(을\s*)?(해\s*보자|해\s*봐|해\s*줘|해\s*주세요|하자|시작해|시작|해|ㄱㄱ|했으면)\s*$/g, "").trim();
+    s = s.replace(/\s*(좀|한번|한\s*번)\s*$/g, "").trim();
+    return s;
+  }
 
   function detectRoute(rawText, mode) {
     var text = String(rawText || "").trim();
@@ -3931,8 +4675,10 @@
       var isDebate = /^!토론/i.test(text);
       return { target: "brain", cleanText: text.replace(BRAIN_PREFIX_RE, "").trim() || text, deeper: isDebate };
     }
+    if (DEBATE_PREFIX_RE.test(text)) return { target: "debate", cleanText: cleanDebateTopic(text), deeper: false };
     if (mode === "pickle") return { target: "pickle", cleanText: text, deeper: false };
     if (mode === "brain") return { target: "brain", cleanText: text, deeper: false };
+    if (DEBATE_ASK_RE.test(text)) return { target: "debate", cleanText: cleanDebateTopic(text), deeper: false };
     if (AUTO_PICKLE_RE.test(text)) return { target: "pickle", cleanText: text, deeper: false };
     return { target: "brain", cleanText: text, deeper: false };
   }
@@ -3952,11 +4698,11 @@
     var r = detectRoute(input ? input.value : "", inputMode);
     if (routeHint) {
       routeHint.dataset.target = r.target;
-      routeHint.textContent = r.target === "pickle" ? "→ 📋 피클 업무" : "→ 🧠 브레인";
+      routeHint.textContent = r.target === "pickle" ? "→ 📋 피클 업무" : (r.target === "debate" ? "→ 🗣️ 사내 토론" : "→ 🧠 브레인");
     }
     if (sendBtn) {
       sendBtn.dataset.target = r.target;
-      sendBtn.textContent = r.target === "pickle" ? "지시" : "질문";
+      sendBtn.textContent = r.target === "pickle" ? "지시" : (r.target === "debate" ? "토론" : "질문");
     }
   }
 
@@ -3998,7 +4744,9 @@
     var text = String(raw || "").trim();
     if (!text) return;
     var route = detectRoute(text, inputMode);
-    if (route.target === "pickle") {
+    if (route.target === "debate") {
+      startDebate(route.cleanText, { source: "manual" });
+    } else if (route.target === "pickle") {
       issueCommand(route.cleanText);
     } else {
       askBrainDuo(route.cleanText, { mode: route.deeper ? "deeper" : "chat", round: 1 });
@@ -4016,6 +4764,7 @@
 
   var CHIPS = [
     "요즘 HBM4 전망 어때?",
+    "🗣️ AI 반도체 vs 빅테크 토론해봐",
     "업무 자동화 아이디어 추천해줘",
     "오늘 점심 메뉴 추천해줘",
     "오늘 일정 정리해줘",
@@ -4209,6 +4958,9 @@
         });
       }, 500);
 
+      /* 자율 사내 토론 — 첫 진입 18~25초 뒤, 이후 55~80초 간격 */
+      scheduleAutoDebate(true);
+
       setTimeout(function () {
         if (!sel && !isMobile) {
           openPanel({ type: "agent", id: "jarvis" });
@@ -4286,6 +5038,20 @@
     },
     findPath: findPath,
     solid: solid,
+    debate: {
+      start: function (t) { return startDebate(t || "", { source: "manual" }); },
+      auto: function () { return startDebate("", { source: "auto" }); },
+      stop: function () { endDebate("수동 종료"); },
+      state: function () {
+        return {
+          active: debate.active, phase: debate.phase, topic: debate.topic,
+          venue: debate.venue ? debate.venue.id : null,
+          parts: debate.parts.map(function (c) { return c.id; }),
+          turns: debate.turns.map(function (t) { return { who: t.who, short: t.short }; }),
+          pendingApi: debate.pendingApi, crux: debate.crux, conclusion: debate.conclusion, apiNote: debate.apiNote
+        };
+      }
+    },
     stats: function () {
       return {
         fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, greetings: dbgSpawn.greet, pokes: dbgSpawn.poke,
