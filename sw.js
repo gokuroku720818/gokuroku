@@ -72,21 +72,35 @@ self.addEventListener("fetch", function (event) {
      새로고침마다 쿼리가 달라도 같은 항목을 덮어써 캐시가 늘지 않고,
      네트워크가 끊겼을 때 설치 시점에 받아 둔 마지막 암호문으로 폴백한다.
      쿼리를 지우는 규칙은 현황 파일에만 적용하고, 그 밖의 /data/ 자원은 일반 캐시 규칙을 따른다. */
-  if (url.pathname.indexOf("/data/status.enc.json") !== -1) {
+  if (url.pathname.endsWith("/data/status.enc.json")) {
     event.respondWith(caches.open(CACHE).then(function (cache) {
       var key = dataKey(req);
-      return fetch(req).then(function (res) {
-        if (!res || !res.ok) return res;
-        return cache.put(key, res.clone()).catch(function () {}).then(function () { return res; });
-      }).catch(function () {
+
+      /* Cache API 응답은 매번 새 Response로 반환하고, 내부 표식은 폴백 응답에만 붙인다. */
+      function cachedOrUnavailable(networkResponse) {
         return cache.match(key).then(function (hit) {
-          if (!hit) return hit;
-          var headers = new Headers(hit.headers);
-          headers.set("x-office-cache", "hit");
-          return new Response(hit.body, {
-            status: hit.status, statusText: hit.statusText, headers: headers
+          if (hit) {
+            var headers = new Headers(hit.headers);
+            headers.set("x-office-cache", "hit");
+            return new Response(hit.body, {
+              status: hit.status, statusText: hit.statusText, headers: headers
+            });
+          }
+          /* respondWith는 undefined가 아니라 유효한 Response를 받아야 한다. */
+          return networkResponse || new Response("", {
+            status: 503,
+            statusText: "Service Unavailable",
+            headers: { "Cache-Control": "no-store", "x-office-cache": "miss" }
           });
         });
+      }
+
+      return fetch(req).then(function (res) {
+        /* 네트워크가 5xx/4xx를 반환해도 마지막 정상 암호문을 우선 표시한다. */
+        if (!res || !res.ok) return cachedOrUnavailable(res);
+        return cache.put(key, res.clone()).catch(function () {}).then(function () { return res; });
+      }).catch(function () {
+        return cachedOrUnavailable(null);
       });
     }));
     return;
