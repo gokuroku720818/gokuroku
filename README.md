@@ -48,6 +48,24 @@ HTML5 Canvas에 네 개의 방과 네 명의 도트 비서가 살아 움직이�
 
 지시·보고 기록은 하단 라이브 로그와 우측 패널의 작업 로그에 실시간으로 쌓입니다.
 
+## 작업함 연동 (구글 시트)
+
+입력창의 지시는 화면 연출과 함께 **실제 작업함**에 접수됩니다.
+
+```
+하단 입력창 ──POST──▶ Google Apps Script 웹앱 ──▶ 구글 시트 'Pickle Office 작업함' Tasks 탭
+                                                          │
+우측 패널 · 말풍선 ◀──25초마다 JSONP GET── 작업함 목록 ◀────┘   (워커가 Reply·Result 기록)
+```
+
+- 시트: `Pickle Office 작업함` · ID `1CoolLpr9HjT4eKZn55rQ9Q6LK-yn69hdsMMaGhWC7qA` · 탭 `Tasks`
+- 컬럼: `Id | Task | Room | Status | Reply | Result | CreatedAt | UpdatedAt` (`Status` = pending/running/done/failed)
+- 웹앱 주소는 `app.js`의 `TASKS_API` 상수 하나뿐입니다. 시트 권한·API 키는 페이지에 없습니다.
+- 쓰기는 `mode: "no-cors"` POST, 읽기는 JSONP(`?callback=`)라 CORS 설정이 필요 없습니다.
+- `done`이 된 항목은 우측 패널 **최근 결과물**에 뜨고, 누르면 `Reply`·`Result` 전문이 모달로 열립니다.
+- 진행 중(`pending`/`running`) 작업은 담당 방 비서의 말풍선에 `📥 대기 중` / `⚙ 처리 중`으로 표시됩니다.
+- 지시를 처리해 `Reply`·`Result`를 채우는 주체는 정기 액션 `scheduled-actions/pickle-office-task-worker`입니다.
+
 ## 구성
 
 ```
@@ -56,7 +74,7 @@ styles.css            디자인 · 다크/라이트 테마 · 데스크톱/모�
 app.js                픽셀 아트 렌더러 · BFS 길찾기 · 캐릭터 상태 머신 · 지시 매칭
 data/status.json      방·비서·업무·로그·결과물 데이터
 manifest.json         PWA 매니페스트
-sw.js                 오프라인 캐시 서비스 워커 (캐시 v12)
+sw.js                 오프라인 캐시 서비스 워커 (캐시 v24)
 icon*.png, icon.svg   앱 아이콘
 ```
 
