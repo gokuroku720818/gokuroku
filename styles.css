@@ -1223,3 +1223,7 @@ html[data-layout="mobile"] .update-bar { bottom: calc(96px + env(safe-area-inset
 .b-notice::before { content: "⚠"; font-size: 10px; }
 .b-model-alt { color: var(--warn); font-weight: 700; }
 html[data-layout="mobile"] .b-notice { font-size: 9.5px; }
+
+/* 상단 바가 좁은 화면에서도 한 줄에 들어가게 */
+html[data-layout="mobile"] .freshness { padding: 3px 6px; font-size: 9.5px; gap: 4px; }
+html[data-layout="mobile"] .freshness i { width: 5px; height: 5px; }

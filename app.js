@@ -5585,6 +5585,7 @@
       document.documentElement.dataset.layout = window.matchMedia("(max-width: 880px)").matches ? "mobile" : "desktop";
     }
     isMobile = document.documentElement.dataset.layout === "mobile";
+    paintFreshness();
     if (isMobile && data) buildMobileStatus();
     if (!isMobile) {
       panel.classList.remove("open");
@@ -5611,8 +5612,8 @@
   function paintFreshness() {
     var el = $("freshness-text");
     var box = $("freshness");
-    if (!el) return;
-    var stamp = data && (data.generatedAt || data.updatedAt);
+    if (!el || !data) return;
+    var stamp = data.generatedAt || data.updatedAt;
     var d = stamp ? new Date(stamp) : null;
     if (!d || isNaN(d.getTime())) {
       el.textContent = "자료 시각 없음";
@@ -5621,7 +5622,8 @@
     }
     var t = kstParts(d);
     var n = kstParts(new Date());
-    var text = t ? ((t.hour === "24" ? "00" : t.hour) + ":" + t.minute + " 기준") : "자료 시각";
+    var suffix = document.documentElement.dataset.layout === "mobile" ? "" : " 기준";
+    var text = t ? ((t.hour === "24" ? "00" : t.hour) + ":" + t.minute + suffix) : "시각";
     if (t && n && !(t.month === n.month && t.day === n.day)) text = t.month + "/" + t.day + " " + text;
     el.textContent = "자료 " + text;
     var ageH = (Date.now() - d.getTime()) / 3600000;
