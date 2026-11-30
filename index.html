@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261130pa" />
+<link rel="stylesheet" href="styles.css?v=20261130pb" />
 <script>
   (function () {
     try {
@@ -67,6 +67,7 @@
       <button type="button" id="sound-btn" class="tool" aria-pressed="false" title="사운드" aria-label="사운드 켜기">🔇</button>
       <button type="button" id="theme-btn" class="tool" title="테마" aria-label="테마 바꾸기">🌙</button>
       <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
+      <button type="button" id="tasks-btn" class="tool" title="작업함" aria-label="작업함 열기">📋</button>
       <button type="button" id="panel-btn" class="tool" title="정보 패널" aria-label="정보 패널">▤</button>
     </div>
   </div>
@@ -100,9 +101,34 @@
   <div class="chips" id="chips" role="group" aria-label="예시 지시"></div>
 </footer>
 
+<div class="task-modal" id="task-modal" hidden>
+  <div class="tm-card" role="dialog" aria-modal="true" aria-labelledby="tm-title">
+    <div class="tm-head">
+      <div class="tm-heading">
+        <span class="tm-chip" id="tm-status">대기</span>
+        <h2 id="tm-title">작업</h2>
+      </div>
+      <button type="button" class="tm-close" id="tm-close" aria-label="닫기">✕</button>
+    </div>
+    <p class="tm-meta" id="tm-meta"></p>
+    <section class="tm-sec">
+      <h3>지시 내용</h3>
+      <p class="tm-text" id="tm-task"></p>
+    </section>
+    <section class="tm-sec">
+      <h3>답변</h3>
+      <p class="tm-text" id="tm-reply"></p>
+    </section>
+    <section class="tm-sec">
+      <h3>결과물</h3>
+      <pre class="tm-result" id="tm-result"></pre>
+    </section>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261130pa"></script>
+<script src="app.js?v=20261130pb"></script>
 </body>
 </html>

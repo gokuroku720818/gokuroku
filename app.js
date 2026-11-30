@@ -15,6 +15,10 @@
   var SCENE_H = ROWS * TILE;   // 384
 
   var STATUS_URL = "data/status.json";
+  /* 작업함(Google Sheets + Apps Script) — 공개 웹앱 주소만 씁니다. 개인정보·키 없음 */
+  var TASKS_API = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
+  var TASK_POLL_MS = 25000;
+  var TASK_LIMIT = 30;
   var CACHE_KEY = "jabis-office-status-v2";
   var THEME_KEY = "jabis-office-theme";
   var SOUND_KEY = "jabis-office-sound";
@@ -1416,9 +1420,276 @@
     pushToast("현황을 새로 불러오는 중…");
     loadStatus().then(function () {
       paintData();
-      pushToast("현황 갱신 완료");
+      loadTasks(function (ok) {
+        pushToast(ok ? "현황 · 작업함 갱신 완료" : "현황 갱신 완료 (작업함 연결 지연)");
+      });
       blip(720, 0.07);
     });
+  });
+
+  /* ===================== 8.5 작업함(시트 연동) ===================== */
+
+  var tasks = [];
+  var tasksLoaded = false;
+  var tasksAt = 0;
+  var seenTaskState = {};
+  var taskSeq = 0;
+
+  var ROOM_LABEL = { ceo: "대표실", research: "리서치", comms: "일정·통신", lounge: "휴게실" };
+
+  function roomName(id) { return ROOM_LABEL[id] || (MAP[id] ? MAP[id].name : id || "대표실"); }
+
+  function statusLabel(s) {
+    if (s === "pending") return "대기";
+    if (s === "running") return "처리 중";
+    if (s === "done") return "완료";
+    if (s === "failed") return "실패";
+    return s || "—";
+  }
+
+  /* 시트 값은 "2026-11-30 13:48:14" 또는 Date 문자열일 수 있어 둘 다 받아 준다 */
+  function fmtTaskTime(v, withDate) {
+    var s = String(v || "");
+    var m = s.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    var d = null;
+    if (m) d = { y: m[1], mo: m[2], da: m[3], h: m[4], mi: m[5] };
+    else {
+      var dt = new Date(s);
+      if (!isNaN(dt.getTime())) {
+        var k = new Date(dt.getTime() + 9 * 3600 * 1000);
+        d = {
+          y: String(k.getUTCFullYear()),
+          mo: pad2(k.getUTCMonth() + 1),
+          da: pad2(k.getUTCDate()),
+          h: pad2(k.getUTCHours()),
+          mi: pad2(k.getUTCMinutes())
+        };
+      }
+    }
+    if (!d) return s ? s.slice(0, 16) : "—";
+    return withDate ? d.mo + "/" + d.da + " " + d.h + ":" + d.mi : d.h + ":" + d.mi;
+  }
+
+  function tasksIn(roomId) {
+    return tasks.filter(function (t) { return !roomId || t.Room === roomId; });
+  }
+
+  function activeTaskIn(roomId) {
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i];
+      if (t.Room === roomId && (t.Status === "pending" || t.Status === "running")) return t;
+    }
+    return null;
+  }
+
+  /* JSONP로 읽는다 — CORS 프리플라이트 없이 어떤 브라우저에서도 동작 */
+  function loadTasks(done) {
+    if (!TASKS_API) { if (done) done(false); return; }
+    var name = "__officeTasks" + (++taskSeq);
+    var script = document.createElement("script");
+    var finished = false;
+    var timer = setTimeout(function () { finish(false); }, 12000);
+
+    function cleanup() {
+      clearTimeout(timer);
+      try { delete window[name]; } catch (e) { window[name] = undefined; }
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+    function finish(ok, payload) {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      if (ok && payload && payload.tasks) {
+        tasks = payload.tasks;
+        tasksLoaded = true;
+        tasksAt = Date.now();
+        var next = {};
+        tasks.forEach(function (t) {
+          next[t.Id] = t.Status;
+          var prev = seenTaskState[t.Id];
+          if (prev && prev !== t.Status && t.Status === "done") {
+            addLive("작업함 완료 · " + t.Task, "done");
+            pushToast("작업 완료 · " + t.Task);
+          }
+        });
+        seenTaskState = next;
+        applyTaskBubbles();
+        paintTasks();
+      }
+      if (done) done(ok, payload);
+    }
+
+    window[name] = function (payload) { finish(true, payload); };
+    script.onerror = function () { finish(false); };
+    script.src = TASKS_API + "?limit=" + TASK_LIMIT + "&callback=" + name + "&t=" + Date.now();
+    document.head.appendChild(script);
+  }
+
+  /* 쓰기는 no-cors POST — 응답은 못 읽고, 등록 여부는 폴링으로 확인한다 */
+  function postTask(text, roomId, done) {
+    if (!TASKS_API) { if (done) done(false); return; }
+    var body = JSON.stringify({ task: text, room: roomId || "ceo" });
+    try {
+      fetch(TASKS_API, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: body
+      }).then(function () { if (done) done(true); }).catch(function () { if (done) done(false); });
+    } catch (e) {
+      if (done) done(false);
+    }
+  }
+
+  /* 진행 중 작업을 담당 비서 말풍선에 잠깐 띄운다 */
+  function applyTaskBubbles() {
+    chars.forEach(function (ch) {
+      if (ch.mode === "walk") return;
+      var t = activeTaskIn(ch.room);
+      if (!t) return;
+      var txt = t.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
+      if (ch.bubble && ch.bubble.text === txt) return;
+      setBubble(ch, txt, 9000);
+    });
+  }
+
+  function taskLogs(roomId) {
+    var out = [];
+    tasksIn(roomId).slice(0, 4).forEach(function (t) {
+      var when = fmtTaskTime(t.UpdatedAt || t.CreatedAt);
+      var what = t.Status === "done" ? "완료 · " + t.Task : t.Status === "failed" ? "실패 · " + t.Task : statusLabel(t.Status) + " · " + t.Task;
+      out.push({ time: when, text: what, state: t.Status });
+    });
+    return out;
+  }
+
+  function taskItemHTML(t) {
+    return '<li class="task-row" data-task="' + esc(t.Id) + '" role="button" tabindex="0">' +
+      '<span class="tr-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
+      '<span class="tr-body"><span class="tr-title">' + esc(t.Task) + '</span>' +
+      '<span class="tr-meta">' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span></span>' +
+      '<span class="tr-go" aria-hidden="true">›</span></li>';
+  }
+
+  function liveOutputsHTML(roomId, staticOuts) {
+    var live = tasksIn(roomId);
+    var html = '<div class="p-sec"><h3>최근 결과물 <span>' + live.length + "</span></h3>";
+    if (live.length) {
+      html += '<ul class="task-rows">';
+      live.slice(0, 6).forEach(function (t) { html += taskItemHTML(t); });
+      html += "</ul>";
+    } else if (staticOuts && staticOuts.length) {
+      html += '<ul class="out-list">';
+      staticOuts.forEach(function (o) { html += "<li>" + esc(o) + "</li>"; });
+      html += "</ul>";
+    } else {
+      html += '<p class="p-hint">아직 결과물이 없습니다.</p>';
+    }
+    html += '<p class="p-hint">항목을 누르면 답변·결과물 전문이 열립니다.</p>';
+    return html + "</div>";
+  }
+
+  function tasksHTML() {
+    var open = tasks.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
+    var done = tasks.filter(function (t) { return t.Status === "done" || t.Status === "failed"; });
+    var html = "";
+    html += '<div class="p-head">';
+    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">📋</span>';
+    html += '<div class="p-title"><h2>작업함</h2><p>구글 시트 · 실시간 연동</p></div>';
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
+    html += "</div>";
+    html += '<div class="p-state"><span class="live-dot"></span>' + (tasksLoaded ? "작업함 연결됨" : "작업함 불러오는 중…") + "</div>";
+    html += '<p class="p-now">' + (open.length ? open.length + "건 처리 대기·진행 중" : "대기 중인 작업이 없습니다") + "</p>";
+
+    html += '<div class="p-sec"><h3>처리 중 <span>' + open.length + "</span></h3>";
+    if (open.length) {
+      html += '<ul class="task-rows">';
+      open.forEach(function (t) { html += taskItemHTML(t); });
+      html += "</ul>";
+    } else {
+      html += '<p class="p-hint">지금 대기하는 지시가 없습니다. 아래 입력창에 업무를 넣어 보세요.</p>';
+    }
+    html += "</div>";
+
+    html += '<div class="p-sec"><h3>최근 결과물 <span>' + done.length + "</span></h3>";
+    if (done.length) {
+      html += '<ul class="task-rows">';
+      done.slice(0, 12).forEach(function (t) { html += taskItemHTML(t); });
+      html += "</ul>";
+    } else {
+      html += '<p class="p-hint">완료된 작업이 아직 없습니다.</p>';
+    }
+    html += "</div>";
+
+    html += '<p class="p-foot" id="tasks-foot">' + (tasks.length ? "작업함 " + tasks.length + "건" : "자동 갱신 25초") + "</p>";
+    return html;
+  }
+
+  function bindTaskRows(root) {
+    if (!root) return;
+    var rows = root.querySelectorAll("[data-task]");
+    for (var i = 0; i < rows.length; i++) {
+      (function (el) {
+        var id = Number(el.getAttribute("data-task"));
+        var open = function (ev) { if (ev) ev.preventDefault(); openTaskDetail(id); };
+        el.addEventListener("click", open);
+        el.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") open(ev);
+        });
+      })(rows[i]);
+    }
+  }
+
+  var taskSig = "";
+
+  function paintTasks() {
+    var foot = document.getElementById("tasks-foot");
+    if (foot) {
+      var k = kst();
+      foot.textContent = "작업함 " + tasks.length + "건 · " + pad2(k.h) + ":" + pad2(k.mi) + " 갱신";
+    }
+    var sig = tasks.map(function (t) { return t.Id + ":" + t.Status + ":" + (t.UpdatedAt || ""); }).join("|");
+    if (sig === taskSig) return;
+    taskSig = sig;
+    if (sel) renderPanel();
+  }
+
+  var taskModal = $("task-modal");
+
+  function openTaskDetail(id) {
+    var t = null;
+    for (var i = 0; i < tasks.length; i++) if (Number(tasks[i].Id) === Number(id)) t = tasks[i];
+    if (!t || !taskModal) return;
+    var st = document.getElementById("tm-status");
+    st.textContent = statusLabel(t.Status);
+    st.className = "tm-chip " + (t.Status || "pending");
+    document.getElementById("tm-title").textContent = t.Task || "작업";
+    document.getElementById("tm-meta").textContent = roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
+      (t.UpdatedAt ? " · 갱신 " + fmtTaskTime(t.UpdatedAt, true) : "") + " · #" + t.Id;
+    document.getElementById("tm-task").textContent = t.Task || "—";
+    document.getElementById("tm-reply").textContent = t.Reply || (t.Status === "done" ? "(답변 없음)" : "아직 답변이 없습니다.");
+    document.getElementById("tm-result").textContent = t.Result || (t.Status === "done" ? "(결과물 없음)" : "처리가 끝나면 여기에 결과물 전문이 표시됩니다.");
+    taskModal.hidden = false;
+    taskModal.classList.add("open");
+    var closeBtn = document.getElementById("tm-close");
+    if (closeBtn) closeBtn.focus();
+  }
+
+  function closeTaskDetail() {
+    if (!taskModal) return;
+    taskModal.classList.remove("open");
+    taskModal.hidden = true;
+  }
+
+  if (taskModal) {
+    taskModal.addEventListener("click", function (ev) {
+      if (ev.target === taskModal) closeTaskDetail();
+    });
+    var tmClose = document.getElementById("tm-close");
+    if (tmClose) tmClose.addEventListener("click", closeTaskDetail);
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && taskModal && !taskModal.hidden) closeTaskDetail();
   });
 
   /* ===================== 9. 패널 ===================== */
@@ -1442,7 +1713,7 @@
     var room = roomData(ch.room) || {};
     var st = statusOf(id);
     var tasks = (room.tasks || []).slice(0, 4);
-    var logs = (session[ch.room] || []).concat(room.logs || []);
+    var logs = (session[ch.room] || []).concat(taskLogs(ch.room)).concat(room.logs || []);
     var outs = room.outputs || [];
 
     var html = "";
@@ -1474,17 +1745,12 @@
     if (!logs.length) html += "<li><time>–</time><span>아직 기록이 없습니다</span></li>";
     html += "</ul></div>";
 
-    if (outs.length) {
-      html += '<div class="p-sec"><h3>최근 결과물</h3><ul class="out-list">';
-      outs.forEach(function (o) { html += "<li>" + esc(o) + "</li>"; });
-      html += "</ul></div>";
-    }
-    html += '<p class="p-foot">data/status.json 기준 · 비식별 정보만 표시합니다.</p>';
+    html += liveOutputsHTML(ch.room, outs);
+    html += '<p class="p-foot">작업함 시트와 실시간 연동 · 비식별 정보만 표시합니다.</p>';
     return html;
   }
 
-  function roomHTML(id) {
-    var m = MAP[id];
+  function roomHTML(id) {    var m = MAP[id];
     var room = roomData(id) || {};
     var ch = (function () {
       for (var i = 0; i < chars.length; i++) if (chars[i].room === id) return chars[i];
@@ -1522,12 +1788,8 @@
     if (!logs.length) html += "<li><time>–</time><span>아직 기록이 없습니다</span></li>";
     html += "</ul></div>";
 
-    if (outs.length) {
-      html += '<div class="p-sec"><h3>최근 결과물</h3><ul class="out-list">';
-      outs.forEach(function (o) { html += "<li>" + esc(o) + "</li>"; });
-      html += "</ul></div>";
-    }
-    html += '<p class="p-foot">data/status.json 기준 · 비식별 정보만 표시합니다.</p>';
+    html += liveOutputsHTML(id, outs);
+    html += '<p class="p-foot">작업함 시트와 실시간 연동 · 비식별 정보만 표시합니다.</p>';
     return html;
   }
 
@@ -1558,9 +1820,12 @@
     if (sel.type === "agent") {
       panelBody.innerHTML = agentHTML(sel.id);
       paintAvatarCanvas(charById(sel.id));
+    } else if (sel.type === "tasks") {
+      panelBody.innerHTML = tasksHTML();
     } else {
       panelBody.innerHTML = roomHTML(sel.id);
     }
+    bindTaskRows(panelBody);
     var close = document.getElementById("p-close");
     if (close) close.addEventListener("click", function () { closePanel(); });
     if (isMobile) panel.scrollTop = 0;
@@ -1604,6 +1869,16 @@
       closePanel();
     }
   });
+
+  /* 작업함 패널 버튼 */
+  var tasksBtn = $("tasks-btn");
+  if (tasksBtn) {
+    tasksBtn.addEventListener("click", function () {
+      openPanel({ type: "tasks", id: "tasks" });
+      loadTasks();
+      blip(740, 0.05);
+    });
+  }
 
   backdrop.addEventListener("click", function () {
     closePanel();
@@ -1824,11 +2099,31 @@
   var form = $("cmd-form");
   var input = $("cmd-input");
 
+  /* 지시 하나를 화면 연출 + 실제 작업함(시트) 등록으로 보낸다 */
+  function issueCommand(raw) {
+    var text = String(raw || "").trim();
+    if (!text) return;
+    var rule = matchRule(text);
+    dispatchCommand(text);
+    postTask(text, rule.room, function (ok) {
+      if (!ok) {
+        addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
+        pushToast("작업함 전송 실패");
+        return;
+      }
+      addLive("작업함에 접수됨 (처리 대기 중)", "task");
+      pushSessionLog(rule.room, "작업함 접수 · 처리 대기 중", "planned");
+      pushToast("작업함 접수 · 처리 대기 중");
+      setTimeout(function () { loadTasks(); }, 3500);
+      setTimeout(function () { loadTasks(); }, 12000);
+    });
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var v = input.value;
     if (!v.trim()) { input.focus(); return; }
-    dispatchCommand(v);
+    issueCommand(v);
     input.value = "";
   });
 
@@ -1846,7 +2141,7 @@
     b.className = "chip";
     b.textContent = c;
     b.addEventListener("click", function () {
-      dispatchCommand(c);
+      issueCommand(c);
       blip(820, 0.05);
     });
     chipsEl.appendChild(b);
@@ -1981,6 +2276,8 @@
     }
     addLive("자비스 · 사무실 문 열었습니다. 업무를 지시해 보세요", "agent");
     buildMobileStatus();
+    loadTasks();
+    setInterval(function () { loadTasks(); }, TASK_POLL_MS);
     if (d) {
       var ag = d.agent || {};
       elBadge.textContent = ag.state || "가동 중";
