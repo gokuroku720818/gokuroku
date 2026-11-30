@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyPath, validatePaths, findSecretPatterns, validateDiffBudget } from "../scripts/validate-change-set.mjs";
 
-test("allows only intended application and engineering paths", () => {
+test("allows intended application, engineering and selfdev policy paths", () => {
   const paths = [
     "app.js", "index.html", "sw.js", "styles.css",
     "data/status.enc.json", "tests/smoke.test.mjs",
     "scripts/validate-change-set.mjs", ".github/workflows/quality-gates.yml",
-    "docs/security/hardening.md", "README.md"
+    "docs/security/hardening.md", "selfdev/config.json",
+    "selfdev/OPERATING_POLICY.md", "README.md"
   ];
   assert.deepEqual(validatePaths(paths), []);
 });
