@@ -2152,9 +2152,19 @@
     }
   }
 
-  function spawnPulse(x, y, color, big) {
+  function spawnPulse(x, y, color, big, delay) {
     if (pulseList.length > 8) pulseList.shift();
-    pulseList.push({ x: x, y: y, age: 0, life: big ? 1.5 : 1.0, color: color || "#8fd3ff", max: big ? 30 : 19 });
+    pulseList.push({
+      x: x, y: y, age: -(delay || 0), life: big ? 1.5 : 1.0,
+      color: color || "#8fd3ff", max: big ? 30 : 19
+    });
+  }
+
+  /* 클릭하면 잔물결이 세 번 퍼진다 */
+  function ripple(x, y, color, big) {
+    spawnPulse(x, y, color, big, 0);
+    spawnPulse(x, y, color, big, 0.34);
+    spawnPulse(x, y, color, big, 0.68);
   }
 
   function updateFx(dt) {
@@ -2176,6 +2186,7 @@
   function drawFx(g) {
     for (var i = 0; i < pulseList.length; i++) {
       var p = pulseList[i];
+      if (p.age < 0) continue;
       var k = p.age / p.life;
       var r = 4 + k * p.max;
       g.save();
@@ -4022,7 +4033,7 @@
     ch.hopUntil = now + 470;
     ch.greetUntil = Math.max(ch.greetUntil || 0, now + 900);
     var col = ch.pal.accent || ch.pal.hair;
-    spawnPulse(ch.x, ch.y - 0.5, col, true);
+    ripple(ch.x, ch.y - 0.5, col, true);
     spawnFx(ch.x, ch.y - 22, "sparkle", 5, col);
   }
 
@@ -4040,7 +4051,7 @@
       }
     } else if (h.type === "room") {
       var rc = (MAP[h.id] && MAP[h.id].accent) || "#8fd3ff";
-      spawnPulse(p.x, p.y, rc, true);
+      ripple(p.x, p.y, rc, true);
       spawnFx(p.x, p.y - 3, "sparkle", 4, rc);
     }
     openPanel(h);
