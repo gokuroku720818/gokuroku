@@ -515,6 +515,11 @@
       var room = roomById(id);
       if (room) setBubble(room.bubble || room.now || room.name);
     });
+    g.addEventListener("mouseleave", function () {
+      if (!state.data) return;
+      var room = roomById(state.selected);
+      if (room) setBubble(room.bubble || room.now || room.name);
+    });
   });
 
   el.filters.addEventListener("click", function (e) {
