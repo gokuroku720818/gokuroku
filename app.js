@@ -331,7 +331,9 @@
     });
     allTasks().forEach(function (x) {
       var k = nextRun(x.task.next, nowK);
-      if (!k || k - nowK > DAY) return;
+      if (!k) return;
+      var a = fromK(k), b = fromK(nowK);
+      if (a.y !== b.y || a.m !== b.m || a.d !== b.d) return; // 오늘 남은 일정만
       items.push({
         k: k, room: x.room.id, text: x.task.name, state: "planned",
         fixed: false, rel: relAt(k, nowK)
