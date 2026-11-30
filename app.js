@@ -840,6 +840,10 @@
 
   function bubbleText(ch, tSec) {
     if (ch.bubble && nowMs() < ch.bubbleUntil) return ch.bubble.text;
+    if (ch.mode !== "walk") {
+      var active = activeTaskIn(ch.room);
+      if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
+    }
     if (ch.mode === "walk") return "🚶 이동 중";
     if (ch.mode === "sit") return ch.bubbles[Math.floor(tSec / 7) % ch.bubbles.length];
     if (ch.mode === "stand") return ch.bubbles[Math.floor(tSec / 9) % ch.bubbles.length];
@@ -1513,7 +1517,6 @@
           }
         });
         seenTaskState = next;
-        applyTaskBubbles();
         paintTasks();
       }
       if (done) done(ok, payload);
@@ -1539,18 +1542,6 @@
     } catch (e) {
       if (done) done(false);
     }
-  }
-
-  /* 진행 중 작업을 담당 비서 말풍선에 잠깐 띄운다 */
-  function applyTaskBubbles() {
-    chars.forEach(function (ch) {
-      if (ch.mode === "walk") return;
-      var t = activeTaskIn(ch.room);
-      if (!t) return;
-      var txt = t.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
-      if (ch.bubble && ch.bubble.text === txt) return;
-      setBubble(ch, txt, 9000);
-    });
   }
 
   function taskLogs(roomId) {
