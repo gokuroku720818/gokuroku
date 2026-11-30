@@ -355,6 +355,7 @@ main { max-width: 1180px; margin: 0 auto; }
   50% { opacity: 0.55; r: 6.2; }
 }
 
+.rug { fill: var(--accent); opacity: 0.12; }
 .furniture rect { fill: var(--line); opacity: 0.5; }
 .furniture .chair { fill: var(--accent); opacity: 0.22; }
 .furniture .plant { fill: #3f8f66; opacity: 0.45; }
