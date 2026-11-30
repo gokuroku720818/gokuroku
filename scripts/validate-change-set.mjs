@@ -11,6 +11,7 @@ const ALLOWED_PATTERNS = [
   /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
   /^scripts\/[A-Za-z0-9_./-]+\.mjs$/,
   /^docs\/[A-Za-z0-9_./-]+\.md$/,
+  /^selfdev\/[A-Za-z0-9_.-]+\.(?:json|md)$/,
   /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/,
   /^\.github\/dependabot\.yml$/
 ];
@@ -64,19 +65,12 @@ export function validateDiffBudget(numstat) {
   const entries = String(numstat || "").split("\n").filter(Boolean);
   const changed = entries.map(line => {
     const [addedText, deletedText, path] = line.split("\t");
-    return {
-      path,
-      lines: (Number.parseInt(addedText, 10) || 0) + (Number.parseInt(deletedText, 10) || 0)
-    };
+    return { path, lines: (Number.parseInt(addedText, 10) || 0) + (Number.parseInt(deletedText, 10) || 0) };
   }).filter(item => RUNTIME_FILES.includes(item.path));
   const totalLines = changed.reduce((sum, item) => sum + item.lines, 0);
   const errors = [];
-  if (changed.length > MAX_RUNTIME_FILES_PER_CHANGE) {
-    errors.push(`런타임 파일 변경 ${changed.length}개: 최대 ${MAX_RUNTIME_FILES_PER_CHANGE}개까지 허용`);
-  }
-  if (totalLines > MAX_RUNTIME_DIFF_LINES) {
-    errors.push(`런타임 diff ${totalLines}줄: 최대 ${MAX_RUNTIME_DIFF_LINES}줄까지 허용`);
-  }
+  if (changed.length > MAX_RUNTIME_FILES_PER_CHANGE) errors.push(`런타임 파일 변경 ${changed.length}개: 최대 ${MAX_RUNTIME_FILES_PER_CHANGE}개까지 허용`);
+  if (totalLines > MAX_RUNTIME_DIFF_LINES) errors.push(`런타임 diff ${totalLines}줄: 최대 ${MAX_RUNTIME_DIFF_LINES}줄까지 허용`);
   return errors;
 }
 
@@ -86,9 +80,7 @@ function runGit(args) {
 
 function main() {
   const base = process.argv[2] || "origin/main";
-  let paths;
-  let diff;
-  let numstat;
+  let paths, diff, numstat;
   try {
     paths = runGit(["diff", "--name-only", "--diff-filter=ACMR", base + "...HEAD"]).split("\n").filter(Boolean);
     diff = runGit(["diff", "--unified=0", base + "...HEAD", "--", ".", ":(exclude)data/status.enc.json"]);
@@ -98,7 +90,6 @@ function main() {
     console.error(error.stderr?.toString() || error.message);
     process.exit(2);
   }
-
   const violations = validatePaths(paths);
   const secrets = findSecretPatterns(diff);
   const budgetErrors = validateDiffBudget(numstat);
@@ -108,7 +99,6 @@ function main() {
     for (const error of budgetErrors) console.error(`차단: ${error}`);
     process.exit(1);
   }
-  console.log(`변경 경로 ${paths.length}개: 허용 목록 및 기본 시크릿 패턴 검사 통과`);
+  console.log(`변경 파일 ${paths.length}개: 허용 목록 및 기본 시크릿 패턴 검사 통과`);
 }
-
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main();
