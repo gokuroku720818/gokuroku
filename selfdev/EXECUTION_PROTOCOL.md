@@ -84,10 +84,11 @@
 
 | 역할 | 실제 모델 | 설정 |
 |---|---|---|
-| 의장·평가자 | Gemini 3.8 Flash | 무료 티어, thinking high |
-| 아키텍트·구현자 | Groq 호스팅 GPT-OSS 120B | 무료 티어, reasoning high |
-| 비판자·레드팀 | K-EXAONE 2.5 | 무료 API, reasoning_effort=max |
-| 독립 검증자 | K-EXAONE 2.5 max 또는 Gemini 3.8 Flash high | 구현자와 다른 실제 모델/provider 사용 |
+| 의장·평가자 | Gemini `gemini-3.8-flash` | `thinking_level=high`; 계정의 무료 한도 확인 |
+| 아키텍트·구현자 | Groq `openai/gpt-oss-120b` | `reasoning_effort=high`; 구현자 역할만 변경 가능 |
+| 비판자 | K-EXAONE `k-exaone_v2.5` | `reasoning_effort=max`; 요청 거부 시 강도 하향 금지, 해당 역할 BLOCKED |
+| 레드팀 | OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free` | 명시적 `:free` 모델만 사용, 실제 응답 모델 기록 |
+| 독립 검증자 | Cohere `command-a-plus-05-2026` → EXAONE max → Gemini Flash high | 구현자와 실제 provider/model 모두 달라야 함. Cohere는 계정에서 무료가 확인될 때 회차당 1회만 호출 |
 
 Claude·ChatGPT·Grok이라는 이름은 역할 페르소나를 뜻할 수 있지만, 해당 회사의 유료 API를 호출한다는 뜻이 아니다. 실제 응답에는 반드시 provider와 model ID를 기록한다. 이름만 바꿔 실제 모델인 것처럼 표시하지 않는다.
 
@@ -123,3 +124,16 @@ Claude·ChatGPT·Grok이라는 이름은 역할 페르소나를 뜻할 수 있�
 - 공급자별 키는 외부 PickleAI 러너의 Secret Manager에 각각 `COHERE_API_KEY`, `OPENROUTER_API_KEY`, `EXAONE_API_KEY`로 저장한다. 키 값은 저장소 설정 파일이나 PR에 넣지 않는다.
 - Cohere trial 키는 평가/시험용이며 상업적 프로덕션 이용 제한이 있으므로, 실제 업무 데이터·개인정보·기밀 코드를 보내지 않는다. 이용약관을 확인한 뒤 비민감 코드/합성 테스트 자료에만 사용한다.
 - 한도 소진 시 다음 공급자로 무료 폴백하거나 해당 역할을 생략한다. 유료 과금으로 자동 전환하지 않는다.
+
+
+## 실제 실행 연결 및 모델 호출 감사 (2026-12-01)
+
+- `selfdev/EXECUTION_PROTOCOL.md`은 실행 계약 문서이지 실행 가능한 프로그램이 아니다. 외부 Pickle 러너가 매 회차 이 문서와 `selfdev/config.json`을 실제로 읽고 각 단계를 호출하도록 연결해야 한다.
+- `ai-debate-room/.env`에 설정한 키는 그 프로세스가 해당 경로에서 `load_dotenv()`로 읽을 때만 적용된다. Pickle 러너가 다른 작업 디렉터리/컨테이너에서 실행되면 동일 Secret을 그 실행 환경에도 별도로 등록해야 한다.
+- 현재 `ai-debate-room`의 실제 코드 기본값과 모델 ID를 맞췄다: Gemini `gemini-3.8-flash`, Groq `openai/gpt-oss-120b`, EXAONE `k-exaone_v2.5`, Cohere `command-a-plus-05-2026`, OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free`. 이 정합성은 저장소 코드 기준이며, Pickle 런타임의 API 성공을 의미하지 않는다.
+- 역할별 호출 예산은 `selfdev/config.json`을 단일 기준으로 한다. Cohere는 무료 Trial이 계정에서 확인된 경우에만 회차당 최대 1회, OpenRouter는 명시적 `:free` 모델만 회차당 최대 1회 사용한다.
+- 구현자와 독립 검증자는 실제 provider와 model이 모두 달라야 한다. 다른 모델을 확보할 수 없으면 검증을 생략한 채 개선 완료로 보고하지 말고 `BLOCKED` 또는 `NO_OP`로 종료한다.
+- 모든 모델 호출은 역할, 실제 provider, 실제 model ID, 요청한/적용된 reasoning effort, 비용(USD 또는 확인 불가), 성공/실패/쿼터 상태를 회차 결과 스키마의 `model_calls`에 기록한다. API 키, 프롬프트 원문, 민감 데이터는 기록하지 않는다.
+- EXAONE `reasoning_effort=max`가 API에서 거부되면 낮은 강도로 조용히 내려가지 않는다. EXAONE 역할을 사용 불가로 기록하고 다른 무료 provider로 대체하거나 해당 회차를 중단한다.
+- 첫 실행 전 사전 점검은 키 값 출력 없이 Secret 존재 여부 확인 → 각 provider 최소 호출 1회 → 실제 모델 ID 및 비용 확인 → 역할 분리 확인 → 테스트/독립 검증 로그 확인 순서로 수행한다. 이 사전 점검은 기존 3시간 스케줄을 변경하지 않는 수동 단회 점검이다.
+- 현재 GitHub 저장소에는 외부 Pickle 스케줄러/실행 코드가 없다. 따라서 PR 병합이나 문서 등록만으로 자동 실행이 활성화되었다고 간주하지 않는다. 러너 통합 여부가 확인되기 전 상태는 `runtime_activation_verified=false`이다.
