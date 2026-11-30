@@ -1175,6 +1175,19 @@
     }
   }
 
+  var dotPattern = null;
+  function bgPattern() {
+    if (dotPattern) return dotPattern;
+    var c = document.createElement("canvas");
+    c.width = 24; c.height = 24;
+    var g = c.getContext("2d");
+    g.fillStyle = "rgba(120,175,235,.05)";
+    g.fillRect(0, 0, 1, 1);
+    g.fillRect(12, 12, 1, 1);
+    dotPattern = ctx.createPattern(c, "repeat");
+    return dotPattern;
+  }
+
   function render(tSec, dt) {
     var rect = stage.getBoundingClientRect();
     var w = Math.max(160, Math.floor(rect.width));
@@ -1189,11 +1202,22 @@
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = "#070c13";
     ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = bgPattern();
+    ctx.fillRect(0, 0, w, h);
 
     var s = Math.min(w / SCENE_W, h / SCENE_H);
     var ox = Math.round((w - SCENE_W * s) / 2);
     var oy = Math.round((h - SCENE_H * s) / 2);
     view.s = s; view.ox = ox; view.oy = oy; view.w = w; view.h = h;
+
+    var grd = ctx.createRadialGradient(
+      ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, 40,
+      ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, Math.max(w, h) * 0.62
+    );
+    grd.addColorStop(0, "rgba(70,125,190,.16)");
+    grd.addColorStop(1, "rgba(6,10,16,0)");
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, w, h);
 
     ctx.save();
     ctx.translate(ox, oy);
