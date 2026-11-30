@@ -11,14 +11,14 @@
   var DAY = 86400000;
 
   var ROOM_POS = {
-    market: { cx: 193, cy: 178 },
-    content: { cx: 527, cy: 178 },
-    admin: { cx: 130, cy: 445 },
-    care: { cx: 341, cy: 445 },
-    lab: { cx: 571, cy: 445 }
+    market: { cx: 193, cy: 214 },
+    content: { cx: 527, cy: 214 },
+    admin: { cx: 130, cy: 540 },
+    care: { cx: 341, cy: 540 },
+    lab: { cx: 571, cy: 540 }
   };
   var MAP_W = 720;
-  var MAP_H = 600;
+  var MAP_H = 700;
 
   var state = {
     data: null,
@@ -43,6 +43,7 @@
     statNextSub: document.getElementById("stat-next-sub"),
     jarvis: document.getElementById("jarvis"),
     bubble: document.getElementById("bubble"),
+    mapSay: document.getElementById("map-say-text"),
     panelBody: document.getElementById("panel-body"),
     panelEmpty: document.getElementById("panel-empty"),
     filters: document.getElementById("filters"),
@@ -236,6 +237,7 @@
     if (!text) return;
     el.bubble.classList.remove("show");
     el.bubble.textContent = text;
+    if (el.mapSay) el.mapSay.textContent = text;
     window.requestAnimationFrame(function () {
       window.requestAnimationFrame(function () { el.bubble.classList.add("show"); });
     });
@@ -282,7 +284,7 @@
 
     var tasksHtml = (room.tasks || []).map(function (t) {
       var k = nextRun(t.next, nowK);
-      var nextTag = k ? '<span class="tag tag-next">다음 ' + esc(labelAt(k, nowK)) + " · " + esc(relAt(k, nowK)) + "</span>" : "";
+      var nextTag = k ? '<span class="tag tag-next">다음 ' + esc(labelAt(k, nowK).replace(/^오늘 /, "")) + " · " + esc(relAt(k, nowK)) + "</span>" : "";
       var lastTag = t.last ? '<span class="tag">' + esc(t.last) + "</span>" : "";
       return (
         '<div class="task">' +
@@ -325,11 +327,11 @@
     ((state.data && state.data.timeline) || []).forEach(function (t) {
       var hm = hhmm(t.time, [0, 0]);
       var k = todayK + hm[0] * 3600000 + hm[1] * 60000;
-      items.push({ k: k, room: t.room, text: t.text, state: t.state || "done", fixed: true });
+      items.push({ k: k, room: t.room, text: t.text, state: t.state || "done", fixed: true, time: t.time });
     });
     allTasks().forEach(function (x) {
       var k = nextRun(x.task.next, nowK);
-      if (!k || k - nowK > DAY * 1.5) return;
+      if (!k || k - nowK > DAY) return;
       items.push({
         k: k, room: x.room.id, text: x.task.name, state: "planned",
         fixed: false, rel: relAt(k, nowK)

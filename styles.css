@@ -282,7 +282,7 @@ main { max-width: 1180px; margin: 0 auto; }
 .office {
   position: relative;
   width: 100%;
-  aspect-ratio: 720 / 600;
+  aspect-ratio: 720 / 700;
   border-radius: 14px;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
@@ -364,7 +364,7 @@ main { max-width: 1180px; margin: 0 auto; }
   position: absolute;
   left: 50%;
   top: 50%;
-  width: clamp(46px, 10.5%, 74px);
+  width: clamp(44px, 9%, 66px);
   aspect-ratio: 100 / 110;
   transform: translate(-50%, -76%);
   transition: left 0.8s cubic-bezier(0.45, 0, 0.2, 1), top 0.8s cubic-bezier(0.45, 0, 0.2, 1);
@@ -430,6 +430,23 @@ html[data-theme="light"] .bubble { box-shadow: 0 10px 22px -16px rgba(23, 43, 84
   border-bottom: 1px solid var(--line);
   transform: rotate(45deg);
   border-radius: 0 0 2px 0;
+}
+
+.map-say {
+  display: none;
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  background: color-mix(in srgb, var(--sky) 10%, var(--surface-2));
+  border: 1px solid var(--line-soft);
+}
+.map-say-name {
+  font-weight: 700;
+  color: var(--sky);
+  margin-right: 4px;
 }
 
 .map-hint {
@@ -721,7 +738,24 @@ footer code { font-size: 10.5px; color: var(--muted); }
   .map-card, .panel, .timeline-card, .notes-card { padding: 12px; border-radius: 16px; }
   .room-name { font-size: 20px; }
   .room-state { font-size: 12px; }
-  .map-hint { display: none; }
+  .map-say {
+  display: none;
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  background: color-mix(in srgb, var(--sky) 10%, var(--surface-2));
+  border: 1px solid var(--line-soft);
+}
+.map-say-name {
+  font-weight: 700;
+  color: var(--sky);
+  margin-right: 4px;
+}
+
+.map-hint { display: none; }
   .bubble { max-width: 40vw; font-size: 10.5px; padding: 6px 8px; }
   .timeline::before { left: 43px; }
   .tl-item { grid-template-columns: 40px 16px minmax(0, 1fr); gap: 0 6px; }
