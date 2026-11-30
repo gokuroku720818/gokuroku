@@ -2030,6 +2030,15 @@
   var greetCd = {};
   var greetCheck = 0;
 
+  function roomAtPoint(x, y) {
+    var c = Math.floor(x / TILE), r = Math.floor(y / TILE);
+    for (var k in MAP) {
+      var m = MAP[k];
+      if (c >= m.cols[0] && c <= m.cols[1] && r >= m.rows[0] && r <= m.rows[1]) return k;
+    }
+    return "corridor";
+  }
+
   function updateGreetings(dt) {
     greetCheck -= dt;
     if (greetCheck > 0) return;
@@ -2045,6 +2054,8 @@
         if (dy > 26 || dy < -26) continue;
         var d2 = dx * dx + dy * dy;
         if (d2 > 900 || d2 < 64) continue;
+        /* 벽 너머로 손 흔들지 않도록 같은 공간일 때만 */
+        if (roomAtPoint(a.x, a.y) !== roomAtPoint(b.x, b.y)) continue;
         var key = a.id + ">" + b.id;
         if (now < (greetCd[key] || 0)) continue;
         greetCd[key] = now + 26000;
@@ -2143,7 +2154,7 @@
 
   function spawnPulse(x, y, color, big) {
     if (pulseList.length > 8) pulseList.shift();
-    pulseList.push({ x: x, y: y, age: 0, life: big ? 0.95 : 0.7, color: color || "#8fd3ff", max: big ? 30 : 19 });
+    pulseList.push({ x: x, y: y, age: 0, life: big ? 1.5 : 1.0, color: color || "#8fd3ff", max: big ? 30 : 19 });
   }
 
   function updateFx(dt) {
