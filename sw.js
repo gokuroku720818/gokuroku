@@ -1,10 +1,10 @@
 /* 자비스 비서실 — 픽셀 오피스 · 오프라인에서도 열리도록 하는 서비스 워커 */
-var CACHE = "jabis-office-v46";
+var CACHE = "jabis-office-v47";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261201debate9",
-  "./app.js?v=20261201debate9",
+  "./styles.css?v=20261201self1",
+  "./app.js?v=20261201self1",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
@@ -13,12 +13,20 @@ var ASSETS = [
   "./data/status.enc.json"
 ];
 
+/* 새 서비스 워커는 스스로 활성화하지 않는다.
+   화면이 "새 버전이 준비됐어요" 배너에서 사용자가 새로고침을 누를 때만 넘어간다. */
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
       return cache.addAll(ASSETS).catch(function () { /* 일부 실패해도 설치는 계속 */ });
-    }).then(function () { return self.skipWaiting(); })
+    })
   );
+});
+
+self.addEventListener("message", function (event) {
+  if (event.data === "SKIP_WAITING" || (event.data && event.data.type === "SKIP_WAITING")) {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", function (event) {

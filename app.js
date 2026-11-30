@@ -3749,6 +3749,77 @@
     return html || "<p>" + esc(raw) + "</p>";
   }
 
+  /* ── 모델 폴백 안내 분리 ───────────────────────────────
+     서버(브레인 듀오)가 폴백으로 답할 때 본문에 섞어 보내는
+     "_(안내: … 모델이 대신 응답했습니다.)_" 줄을 답변에서 떼어 내
+     작은 배지로만 보여 준다. 모르는 형식이면 본문을 건드리지 않는다. */
+  var NOTICE_HEAD_RE = /^\(?\s*안내\s*[:：]/;
+  var NOTICE_FALLBACK_RE = /모델이?\s*대신\s*응답|대신\s*응답했습니다/;
+
+  function noticeEngineName(notice) {
+    var tail = String(notice || "").split(/[→>]/).pop() || notice || "";
+    var m = tail.match(/openrouter|nemotron|cohere|command-a|gemini|groq|제미나이|그록|코히어/i);
+    if (!m) return "";
+    var k = m[0].toLowerCase();
+    if (k === "nemotron") return "OpenRouter nemotron";
+    if (k === "openrouter") return "OpenRouter";
+    if (k === "cohere" || k === "command-a" || k === "코히어") return "Cohere";
+    if (k === "gemini" || k === "제미나이") return "Gemini";
+    if (k === "groq" || k === "그록") return "Groq";
+    return m[0];
+  }
+
+  function splitModelNotice(raw) {
+    var src = String(raw == null ? "" : raw).replace(/\r\n/g, "\n");
+    var notice = "";
+    var kept = [];
+    var lines = src.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var probe = lines[i].trim().replace(/^[_*~>·•\-\s]+/, "");
+      if (NOTICE_HEAD_RE.test(probe) && NOTICE_FALLBACK_RE.test(probe)) {
+        if (!notice) notice = probe;
+        continue;
+      }
+      kept.push(lines[i]);
+    }
+    var body = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+    /* 안내가 문단 속에 섞인 경우 — 그 조각만 떼어 낸다 */
+    if (!notice && NOTICE_FALLBACK_RE.test(src)) {
+      var inline = src.match(/[_*(]*\s*안내\s*[:：][^)\n]*\)?[_*]*/);
+      if (inline && NOTICE_HEAD_RE.test(inline[0].replace(/^[_*(\s]+/, ""))) {
+        notice = inline[0];
+        body = src.replace(inline[0], "").replace(/\n{3,}/g, "\n\n").trim();
+      }
+    }
+
+    notice = notice
+      .replace(/^[_*(\s]+/, "")
+      .replace(/^\(?\s*안내\s*[:：]\s*/, "")
+      .replace(/[\s_*]+$/, "")
+      .replace(/[)\]]+$/, "")
+      .trim();
+
+    return { text: body, notice: notice, model: noticeEngineName(notice) };
+  }
+
+  function modelLabelHTML(raw, fallbackLabel) {
+    var label = fallbackLabel || "";
+    var s = splitModelNotice(raw);
+    if (!s.notice || !s.model) return esc(label);
+    return esc(label) + ' <span class="b-model-alt">→ ' + esc(s.model) + "</span>";
+  }
+
+  function brainBodyHTML(raw) {
+    var s = splitModelNotice(raw);
+    var html = s.text ? formatBrainText(s.text) : "";
+    if (s.notice) {
+      var label = s.model ? ("대체 엔진 응답 · " + s.model) : "대체 엔진 응답";
+      html += '<div class="b-notice" title="' + esc(s.notice) + '">' + esc(label) + "</div>";
+    }
+    return html || formatBrainText(raw);
+  }
+
   function brainStatusSummary() {
     if (!brainStatus.checked) return { dot: "idle", label: "브레인 서버 연결 확인 중…" };
     if (!brainStatus.ok) return { dot: "idle", label: "브레인 서버 대기 중 (첫 호출 시 자동 기상)" };
@@ -3798,9 +3869,9 @@
         }
 
         /* 제미나이 카드 */
-        html += '<div class="b-card gemini"><div class="b-card-head"><span class="b-speaker">💎 제미나이 Pro</span><span class="b-model">' + esc(t.geminiModel || "gemini-3.8-pro") + "</span></div>";
+        html += '<div class="b-card gemini"><div class="b-card-head"><span class="b-speaker">💎 제미나이 Pro</span><span class="b-model">' + modelLabelHTML(t.gemini, t.geminiModel || "gemini-3.8-pro") + "</span></div>";
         if (t.gemini) {
-          html += '<div class="b-body">' + formatBrainText(t.gemini) + "</div>";
+          html += '<div class="b-body">' + brainBodyHTML(t.gemini) + "</div>";
         } else if (!t.error) {
           html += '<div class="b-loading">' + esc(t.loadingText || "제1원리 추론 중…") + "</div>";
         }
@@ -3808,9 +3879,9 @@
 
         /* 그록 카드 */
         if (t.gemini || t.groq) {
-          html += '<div class="b-card groq"><div class="b-card-head"><span class="b-speaker">⚡ 그록 120B</span><span class="b-model">' + esc(t.groqModel || "gpt-oss-120b (high)") + "</span></div>";
+          html += '<div class="b-card groq"><div class="b-card-head"><span class="b-speaker">⚡ 그록 120B</span><span class="b-model">' + modelLabelHTML(t.groq, t.groqModel || "gpt-oss-120b (high)") + "</span></div>";
           if (t.groq) {
-            html += '<div class="b-body">' + formatBrainText(t.groq) + "</div>";
+            html += '<div class="b-body">' + brainBodyHTML(t.groq) + "</div>";
             if (t.crux) {
               html += '<div class="b-crux"><strong>🎯 핵심 갈림길 (Crux)</strong>' + esc(t.crux) + "</div>";
             }
@@ -5154,7 +5225,7 @@
         html += '<div class="d-turn' + (t.ext ? " ext" : "") + '">';
         html += '<div class="d-who"><i style="background:' + col + '"></i>' + esc(t.name || (ch ? ch.name : t.who)) + "<time>" + esc(t.time) + "</time></div>";
         html += '<p class="d-say">' + esc(t.short) + "</p>";
-        if (t.full && t.full !== t.short) html += '<div class="d-full">' + formatBrainText(t.full) + "</div>";
+        if (t.full && t.full !== t.short) html += '<div class="d-full">' + brainBodyHTML(t.full) + "</div>";
         html += "</div>";
       });
       html += "</div></div>";
@@ -5525,8 +5596,44 @@
 
   /* ===================== 13. 데이터 반영 · 부팅 ===================== */
 
+  /* ── 현황 데이터 기준 시각 (5분 주기 워커가 갱신) ── */
+  function kstParts(d) {
+    try {
+      var o = {};
+      new Intl.DateTimeFormat("ko-KR", {
+        timeZone: "Asia/Seoul", hour12: false,
+        month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+      }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+      return o;
+    } catch (e) { return null; }
+  }
+
+  function paintFreshness() {
+    var el = $("freshness-text");
+    var box = $("freshness");
+    if (!el) return;
+    var stamp = data && (data.generatedAt || data.updatedAt);
+    var d = stamp ? new Date(stamp) : null;
+    if (!d || isNaN(d.getTime())) {
+      el.textContent = "자료 시각 없음";
+      if (box) { box.className = "freshness warn"; box.title = "현황 데이터에 기준 시각이 없습니다."; }
+      return;
+    }
+    var t = kstParts(d);
+    var n = kstParts(new Date());
+    var text = t ? ((t.hour === "24" ? "00" : t.hour) + ":" + t.minute + " 기준") : "자료 시각";
+    if (t && n && !(t.month === n.month && t.day === n.day)) text = t.month + "/" + t.day + " " + text;
+    el.textContent = "자료 " + text;
+    var ageH = (Date.now() - d.getTime()) / 3600000;
+    if (box) {
+      box.className = "freshness" + (ageH >= 24 ? " stale" : ageH >= 6 ? " warn" : "");
+      box.title = "현황 데이터 기준 시각 · " + stamp + (ageH >= 6 ? " (오래된 자료)" : "");
+    }
+  }
+
   function paintData() {
     if (!data) return;
+    paintFreshness();
     var ag = data.agent || {};
     if (ag.state) elBadge.textContent = ag.state;
     if (ag.name) {
@@ -5667,6 +5774,70 @@
     showLock("");
   }
 
+  /* ===================== 13. 서비스 워커 · 새 버전 알림 ===================== */
+  /* sw.js는 예전부터 있었지만 등록 호출이 없어 실제로는 동작하지 않았다.
+     새 버전은 스스로 활성화하지 않고, 배너에서 사용자가 누를 때만 넘긴다. */
+  function setupServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    var bar = $("update-bar");
+    var applyBtn = $("update-apply");
+    var laterBtn = $("update-later");
+    var waitingWorker = null;
+
+    function showBar(worker) {
+      waitingWorker = worker || null;
+      if (!bar || bar.dataset.dismissed === "1") return;
+      bar.hidden = false;
+    }
+
+    if (applyBtn) {
+      applyBtn.addEventListener("click", function () {
+        applyBtn.disabled = true;
+        applyBtn.textContent = "적용 중…";
+        if (waitingWorker && waitingWorker.postMessage) {
+          try { waitingWorker.postMessage("SKIP_WAITING"); } catch (e) {}
+          setTimeout(function () { location.reload(); }, 2500);
+        } else {
+          location.reload();
+        }
+      });
+    }
+    if (laterBtn) {
+      laterBtn.addEventListener("click", function () {
+        if (bar) { bar.hidden = true; bar.dataset.dismissed = "1"; }
+      });
+    }
+
+    var reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
+
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).then(function (reg) {
+        if (reg.waiting && navigator.serviceWorker.controller) showBar(reg.waiting);
+        reg.addEventListener("updatefound", function () {
+          var installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", function () {
+            if (installing.state === "installed" && navigator.serviceWorker.controller) showBar(reg.waiting || installing);
+          });
+        });
+        /* 탭이 다시 보일 때(최대 30분에 1회) 새 버전이 있는지 조용히 확인 */
+        var lastCheck = 0;
+        document.addEventListener("visibilitychange", function () {
+          if (document.visibilityState !== "visible") return;
+          if (Date.now() - lastCheck < 1800000) return;
+          lastCheck = Date.now();
+          try { reg.update(); } catch (e) {}
+        });
+      }).catch(function () { /* 등록 실패는 조용히 무시 — 화면 동작에는 영향 없음 */ });
+    });
+  }
+
+  setupServiceWorker();
   applyLayout();
   requestAnimationFrame(frame);
   window.__office = {
@@ -5682,6 +5853,7 @@
     },
     findPath: findPath,
     solid: solid,
+    notice: splitModelNotice,
     debate: {
       start: function (t) { return startDebate(t || "", { source: "manual" }); },
       auto: function () { return startDebate("", { source: "auto" }); },
