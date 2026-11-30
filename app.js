@@ -2058,6 +2058,7 @@
         if (roomAtPoint(a.x, a.y) !== roomAtPoint(b.x, b.y)) continue;
         var key = a.id + ">" + b.id;
         if (now < (greetCd[key] || 0)) continue;
+        dbgSpawn.greet++;
         greetCd[key] = now + 26000;
         a.nextGreet = now + 22000;
         b.nextGreet = now + 22000;
@@ -2130,8 +2131,10 @@
   var fxList = [];
   var pulseList = [];
   var FX_MAX = 60;
+  var dbgSpawn = { fx: 0, pulse: 0, greet: 0, poke: 0 };
 
   function spawnFx(x, y, kind, n, color) {
+    dbgSpawn.fx++;
     var count = n || 1;
     var list = ["sparkle", "heart", "bulb"];
     for (var i = 0; i < count; i++) {
@@ -2153,6 +2156,7 @@
   }
 
   function spawnPulse(x, y, color, big, delay) {
+    dbgSpawn.pulse++;
     if (pulseList.length > 8) pulseList.shift();
     pulseList.push({
       x: x, y: y, age: -(delay || 0), life: big ? 1.5 : 1.0,
@@ -4028,6 +4032,7 @@
   /* 클릭하면 캐릭터가 깡충 뛰며 손을 흔들고, 바닥에 펄스 링이 퍼진다 */
   function pokeChar(ch) {
     if (!ch) return;
+    dbgSpawn.poke++;
     var now = nowMs();
     ch.hopStart = now;
     ch.hopUntil = now + 470;
@@ -4235,6 +4240,12 @@
       });
     },
     findPath: findPath,
-    solid: solid
+    solid: solid,
+    stats: function () {
+      return {
+        fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, greetings: dbgSpawn.greet, pokes: dbgSpawn.poke,
+        liveFx: fxList.length, livePulses: pulseList.length
+      };
+    }
   };
 })();
