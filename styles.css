@@ -258,14 +258,14 @@ canvas#office { display: block; width: 100%; height: 100%; }
 .p-head { display: flex; align-items: flex-start; gap: 10px; }
 .p-avatar {
   flex: 0 0 auto;
-  width: 46px; height: 46px;
+  width: 52px; height: 52px;
   border-radius: 11px;
   background: #0c1521;
   border: 1px solid #26374a;
   display: grid; place-items: center;
   overflow: hidden;
 }
-.p-avatar canvas { display: block; image-rendering: pixelated; }
+.p-avatar canvas { display: block; image-rendering: auto; }
 .p-title { min-width: 0; flex: 1 1 auto; }
 .p-title h2 {
   margin: 2px 0 3px;
