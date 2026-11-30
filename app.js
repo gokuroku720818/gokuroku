@@ -1545,6 +1545,11 @@
       return hg;
     }
     g.fillStyle = hairGrad();
+    /* 정수리를 덮는 기본 캡 (모든 방향 공통) — 피부가 위로 새지 않게 */
+    g.beginPath();
+    g.ellipse(0, hy - RY * 0.05, RX + 0.45, RY * 0.99, 0, Math.PI * 1.0, Math.PI * 2.0);
+    g.closePath();
+    g.fill();
 
     if (view === "up") {
       g.beginPath();
@@ -1657,7 +1662,7 @@
         }
       };
       if (view === "side") {
-        eye(2.0);
+        eye(2.05, 0.92);
         g.strokeStyle = darkC(pal.skin, 0.30);
         g.lineWidth = 0.7;
         g.lineCap = "round";
@@ -1691,7 +1696,7 @@
     if (pal.look === "jarvis") {
       /* 블루투스 이어피스 + 마이크 암 */
       g.save();
-      g.translate(RX + 0.15, hy + 0.85);
+      g.translate(view === "side" ? -RX - 0.1 : RX + 0.15, hy + 0.85);
       g.rotate(-0.16);
       g.fillStyle = "#151f2b";
       roundRect(g, -0.95, -2.05, 1.95, 4.1, 0.95);
@@ -1756,10 +1761,11 @@
       g.beginPath();
       g.arc(0, hy + 0.4, RX + 0.95, Math.PI * 1.15, Math.PI * 1.5);
       g.stroke();
+      var cupX = view === "side" ? -RX - 0.15 : RX - 0.1;
       g.fillStyle = "#2f2417";
-      g.beginPath(); g.ellipse(RX - 0.1, hy + 0.95, 1.55, 2.2, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(cupX, hy + 0.95, 1.55, 2.2, 0, 0, Math.PI * 2); g.fill();
       g.fillStyle = rgbaC(acc, 0.95);
-      g.beginPath(); g.arc(RX - 0.1, hy + 0.95, 0.6, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(cupX, hy + 0.95, 0.6, 0, Math.PI * 2); g.fill();
       if (view !== "up") {
         g.strokeStyle = "#2a2118";
         g.lineWidth = 0.7;
@@ -1785,7 +1791,7 @@
       g.beginPath();
       g.arc(0, hy + 0.5, RX + 1.05, Math.PI * 1.12, Math.PI * 1.5);
       g.stroke();
-      [-1, 1].forEach(function (s) {
+      (view === "side" ? [-1] : [-1, 1]).forEach(function (s) {
         var ex = s * (RX + 0.45);
         var cg = g.createLinearGradient(ex - 1.6, 0, ex + 1.6, 0);
         cg.addColorStop(0, "#e48aa8");
