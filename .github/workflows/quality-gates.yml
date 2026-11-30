@@ -1,0 +1,53 @@
+name: Quality Gates
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Static + browser safety checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install browser test runner
+        run: npm install --no-save --no-package-lock playwright
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check sw.js
+          node --check scripts/validate-change-set.mjs
+
+      - name: Run repository guard tests
+        run: node --test tests/validate-change-set.test.mjs
+
+      - name: Run browser smoke tests
+        run: node --test tests/smoke.test.mjs
+
+      - name: Check whitespace errors
+        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+
+      - name: Enforce changed-file allowlist and secret patterns
+        run: node scripts/validate-change-set.mjs "origin/${{ github.base_ref }}"
