@@ -188,6 +188,7 @@ python3 /workspace/scripts/update_pickle_office_status.py \
 - 브라우저 스모크는 잠금 화면 첫 로드, 콘솔/런타임 오류, 데스크톱 및 390px 모바일 가로 넘침을 확인합니다. 실제 비밀번호 인증 성공과 암호문 복호화는 테스트용 백엔드/fixture가 준비되기 전까지 검증 범위에 포함하지 않습니다.
 - 평문 status.json, .env, .config, 비밀키, 회의 원문/노트 경로는 커밋 가드에서 차단합니다. 시크릿 패턴 검사는 기본 탐지 규칙이며 전용 시크릿 스캐너를 대체하지 않습니다.
 - CI는 data/status.enc.json의 AES-GCM-256/PBKDF2-SHA256 봉투 구조와 salt·IV·암호문 길이도 검사합니다. 이는 구조 검사이며 비밀번호를 이용한 실제 복호화 검증은 아닙니다.
+- 브라우저 비밀번호는 탭 세션에만 저장하고 기존 localStorage 비밀번호를 이전·삭제합니다. 복호화된 현황 데이터의 영구 localStorage 캐시도 제거했습니다. 단, Apps Script 인증 검증은 아직 GET 쿼리 방식이므로 URL/로그 노출 가능성이 남아 있습니다.
 - 서비스 워커 v52는 필수 캐시 설치 실패 시 후보 캐시를 삭제하고 설치를 실패 처리하며, 앱 전용 캐시만 정리하고, 정상 HTTP 응답만 캐시합니다.
 - main 직접 푸시/미검증 병합을 실제로 막으려면 GitHub Settings의 main 브랜치 보호에서 Pull Request와 필수 상태 검사(Static + browser safety checks)를 별도로 활성화해야 합니다.
 - 자가발전 스케줄러와 일회성 실행 스크립트는 이 저장소 외부에 있어 이번 저장소 변경 범위에 포함되지 않습니다.
