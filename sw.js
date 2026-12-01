@@ -4,7 +4,7 @@ var CACHE = CACHE_PREFIX + "v64";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261201self6",
+  "./styles.css?v=20261201self7",
   "./app.js?v=20261201self16",
   "./manifest.json",
   "./icon.svg",
