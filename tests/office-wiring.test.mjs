@@ -104,3 +104,15 @@ test("브레인 패널은 부분 갱신 함수로 설정 입력 포커스를 유
   assert.match(app, /function refreshBrainPanel\(/);
   assert.match(bodyOf(app, "function brainHTML("), /id="b-thread-wrap"/);
 });
+
+test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 실제 응답을 검증한다", () => {
+  const helper = bodyOf(app, "function fetchTasksJson(");
+  assert.match(helper, /\bfetch\(/);
+  assert.match(helper, /AbortController/);
+  for (const fn of ["function verifyPass(", "function loadTasks(", "function postTask("]) {
+    const body = bodyOf(app, fn);
+    assert.doesNotMatch(body, /createElement\("script"\)/);
+    assert.doesNotMatch(body, /mode:\s*"no-cors"/);
+    assert.match(body, /fetchTasksJson\(/);
+  }
+});

@@ -302,3 +302,37 @@ test("brain panel preserves #b-pin focus and draft value while brain stream upda
     await context.close();
   }
 });
+
+test("postTask failure from Apps Script shows error toast instead of false success", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.route("https://script.google.com/**", async route => {
+      const req = route.request();
+      if (req.method() === "POST") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: JSON.stringify({ ok: false, error: "unauthorized" })
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: true, tasks: [] })
+      });
+    });
+    await page.fill("#cmd-input", "@피클 오늘 일정 정리해줘");
+    await page.click("#cmd-send");
+    await page.waitForFunction(() => {
+      const el = document.getElementById("toast");
+      return el && el.textContent.includes("작업함 전송 실패");
+    }, null, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
