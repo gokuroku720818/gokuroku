@@ -4030,14 +4030,14 @@
           groqModel: (j && j.groq_model) || "openai/gpt-oss-120b (high)",
           msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "브레인 듀오 준비 완료") : "응답 이상"
         };
-        if (sel && sel.type === "brain") renderPanel();
+        if (sel && sel.type === "brain") refreshBrainPanel();
         if (cb) cb(true, brainStatus);
       })
       .catch(function () {
         brainStatus.checked = true;
         brainStatus.ok = false;
         brainStatus.msg = "서버 깨우는 중이거나 오프라인";
-        if (sel && sel.type === "brain") renderPanel();
+        if (sel && sel.type === "brain") refreshBrainPanel();
         if (cb) cb(false, brainStatus);
       });
   }
@@ -4147,27 +4147,8 @@
     return { dot: "", label: brainStatus.geminiModel + " × " + brainStatus.groqModel };
   }
 
-  function brainHTML() {
-    var cfg = loadBrainCfg();
-    var st = brainStatusSummary();
+  function brainThreadHTML() {
     var html = "";
-    html += '<div class="p-head">';
-    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🧠</span>';
-    html += '<div class="p-title"><h2>브레인 자문실</h2><p>제미나이 Pro × 그록 120B 듀오</p></div>';
-    html += '<div class="b-head-actions">';
-    html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
-    html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>';
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += "</div></div>";
-    html += '<div class="p-state ' + (st.dot || "") + '"><span class="live-dot"></span>' + esc(st.label) + "</div>";
-
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
-    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-lm4j.onrender.com" /></label>';
-    html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
-    html += '<div class="b-cfg-row">';
-    html += '<button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button>';
-    html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
-    html += "</div></div>";
 
     if (!brainTurns.length) {
       html += '<div class="b-empty-guide">';
@@ -4226,6 +4207,29 @@
       });
       html += "</div>";
     }
+    return html;
+  }
+
+  function brainHTML() {
+    var cfg = loadBrainCfg();
+    var st = brainStatusSummary();
+    var html = '<div class="p-head">';
+    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🧠</span>';
+    html += '<div class="p-title"><h2>브레인 자문실</h2><p>제미나이 Pro × 그록 120B 듀오</p></div>';
+    html += '<div class="b-head-actions">';
+    html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
+    html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>';
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
+    html += "</div></div>";
+    html += '<div class="p-state ' + (st.dot || "") + '" id="b-state"><span class="live-dot"></span>' + esc(st.label) + "</div>";
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
+    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-lm4j.onrender.com" /></label>';
+    html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
+    html += '<div class="b-cfg-row">';
+    html += '<button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button>';
+    html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
+    html += "</div></div>";
+    html += '<div id="b-thread-wrap">' + brainThreadHTML() + "</div>";
     html += '<p class="p-foot">평소 질문은 브레인 듀오, 업무는 피클 작업함으로 자동 분기됩니다.</p>';
     return html;
   }
@@ -4284,47 +4288,8 @@
       });
   }
 
-  function bindBrainPanelEvents() {
-    var cfgBtn = document.getElementById("b-cfg-btn");
-    if (cfgBtn) cfgBtn.addEventListener("click", function () { brainCfgOpen = !brainCfgOpen; renderPanel(); });
-
-    var clearBtn = document.getElementById("b-clear-btn");
-    if (clearBtn) clearBtn.addEventListener("click", function () {
-      if (brainBusy) { pushToast("답변 작성 중에는 비울 수 없습니다"); return; }
-      brainTurns = [];
-      saveBrainHistory();
-      renderPanel();
-      pushToast("🧹 브레인 대화 기록을 비웠습니다");
-    });
-
-    var saveCfgBtn = document.getElementById("b-cfg-save");
-    if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
-      var urlEl = document.getElementById("b-api-url");
-      var pinEl = document.getElementById("b-pin");
-      var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
-      var nextPin = pinEl ? pinEl.value.trim() : "";
-      saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
-      pushToast("연결 테스트 중…");
-      pingBrainStatus(function (ok, st) {
-        if (ok && st.pinValid) {
-          brainCfgOpen = false;
-          renderPanel();
-          pushToast("✅ 브레인 서버 연결 확인!");
-        } else if (ok && !st.pinValid) {
-          pushToast("⚠ PIN이 일치하지 않습니다");
-        } else {
-          pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
-        }
-      });
-    });
-
-    var resetCfgBtn = document.getElementById("b-cfg-reset");
-    if (resetCfgBtn) resetCfgBtn.addEventListener("click", function () {
-      var urlEl = document.getElementById("b-api-url");
-      if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
-    });
-
-    var acts = panelBody.querySelectorAll("[data-act]");
+  function bindBrainActButtons(root) {
+    var acts = (root || panelBody).querySelectorAll("[data-act]");
     for (var i = 0; i < acts.length; i++) {
       (function (btn) {
         btn.addEventListener("click", function () {
@@ -4343,6 +4308,72 @@
         });
       })(acts[i]);
     }
+  }
+
+  function refreshBrainPanel() {
+    if (!sel || sel.type !== "brain") return;
+    var wrap = document.getElementById("b-thread-wrap");
+    if (!wrap) { renderPanel(); return; }
+    var inner = panel.querySelector(".panel-inner") || panel;
+    var nearBottom = !inner || (inner.scrollHeight - inner.scrollTop - inner.clientHeight < 80);
+    var st = brainStatusSummary();
+    var stEl = document.getElementById("b-state");
+    if (stEl) {
+      stEl.className = "p-state " + (st.dot || "");
+      stEl.innerHTML = '<span class="live-dot"></span>' + esc(st.label);
+    }
+    var cfgBox = document.getElementById("b-cfg-box");
+    if (cfgBox) cfgBox.hidden = !brainCfgOpen;
+    wrap.innerHTML = brainThreadHTML();
+    bindBrainActButtons(wrap);
+    if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
+  }
+
+  function bindBrainPanelEvents() {
+    var cfgBtn = document.getElementById("b-cfg-btn");
+    if (cfgBtn) cfgBtn.addEventListener("click", function () {
+      brainCfgOpen = !brainCfgOpen;
+      var box = document.getElementById("b-cfg-box");
+      if (box) box.hidden = !brainCfgOpen;
+    });
+
+    var clearBtn = document.getElementById("b-clear-btn");
+    if (clearBtn) clearBtn.addEventListener("click", function () {
+      if (brainBusy) { pushToast("답변 작성 중에는 비울 수 없습니다"); return; }
+      brainTurns = [];
+      saveBrainHistory();
+      refreshBrainPanel();
+      pushToast("🧹 브레인 대화 기록을 비웠습니다");
+    });
+
+    var saveCfgBtn = document.getElementById("b-cfg-save");
+    if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
+      var urlEl = document.getElementById("b-api-url");
+      var pinEl = document.getElementById("b-pin");
+      var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
+      var nextPin = pinEl ? pinEl.value.trim() : "";
+      saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
+      pushToast("연결 테스트 중…");
+      pingBrainStatus(function (ok, st) {
+        if (ok && st.pinValid) {
+          brainCfgOpen = false;
+          refreshBrainPanel();
+          pushToast("✅ 브레인 서버 연결 확인!");
+        } else if (ok && !st.pinValid) {
+          pushToast("⚠ PIN이 일치하지 않습니다");
+        } else {
+          pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
+        }
+      });
+    });
+
+    var resetCfgBtn = document.getElementById("b-cfg-reset");
+    if (resetCfgBtn) resetCfgBtn.addEventListener("click", function () {
+      var urlEl = document.getElementById("b-api-url");
+      if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
+    });
+
+    bindBrainActButtons(panelBody);
 
     var inner = panel.querySelector(".panel-inner");
     if (inner && brainTurns.length) {
@@ -4428,7 +4459,8 @@
     if (brainTurns.length > 20) brainTurns = brainTurns.slice(-20);
     brainBusy = true;
 
-    openPanel({ type: "brain", id: "brain" });
+    if (sel && sel.type === "brain") refreshBrainPanel();
+    else openPanel({ type: "brain", id: "brain" });
     addLive("브레인 질문 · " + q.slice(0, 32), "user");
     animateBrainCharacters("start");
     blip(840, 0.05);
@@ -4436,7 +4468,7 @@
     var wakeTimer = setTimeout(function () {
       if (!turn.gemini && !turn.error) {
         turn.loadingText = "🔌 Render 브레인 서버 깨우는 중… (슬립 복구 시 20~30초 소요)";
-        if (sel && sel.type === "brain") renderPanel();
+        if (sel && sel.type === "brain") refreshBrainPanel();
       }
     }, 4500);
 
@@ -4469,7 +4501,7 @@
         turn.done = true;
         animateBrainCharacters("error");
       }
-      if (sel && sel.type === "brain") renderPanel();
+      if (sel && sel.type === "brain") refreshBrainPanel();
     }
 
     fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/chat", {
@@ -4540,7 +4572,7 @@
           addLive("브레인 · 제미나이×그록 답변 완료", "done");
         }
         saveBrainHistory();
-        if (sel && sel.type === "brain") renderPanel();
+        if (sel && sel.type === "brain") refreshBrainPanel();
       })
       .catch(function (err) {
         clearTimeout(wakeTimer);
@@ -4549,7 +4581,7 @@
         turn.error = (err && err.message) ? err.message : "브레인 서버와 연결하지 못했습니다.";
         animateBrainCharacters("error");
         saveBrainHistory();
-        if (sel && sel.type === "brain") renderPanel();
+        if (sel && sel.type === "brain") refreshBrainPanel();
         if (brainCfgOpen) {
           setTimeout(function () {
             var pinEl = document.getElementById("b-pin");
