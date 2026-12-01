@@ -291,6 +291,7 @@ test("brain panel preserves #b-pin focus and draft value while brain stream upda
       document.getElementById("cmd-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     });
     await page.waitForSelector("#b-thread .b-card.groq .b-body", { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-card:not(.err)").length === 8);
     const state = await page.evaluate(() => ({
       activeId: document.activeElement ? document.activeElement.id : "",
       pinValue: document.getElementById("b-pin")?.value || ""
