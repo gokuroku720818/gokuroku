@@ -144,11 +144,11 @@ async function setupMockRoutes(page) {
   await page.route("https://ai-debate-room-lm4j.onrender.com/**", async route => {
     const req = route.request();
     const pathname = new URL(req.url()).pathname;
-    if (pathname.endsWith("/api/office/chat")) {
+    if (pathname.endsWith("/api/office/group-chat")) {
       const ndjson = [
-        JSON.stringify({ type: "reply", speaker: "gemini", text: "전략 분석 응답", model: "gemini-3.8-pro" }),
-        JSON.stringify({ type: "reply", speaker: "groq", text: "핵심 쟁점: 검증 필요", crux: "검증 필요", model: "gpt-oss-120b" }),
-        JSON.stringify({ type: "done" })
+        JSON.stringify({ type: "context", search_count: 0, obsidian_count: 0, participants: [] }),
+        ...["jarvis","research","comms","care","gemini","groq","claude","chatgpt"].map(speaker => JSON.stringify({ type: "reply", speaker, name: speaker, role: "test", emoji: "🤖", text: speaker + " 응답", model: "test-model" })),
+        JSON.stringify({ type: "done", participants: 8 })
       ].join("\n") + "\n";
       await route.fulfill({
         status: 200,
