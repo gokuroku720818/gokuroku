@@ -4125,10 +4125,8 @@
   }
 
   function loadInputMode() {
-    try {
-      var m = localStorage.getItem(BRAIN_MODE_KEY);
-      if (m === "auto" || m === "brain" || m === "pickle") return m;
-    } catch (e) {}
+    /* 모든 입력은 단일 업무 파이프라인으로 보낸다. 구버전 모드 설정은 무시한다. */
+    try { localStorage.setItem(BRAIN_MODE_KEY, "auto"); } catch (e) {}
     return "auto";
   }
 
@@ -4146,7 +4144,7 @@
           pinValid: j ? j.pin_valid !== false : true,
           geminiModel: (j && j.gemini_model) || "gemini-3.8-pro",
           groqModel: (j && j.groq_model) || "openai/gpt-oss-120b (high)",
-          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "브레인 듀오 준비 완료") : "응답 이상"
+          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "업무 처리 서버 준비 완료") : "응답 이상"
         };
         if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
         if (cb) cb(true, brainStatus);
@@ -4259,7 +4257,7 @@
   }
 
   function brainStatusSummary() {
-    if (!brainStatus.checked) return { dot: "idle", label: "브레인 서버 연결 확인 중…" };
+    if (!brainStatus.checked) return { dot: "idle", label: "업무 서버 연결 확인 중…" };
     if (!brainStatus.ok) return { dot: "idle", label: "브레인 서버 대기 중 (첫 호출 시 자동 기상)" };
     if (brainStatus.pinRequired && !brainStatus.pinValid) return { dot: "idle", label: "접속 PIN 필요 · ⚙️ 설정에서 입력" };
     return { dot: "", label: brainStatus.geminiModel + " × " + brainStatus.groqModel };
@@ -5953,27 +5951,12 @@
     return s;
   }
 
-  function detectRoute(rawText, mode) {
-    var text = String(rawText || "").trim();
-    if (PICKLE_PREFIX_RE.test(text)) {
-      return { target: "pickle", cleanText: text.replace(PICKLE_PREFIX_RE, "").trim() || text, deeper: false };
-    }
-    if (BRAIN_PREFIX_RE.test(text)) {
-      var isDebate = /^!토론/i.test(text);
-      return { target: "brain", cleanText: text.replace(BRAIN_PREFIX_RE, "").trim() || text, deeper: isDebate };
-    }
-    if (DEBATE_PREFIX_RE.test(text)) return { target: "debate", cleanText: cleanDebateTopic(text), deeper: false };
-    if (mode === "pickle") return { target: "pickle", cleanText: text, deeper: false };
-    if (mode === "brain") return { target: "brain", cleanText: text, deeper: false };
-    if (DEBATE_ASK_RE.test(text)) return { target: "debate", cleanText: cleanDebateTopic(text), deeper: false };
-    if (AUTO_PICKLE_RE.test(text)) return { target: "pickle", cleanText: text, deeper: false };
-    return { target: "brain", cleanText: text, deeper: false };
+  function detectRoute(rawText) {
+    return { target: "work", cleanText: String(rawText || "").trim(), deeper: false };
   }
 
   var MODE_META = {
-    auto: { label: "✨ 자동", next: "brain" },
-    brain: { label: "🧠 브레인", next: "pickle" },
-    pickle: { label: "📋 피클", next: "auto" }
+    auto: { label: "📥 업무", next: "auto" }
   };
 
   function paintModeUI() {
@@ -5985,11 +5968,11 @@
     var r = detectRoute(input ? input.value : "", inputMode);
     if (routeHint) {
       routeHint.dataset.target = r.target;
-      routeHint.textContent = r.target === "pickle" ? "→ 📋 피클 업무" : (r.target === "debate" ? "→ 🗣️ 사내 토론" : "→ 🧠 브레인");
+      routeHint.textContent = "→ 📥 통합 업무 처리";
     }
     if (sendBtn) {
       sendBtn.dataset.target = r.target;
-      sendBtn.textContent = r.target === "pickle" ? "지시" : (r.target === "debate" ? "토론" : "질문");
+      sendBtn.textContent = "실행";
     }
   }
 
@@ -6030,16 +6013,7 @@
   function submitText(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
-    var route = detectRoute(text, inputMode);
-    if (route.target === "debate") {
-      startDebate(route.cleanText, { source: "manual" });
-    } else if (route.target === "pickle") {
-      issueCommand(route.cleanText);
-    } else if (inputMode === "brain" || BRAIN_PREFIX_RE.test(text)) {
-      askBrainDuo(route.cleanText, { mode: route.deeper ? "deeper" : "chat", round: 1 });
-    } else {
-      askWork(route.cleanText);
-    }
+    askWork(text);
   }
 
   form.addEventListener("submit", function (e) {
