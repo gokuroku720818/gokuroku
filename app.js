@@ -3693,8 +3693,16 @@
       '<span class="ms-bubble">제미나이 Pro × 그록 120B</span>';
     el.appendChild(bb);
 
+    var db = document.createElement("button");
+    db.type = "button";
+    db.setAttribute("data-ms", "debate");
+    db.innerHTML = '<i style="background:#ffb86c"></i>' +
+      '<span class="ms-room">🗣️ 사내 토론실</span>' +
+      '<span class="ms-bubble">외부 AI 합동·실시간 릴레이</span>';
+    el.appendChild(db);
+
     chars.forEach(function (ch) {
-      if (ch.id === "gemini" || ch.id === "groq") return;
+      if (ch.id === "gemini" || ch.id === "groq" || ch.id === "claude" || ch.id === "chatgpt") return;
       var b = document.createElement("button");
       b.type = "button";
       b.setAttribute("data-ms", "room");
@@ -3712,9 +3720,12 @@
       el.addEventListener("click", function (ev) {
         var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-ms]") : null;
         if (!btn || !el.contains(btn)) return;
-        if (btn.getAttribute("data-ms") === "brain") {
+        var kind = btn.getAttribute("data-ms");
+        if (kind === "brain") {
           openPanel({ type: "brain", id: "brain" });
           pingBrainStatus();
+        } else if (kind === "debate") {
+          openPanel({ type: "debate", id: "debate" });
         } else {
           openPanel({ type: "room", id: btn.getAttribute("data-room") });
         }
@@ -5206,7 +5217,7 @@
     var body = ext && ext.full ? ext.full : "";
     return "[외부 AI 합동 토론] 주제: " + (d.topic || "사내 토론") + "\n" +
       "사용자가 외부 AI(" + name + ")의 답변을 그대로 붙여넣었습니다:\n---\n" +
-      String(body).slice(0, 3000) + "\n---\n" +
+      String(body).slice(0, 5600) + "\n---\n" +
       "우리 비서들이 이 외부 답변을 검토합니다. 제미나이 Pro는 이 답변이 놓친 전제와 반대 근거를, " +
       "그록 120B는 이 답변의 숨은 가정과 현실 리스크를 각각 3문장 이내로 짧게 반박해 주세요.";
   }
@@ -5870,6 +5881,10 @@
       if (h.id === "gemini" || h.id === "groq") {
         openPanel({ type: "brain", id: "brain" });
         pingBrainStatus();
+        return;
+      }
+      if (h.id === "claude" || h.id === "chatgpt") {
+        openPanel({ type: "debate", id: "debate" });
         return;
       }
     } else if (h.type === "room") {

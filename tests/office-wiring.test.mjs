@@ -89,3 +89,8 @@ test("render는 매 프레임 getBoundingClientRect를 호출하지 않고 잠�
   assert.match(app, /function shouldAnimate\(/);
   assert.match(app, /function ensureLoop\(/);
 });
+
+test("외부 AI 합동토론 프롬프트는 백엔드 한도에 맞춰 5600자까지 전달한다", () => {
+  const extPrompt = bodyOf(app, "function externalFollowUpPrompt(");
+  assert.match(extPrompt, /\.slice\(0,\s*5600\)/);
+});
