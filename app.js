@@ -4361,13 +4361,10 @@
   }
 
   function groupChatThreadHTML() {
-    if (!workItems.length) {
-      return '<div class="gc-empty"><div class="gc-empty-icon">📥</div><strong>업무를 맡겨 주세요.</strong><p>요청을 분류해 담당 비서 한 명이 처리합니다. 중요한 사안만 별도 검증합니다.</p><div class="gc-quick"><span>예: 최신 자료 조사</span><span>코드·오류 수정</span><span>문서 작성</span><span>일정·계획 정리</span></div></div>';
-    }
+    if (!workItems.length) return '<div class="gc-empty"><div class="gc-empty-icon">📥</div><strong>업무를 맡겨 주세요.</strong><p>요청을 분류해 담당 비서 한 명이 처리합니다. 중요한 사안만 별도 검증합니다.</p><div class="gc-quick"><span>최신 자료 조사</span><span>코드·오류 수정</span><span>문서 작성</span><span>일정·계획 정리</span></div></div>';
     var html = '<div class="gc-thread" id="gc-thread">';
-    workItems.slice().reverse().forEach(function (t) {
-      html += '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '">';
-      html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + '</span></div>';
+    workItems.slice().reverse().forEach(function(t) {
+      html += '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '"><div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + '</span></div>';
       html += '<div class="gc-work-meta"><span class="gc-work-agent">' + esc(t.emoji || "🫡") + ' ' + esc(t.agent || "자비스") + '</span><span>' + esc(t.role || "담당 비서") + '</span><span class="gc-work-status ' + esc(t.status || "done") + '">' + esc(t.status === "running" ? "처리 중" : t.status === "failed" ? "실패" : "완료") + '</span></div>';
       if (t.result) html += '<div class="gc-work-result">' + brainBodyHTML(t.result) + '</div>';
       if (t.review) html += '<div class="gc-work-review"><strong>독립 검증</strong>' + brainBodyHTML(t.review) + '</div>';
@@ -4376,8 +4373,7 @@
       if (t.status === "done" && t.result) html += '<div class="gc-work-actions"><button type="button" class="b-act" data-work-save="' + esc(t.id) + '">옵시디언에 보관</button></div>';
       html += '</section>';
     });
-    html += '</div>';
-    return html;
+    return html + '</div>';
   }
 
   function groupChatHTML() {
