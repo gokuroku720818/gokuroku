@@ -202,6 +202,14 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       await page.click("#debate-btn");
       await page.waitForSelector("#d-ext-toggle");
 
+      if (viewport.width === 390) {
+        await page.click("#p-close");
+        const roomButtons = await page.locator("#mstatus button[data-ms='room']").count();
+        assert.equal(roomButtons, 4);
+        await page.click("#mstatus button[data-ms='debate']");
+        await page.waitForSelector("#d-ext-toggle");
+      }
+
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
