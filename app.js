@@ -4170,7 +4170,7 @@
 
     if (!brainTurns.length) {
       html += '<div class="b-empty-guide">';
-      html += "<strong>평소 궁금한 질문·고민·아이디어를 물어보세요!</strong><br/>";
+      html += "<strong>비서들이 대기 중입니다. 편하게 메시지를 남겨 주세요.</strong><br/>";
       html += "① <b>제미나이 Pro</b>(8K 추론)가 제1원리 분석·추천을 내고,<br/>";
       html += "② <b>그록 120B</b>(High)가 숨은 전제를 짚어 핵심 결론(Crux)을 정리합니다.<br/><br/>";
       html += "💡 업무를 시킬 때는 <code>@피클</code> 또는 <code>오늘 일정 정리해줘</code>처럼 입력하면 피클 비서실로 자동 연결됩니다.";
@@ -4233,7 +4233,7 @@
     var st = brainStatusSummary();
     var html = '<div class="p-head">';
     html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🧠</span>';
-    html += '<div class="p-title"><h2>브레인 자문실</h2><p>제미나이 Pro × 그록 120B 듀오</p></div>';
+    html += '<div class="p-title"><h2>비서 단체 채팅방</h2><p>사용자 메시지에만 응답 · 제미나이 Pro × 그록 120B</p></div>';
     html += '<div class="b-head-actions">';
     html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
     html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>';
@@ -4248,7 +4248,7 @@
     html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
     html += "</div></div>";
     html += '<div id="b-thread-wrap">' + brainThreadHTML() + "</div>";
-    html += '<p class="p-foot">평소 질문은 브레인 듀오, 업무는 피클 작업함으로 자동 분기됩니다.</p>';
+    html += '<p class="p-foot">일반 대화는 비서 채팅방, 업무 지시는 피클 작업함으로 연결됩니다. 비서들은 먼저 말을 걸거나 자동 토론을 시작하지 않습니다.</p>';
     return html;
   }
 
@@ -5542,14 +5542,12 @@
     return true;
   }
 
-  function scheduleAutoDebate(first) {
+  /* 자율 토론은 사용하지 않습니다.
+     비서들은 사용자가 메시지를 보냈을 때만 브레인 채팅 또는 명시적 토론에 참여합니다.
+     기존 호출부와 외부 답변 호환을 위해 함수는 no-op으로 유지합니다. */
+  function scheduleAutoDebate() {
     clearTimeout(debateAutoTimer);
-    var delay = first ? (18000 + Math.random() * 7000) : (55000 + Math.random() * 25000);
-    debateAutoTimer = setTimeout(function () {
-      debateAutoTimer = null;
-      if (document.hidden || debate.active || brainBusy) { scheduleAutoDebate(false); return; }
-      startDebate("", { source: "auto" });
-    }, delay);
+    debateAutoTimer = null;
   }
 
   function debatePhaseLabel() {
@@ -6148,8 +6146,8 @@
         });
       }, 500);
 
-      /* 자율 사내 토론 — 첫 진입 18~25초 뒤, 이후 55~80초 간격 */
-      scheduleAutoDebate(true);
+      /* 자동 토론 예약 금지 — 사용자가 말을 걸 때만 비서가 응답합니다. */
+      scheduleAutoDebate();
 
       setTimeout(function () {
         if (!sel && !isMobile) {
