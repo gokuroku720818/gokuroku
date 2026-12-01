@@ -217,6 +217,7 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       await page.waitForSelector("#panel-body [data-task='101']");
       assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
       assert.equal(await page.locator("#route-hint").count(), 0);
+      assert.equal(await page.locator("#mstatus button[data-ms='brain'], #mstatus button[data-ms='debate']").count(), 0);
 
       if (viewport.width === 390) {
         await page.click("#p-close");
