@@ -82,3 +82,10 @@ test("drawAvatar3D 내부 그라디언트는 매 프레임 addColorStop을 누�
   assert.doesNotMatch(drawBody, /\.addColorStop\(/,
     "캐시된 그라디언트에 매 프레임 addColorStop을 호출하면 color stop이 무한 누적됩니다");
 });
+
+test("render는 매 프레임 getBoundingClientRect를 호출하지 않고 잠금·숨김 시 루프를 멈춘다", () => {
+  const renderBody = bodyOf(app, "function render(");
+  assert.doesNotMatch(renderBody, /getBoundingClientRect\(/);
+  assert.match(app, /function shouldAnimate\(/);
+  assert.match(app, /function ensureLoop\(/);
+});
