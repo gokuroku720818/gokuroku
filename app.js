@@ -6087,6 +6087,8 @@
       startDebate(route.cleanText, { source: "manual" });
     } else if (route.target === "pickle") {
       issueCommand(route.cleanText);
+    } else if (inputMode === "brain" || BRAIN_PREFIX_RE.test(text)) {
+      askBrainDuo(route.cleanText, { mode: route.deeper ? "deeper" : "chat", round: 1 });
     } else {
       askWork(route.cleanText);
     }
