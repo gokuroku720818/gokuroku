@@ -4587,52 +4587,21 @@
   }
 
   function askWork(text) {
-    var q = String(text || "").trim();
-    if (!q) return;
+    var q = String(text || "").trim(); if (!q) return;
     if (workBusy) { pushToast("현재 업무를 처리 중입니다. 완료 후 다시 요청해 주세요."); return; }
-    var cfg = loadBrainCfg();
-    var item = { id: "wk-" + Date.now() + "-" + Math.floor(Math.random() * 1000), time: hhmm(), question: q, status: "running", agent: "자비스", emoji: "🫡", role: "업무 분류 중", result: "", review: "", error: "" };
-    workItems.push(item);
-    workItems = workItems.slice(-30);
-    saveWorkItems();
-    workBusy = true;
-    if (sel && sel.type === "groupchat") refreshBrainPanel();
-    else openPanel({ type: "groupchat", id: "groupchat" });
-    addLive("업무 접수 · " + q.slice(0, 32), "user");
-    var headers = { "Content-Type": "application/json" };
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
-    var history = workItems.slice(-7, -1).filter(function (x) { return x.status === "done"; }).map(function (x) { return { speaker: x.agent, text: x.question + "\n" + x.result.slice(0, 1200) }; });
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/work", {
-      method: "POST", headers: headers,
-      body: JSON.stringify({ message: q, history: history })
-    }).then(function (resp) {
-      return resp.json().catch(function () { return {}; }).then(function (data) {
-        if (!resp.ok || !data.ok) {
-          if (resp.status === 401) brainCfgOpen = true;
-          throw new Error(data.message || data.error || ("HTTP " + resp.status));
-        }
-        item.agent = data.agent || "자비스";
-        item.role = data.role || "업무 담당";
-        item.category = data.category || "general";
-        item.result = data.result || "";
-        item.review = data.review || "";
-        item.reviewed = !!data.reviewed;
-        item.searchCount = data.search_count || 0;
-        item.obsidianCount = data.obsidian_count || 0;
-        item.taskId = data.task_id || "";
-        item.status = "done";
-        addLive("업무 완료 · " + item.agent + " 담당", "done");
-      });
-    }).catch(function (err) {
-      item.status = "failed";
-      item.error = err && err.message ? err.message : "업무 처리에 실패했습니다.";
-      addLive("업무 실패 · " + item.error, "error");
-    }).finally(function () {
-      workBusy = false;
-      saveWorkItems();
-      if (sel && sel.type === "groupchat") refreshBrainPanel();
-      pushToast(item.status === "done" ? "업무 처리가 완료됐습니다." : "업무 처리에 실패했습니다.");
-    });
+    var cfg = loadBrainCfg(), item = {id:"wk-"+Date.now()+"-"+Math.floor(Math.random()*1000),time:hhmm(),question:q,status:"running",agent:"자비스",emoji:"🫡",role:"업무 분류 중",result:"",review:"",error:""};
+    workItems.push(item); workItems = workItems.slice(-30); saveWorkItems(); workBusy = true;
+    if (sel && sel.type === "groupchat") refreshBrainPanel(); else openPanel({type:"groupchat",id:"groupchat"});
+    addLive("업무 접수 · " + q.slice(0,32), "user");
+    var headers = {"Content-Type":"application/json"}; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:x.agent,text:x.question+"\n"+x.result.slice(0,1200)};});
+    fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/work",{method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})})
+      .then(function(resp){return resp.json().catch(function(){return {};}).then(function(data){
+        if(!resp.ok||!data.ok){if(resp.status===401)brainCfgOpen=true;throw new Error(data.message||data.error||("HTTP "+resp.status));}
+        item.agent=data.agent||"자비스";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
+        addLive("업무 완료 · "+item.agent+" 담당","done");
+      });}).catch(function(err){item.status="failed";item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";addLive("업무 실패 · "+item.error,"error");})
+      .finally(function(){workBusy=false;saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":"업무 처리에 실패했습니다.");});
   }
 
   function saveWorkToObsidian(id) {
