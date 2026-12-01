@@ -277,7 +277,7 @@ test("unified work endpoint failure shows an error instead of false success", as
       panel: document.getElementById("panel-body")?.textContent || ""
     }));
     assert.deepEqual(state.buttons, []);
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors.filter(message => !message.includes("503 (Service Unavailable)")), []);
   } finally {
     await context.close();
   }
