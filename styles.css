@@ -838,11 +838,16 @@ html[data-theme="light"] .b-user { background: #e3f2fd; border-color: #90caf9; c
   color: var(--muted);
 }
 
+/* AI 답변은 왼쪽 말풍선으로, 사용자 메시지는 오른쪽 말풍선으로 배치 */
 .b-card {
-  padding: 10px 11px;
-  border-radius: 11px;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 94%;
+  padding: 9px 12px;
+  border-radius: 3px 13px 13px 13px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .028);
+  background: rgba(255, 255, 255, .055);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .10);
 }
 html[data-theme="light"] .b-card { background: #f8fbff; }
 .b-card.gemini { border-left: 3px solid #7aa2ff; }
