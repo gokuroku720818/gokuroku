@@ -1,11 +1,11 @@
 /* 자비스 비서실 — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v63";
+var CACHE = CACHE_PREFIX + "v65";
 var ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=20261201self6",
-  "./app.js?v=20261201self15",
+  "./app.js?v=20261201self16",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
