@@ -4206,7 +4206,7 @@
         }
         replies.forEach(function (r) {
           var member = BRAIN_MEMBERS.find(function (m) { return m.id === r.speaker; }) || { id: "assistant", emoji: "🤖", color: "#8b9bb4", role: "비서" };
-          html += '<div class="b-card ' + esc(member.id) + '" style="border-left:3px solid ' + member.color + '"><div class="b-card-head"><span class="b-speaker">' + esc(r.emoji || member.emoji) + ' ' + esc(r.name || member.name || "비서") + '</span><span class="b-model">' + esc(r.model || r.provider || "") + '</span></div>';
+          html += '<div class="b-card ' + esc(member.id) + '" style="align-self:flex-start;width:fit-content;max-width:94%;padding:9px 12px;border-radius:3px 13px 13px 13px;background:rgba(255,255,255,.055);border-left:3px solid ' + member.color + '"><div class="b-card-head"><span class="b-speaker">' + esc(r.emoji || member.emoji) + ' ' + esc(r.name || member.name || "비서") + '</span><span class="b-model">' + esc(r.model || r.provider || "") + '</span></div>';
           html += '<div class="b-user-meta">' + esc(r.role || member.role) + '</div><div class="b-body">' + brainBodyHTML(r.text || "") + '</div>';
           if (r.crux) html += '<div class="b-crux"><strong>🎯 핵심 갈림길</strong>' + esc(r.crux) + '</div>';
           html += '</div>';
@@ -4214,7 +4214,7 @@
         if (!t.done) {
           BRAIN_MEMBERS.forEach(function (m) {
             if (replies.some(function (r) { return r.speaker === m.id; })) return;
-            html += '<div class="b-card ' + m.id + '" style="border-left:3px solid ' + m.color + ';opacity:.72"><div class="b-card-head"><span class="b-speaker">' + m.emoji + ' ' + m.name + '</span><span class="b-model">' + esc(m.role) + '</span></div><div class="b-loading">메시지를 읽고 답변을 준비하고 있습니다…</div></div>';
+            html += '<div class="b-card ' + m.id + '" style="align-self:flex-start;width:fit-content;max-width:94%;padding:9px 12px;border-radius:3px 13px 13px 13px;background:rgba(255,255,255,.035);border-left:3px solid ' + m.color + ';opacity:.72"><div class="b-card-head"><span class="b-speaker">' + m.emoji + ' ' + m.name + '</span><span class="b-model">' + esc(m.role) + '</span></div><div class="b-loading">메시지를 읽고 답변을 준비하고 있습니다…</div></div>';
           });
         }
         (t.memberErrors || []).forEach(function (e) {
