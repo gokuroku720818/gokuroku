@@ -94,3 +94,8 @@ test("외부 AI 합동토론 프롬프트는 백엔드 한도에 맞춰 5600자�
   const extPrompt = bodyOf(app, "function externalFollowUpPrompt(");
   assert.match(extPrompt, /\.slice\(0,\s*5600\)/);
 });
+
+test("토론 패널은 부분 갱신 함수로 입력 포커스를 유지한다", () => {
+  assert.match(app, /function refreshDebatePanel\(/);
+  assert.match(bodyOf(app, "function debateHTML("), /id="d-live-area"/);
+});
