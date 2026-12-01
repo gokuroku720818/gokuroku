@@ -215,15 +215,15 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       await page.waitForSelector("#panel-body .sd-meet");
       await page.click("#tasks-btn");
       await page.waitForSelector("#panel-body [data-task='101']");
-      await page.click("#debate-btn");
-      await page.waitForSelector("#d-ext-toggle");
+      assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
+      assert.equal(await page.locator("#route-hint").count(), 0);
+      assert.equal(await page.locator("#mstatus button[data-ms='brain'], #mstatus button[data-ms='debate']").count(), 0);
 
       if (viewport.width === 390) {
         await page.click("#p-close");
         const roomButtons = await page.locator("#mstatus button[data-ms='room']").count();
         assert.equal(roomButtons, 4);
-        await page.click("#mstatus button[data-ms='debate']");
-        await page.waitForSelector("#d-ext-toggle");
+        assert.equal(await page.locator("#mstatus button[data-ms='debate']").count(), 0);
       }
 
       assert.deepEqual(errors, []);
@@ -254,84 +254,55 @@ test("canvas animation loop pauses while locked and resumes after unlock", async
   }
 });
 
-test("debate panel preserves #d-ext-text focus and draft value while debate turns stream", async () => {
+test("unified work endpoint failure shows an error instead of false success", async () => {
   const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
-    await page.click("#debate-btn");
-    await page.click("#d-ext-toggle");
-    await page.waitForSelector("#d-ext-text");
-    await page.focus("#d-ext-text");
-    await page.fill("#d-ext-text", "작성 중 초안");
-    await page.evaluate(() => window.__office.debate.start("포커스 보존 테스트"));
-    await page.waitForFunction(() => window.__office.debate.state().turns.length >= 1, null, { timeout: 25000 });
-    const state = await page.evaluate(() => ({
-      activeId: document.activeElement ? document.activeElement.id : "",
-      draftValue: document.getElementById("d-ext-text")?.value || ""
-    }));
-    assert.equal(state.activeId, "d-ext-text");
-    assert.equal(state.draftValue, "작성 중 초안");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
-test("brain panel preserves #b-pin focus and draft value while brain stream updates", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    await page.click("#brain-btn");
-    await page.click("#b-cfg-btn");
-    await page.waitForSelector("#b-pin");
-    await page.focus("#b-pin");
-    await page.fill("#b-pin", "draft-pin");
-    await page.evaluate(() => {
-      document.getElementById("cmd-input").value = "@브레인 테스트 질문";
-      document.getElementById("cmd-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/work", async route => {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: false, error: "service unavailable" })
+      });
     });
-    await page.waitForSelector("#b-thread .b-card.groq .b-body", { timeout: 10000 });
-    await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-card:not(.err)").length === 8);
+    await page.fill("#cmd-input", "테스트 업무 실패 처리");
+    await page.click("#cmd-send");
+    await page.waitForFunction(() => {
+      const el = document.getElementById("toast");
+      return el && el.textContent.includes("업무 처리에 실패했습니다");
+    }, null, { timeout: 10000 });
     const state = await page.evaluate(() => ({
-      activeId: document.activeElement ? document.activeElement.id : "",
-      pinValue: document.getElementById("b-pin")?.value || ""
+      buttons: ["brain-btn", "debate-btn", "mode-btn"].filter(id => document.getElementById(id)),
+      panel: document.getElementById("panel-body")?.textContent || ""
     }));
-    assert.equal(state.activeId, "b-pin");
-    assert.equal(state.pinValue, "draft-pin");
-    assert.deepEqual(errors, []);
+    assert.deepEqual(state.buttons, []);
+    assert.deepEqual(errors.filter(message => !message.includes("503 (Service Unavailable)")), []);
   } finally {
     await context.close();
   }
 });
 
-test("postTask failure from Apps Script shows error toast instead of false success", async () => {
+test("all chat input is submitted once to the unified work endpoint", async () => {
   const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
-    await page.route("https://script.google.com/**", async route => {
-      const req = route.request();
-      if (req.method() === "POST") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: false, error: "unauthorized" })
-        });
-        return;
-      }
+    const requests = [];
+    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/work", async route => {
+      requests.push(JSON.parse(route.request().postData() || "{}"));
       await route.fulfill({
         status: 200,
         contentType: "application/json; charset=utf-8",
         headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, tasks: [] })
+        body: JSON.stringify({ ok: true, agent: "리서치 비서", role: "자료 조사", category: "research", result: "통합 업무 경로 정상 처리", reviewed: false })
       });
     });
-    await page.fill("#cmd-input", "@피클 오늘 일정 정리해줘");
+    await page.fill("#cmd-input", "@브레인 형식으로 입력해도 업무 경로");
     await page.click("#cmd-send");
-    await page.waitForFunction(() => {
-      const el = document.getElementById("toast");
-      return el && el.textContent.includes("작업함 전송 실패");
-    }, null, { timeout: 5000 });
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].message, "@브레인 형식으로 입력해도 업무 경로");
+    assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -421,31 +392,6 @@ test("side panel closes on Escape and returns focus to the button that opened it
     assert.deepEqual(mobile.errors, []);
   } finally {
     await mobile.context.close();
-  }
-});
-
-test("Escape keeps a panel open while the user is composing a non-empty draft", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    await page.click("#debate-btn");
-    await page.click("#d-ext-toggle");
-    await page.waitForSelector("#d-ext-text");
-    await page.focus("#d-ext-text");
-    await page.fill("#d-ext-text", "작성 중 초안");
-
-    await page.keyboard.press("Escape");
-    const state = await page.evaluate(() => ({
-      hidden: document.getElementById("panel").hidden,
-      activeId: document.activeElement ? document.activeElement.id : "",
-      draft: document.getElementById("d-ext-text")?.value || ""
-    }));
-    assert.equal(state.hidden, false, "입력 중인 초안이 있는데 ESC가 패널을 닫았습니다");
-    assert.equal(state.activeId, "d-ext-text");
-    assert.equal(state.draft, "작성 중 초안");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
   }
 });
 
