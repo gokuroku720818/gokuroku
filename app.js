@@ -3690,14 +3690,13 @@
     closePanel();
   });
 
-  /* 기존 오피스 도구는 유지하고, 단체 채팅방 진입 버튼만 별도로 추가 */
+  /* 업무 접수함 진입 버튼 */
   var groupChatBtn = $("group-chat-btn");
   if (groupChatBtn) {
     /* 모바일은 상단 도구바 폭을 보존하고, 하단 상태 목록의 별도 진입점을 사용 */
     if (document.documentElement.dataset.layout === "mobile") groupChatBtn.style.display = "none";
     groupChatBtn.addEventListener("click", function () {
       openPanel({ type: "groupchat", id: "groupchat" });
-      pingBrainStatus();
       blip(780, 0.05);
     });
   }
