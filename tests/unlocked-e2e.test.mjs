@@ -477,7 +477,8 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     await page.click("#refresh-btn");
     await page.waitForFunction(() => /작업함 연결됨/.test(document.querySelector("#panel-body .p-state").textContent), null, { timeout: 5000 });
     assert.match(await page.textContent("#tasks-foot"), /작업함 1건 · \d{2}:\d{2} 갱신$/);
-    assert.deepEqual(errors, []);
+    /* 500 응답은 이 테스트가 일부러 주입한 실패라 콘솔 오류에서 제외한다. */
+    assert.deepEqual(errors.filter(message => !/status of 500/.test(message)), []);
   } finally {
     await context.close();
   }
