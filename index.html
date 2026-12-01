@@ -62,7 +62,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
     </span>
     <div class="brand-text">
       <strong>자비스 비서실</strong>
-      <span>픽셀 오피스 · 4개 부서</span>
+      <span>개인 업무 운영 시스템</span>
     </div>
   </div>
 
@@ -83,7 +83,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
       <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
       <button type="button" id="debate-btn" class="tool" title="사내 토론 (비서 릴레이 토론)" aria-label="사내 토론 열기">🗣️</button>
       <button type="button" id="brain-btn" class="tool" title="브레인 자문실 (제미나이×그록)" aria-label="브레인 자문실 열기">🧠</button>
-      <button type="button" id="group-chat-btn" class="tool" title="비서 단체 채팅방" aria-label="비서 단체 채팅방 열기">💬</button>
+      <button type="button" id="group-chat-btn" class="tool" title="업무 접수함" aria-label="업무 접수함 열기">📥</button>
       <button type="button" id="selfdev-btn" class="tool" title="자가발전 회의록 (4개 엔진 자기개선)" aria-label="자가발전 회의록 열기">🧬</button>
       <button type="button" id="tasks-btn" class="tool" title="작업함" aria-label="작업함 열기">📋</button>
       <button type="button" id="lock-btn" class="tool" title="잠금" aria-label="화면 잠금">🔒</button>
@@ -121,7 +121,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
   <form id="cmd-form" class="cmd-form" autocomplete="off">
     <label class="sr" for="cmd-input">질문 또는 업무 지시</label>
     <button type="button" id="mode-btn" class="mode-btn" data-mode="auto" title="클릭하여 입력 모드 전환 (자동 / 브레인 대화 / 피클 업무)">✨ 자동</button>
-    <input id="cmd-input" type="text" placeholder="무엇이든 물어보거나 업무를 지시하세요  예) 요즘 HBM 전망 어때? / @피클 오늘 일정 정리해줘" maxlength="1000" />
+    <input id="cmd-input" type="text" placeholder="업무를 맡겨 주세요  예) 최신 HBM4 자료 조사 / 이 코드 오류 수정 / 보고서 초안 작성" maxlength="1000" />
     <span id="route-hint" class="route-hint" data-target="brain">→ 🧠 브레인</span>
     <button id="cmd-send" type="submit">질문</button>
   </form>
