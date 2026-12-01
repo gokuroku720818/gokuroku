@@ -3702,6 +3702,11 @@
     });
   }
 
+  var homeWorkBtn = $("home-work-btn"), homeMapBtn = $("home-map-btn"), homeReturnBtn = $("home-return-btn"), workHome = $("work-home");
+  if (homeWorkBtn) homeWorkBtn.addEventListener("click", function () { openPanel({type:"groupchat",id:"groupchat"}); pingBrainStatus(); if (input) input.focus(); });
+  if (homeMapBtn) homeMapBtn.addEventListener("click", function () { if (workHome) workHome.hidden = true; if (stage) stage.hidden = false; measureStage(); });
+  if (homeReturnBtn) homeReturnBtn.addEventListener("click", function () { if (stage) stage.hidden = true; if (workHome) workHome.hidden = false; });
+
   /* 브레인 자문실 패널 버튼 */
   var brainBtn = $("brain-btn");
   if (brainBtn) {
@@ -4014,9 +4019,12 @@
   }
   var workItems = loadWorkItems();
   var workBusy = false;
+  function paintWorkHome() { var count = document.getElementById("work-home-count"); if (count) count.textContent = String(workItems.length); }
   function saveWorkItems() {
     try { localStorage.setItem(WORK_ITEMS_KEY, JSON.stringify(workItems.slice(-30))); } catch (e) {}
+    paintWorkHome();
   }
+  paintWorkHome();
   function findWorkItem(id) {
     for (var i = 0; i < workItems.length; i++) if (workItems[i].id === id) return workItems[i];
     return null;
