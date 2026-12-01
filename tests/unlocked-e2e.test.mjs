@@ -294,7 +294,7 @@ test("all chat input is submitted once to the unified work endpoint", async () =
         status: 200,
         contentType: "application/json; charset=utf-8",
         headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, agent: "리서치 비서", role: "자료 조사", category: "research", result: "통합 업무 경로 정상 처리", reviewed: false })
+        body: JSON.stringify({ ok: true, speaker: "피클", agent: "리서치 비서", role: "자료 조사", category: "research", result: "피클이 직접 전달하는 최종 답변", reviewed: false })
       });
     });
     await page.fill("#cmd-input", "@브레인 형식으로 입력해도 업무 경로");
@@ -302,6 +302,11 @@ test("all chat input is submitted once to the unified work endpoint", async () =
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
     assert.equal(requests.length, 1);
     assert.equal(requests[0].message, "@브레인 형식으로 입력해도 업무 경로");
+    const conversation = await page.locator("#panel-body").innerText();
+    assert.match(conversation, /피클 비서/);
+    assert.match(conversation, /🥒 피클/);
+    assert.match(conversation, /피클이 직접 전달하는 최종 답변/);
+    assert.match(conversation, /담당: 리서치 비서/);
     assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
