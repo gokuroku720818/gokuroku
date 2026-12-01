@@ -5,7 +5,7 @@ var ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=20261201self6",
-  "./app.js?v=20261201self15",
+  "./app.js?v=20261201self16",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
