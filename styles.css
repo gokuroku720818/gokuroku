@@ -1417,3 +1417,39 @@ html[data-theme="light"] .sd-notes pre { background: #e6eef8; }
   font-family: var(--mono); font-size: 9.5px; line-height: 1.5;
   color: #a8ddff; white-space: pre;
 }
+
+
+/* 카카오톡형 단체방 — 기존 브레인 자문실 스타일과 분리 */
+.gc-head { align-items: center; }
+.gc-room-avatar { font-size: 24px; }
+.gc-room-status { display:flex; align-items:center; gap:7px; margin:10px 0 5px; color:var(--muted); font-size:10px; }
+.gc-room-status .live-dot { width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px rgba(91,224,138,.13); }
+.gc-thread { display:flex; flex-direction:column; gap:14px; padding:12px 2px 22px; }
+.gc-turn { display:flex; flex-direction:column; gap:9px; }
+.gc-user-row { display:flex; justify-content:flex-end; align-items:flex-end; gap:6px; }
+.gc-user-bubble { max-width:min(78%, 520px); padding:9px 12px; border-radius:14px 14px 3px 14px; background:#f8df65; color:#302a12; font-size:13px; line-height:1.5; overflow-wrap:anywhere; box-shadow:0 1px 2px rgba(0,0,0,.12); }
+.gc-time { flex:0 0 auto; color:var(--muted-2); font-size:9px; }
+.gc-agent-row { display:flex; align-items:flex-end; gap:7px; max-width:92%; }
+.gc-avatar { flex:0 0 29px; width:29px; height:29px; display:grid; place-items:center; border-radius:10px; background:color-mix(in srgb,var(--gc-persona) 18%,var(--card)); border:1px solid color-mix(in srgb,var(--gc-persona) 55%,transparent); font-size:15px; }
+.gc-agent-content { min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
+.gc-agent-name { display:flex; align-items:baseline; gap:6px; padding-left:2px; color:var(--gc-persona,var(--text)); font-size:10px; font-weight:800; }
+.gc-agent-name span { color:var(--muted-2); font-size:9px; font-weight:500; }
+.gc-agent-bubble { max-width:100%; padding:8px 11px; border-radius:3px 14px 14px 14px; background:var(--card); border:1px solid var(--line); color:var(--text); font-size:12.5px; line-height:1.52; overflow-wrap:anywhere; box-shadow:0 1px 2px rgba(0,0,0,.1); }
+.gc-agent-bubble p { margin:0 0 3px; }
+.gc-agent-bubble p:last-child { margin-bottom:0; }
+.gc-agent-bubble ul { margin:2px 0; padding-left:16px; }
+.gc-agent-bubble li { margin:1px 0; }
+.gc-typing { align-self:flex-start; display:flex; align-items:center; gap:4px; margin-left:37px; color:var(--muted-2); font-size:10px; }
+.gc-typing span { width:4px; height:4px; border-radius:50%; background:var(--muted-2); animation:pulse 1s infinite; }
+.gc-typing span:nth-child(2) { animation-delay:.15s; }
+.gc-typing span:nth-child(3) { animation-delay:.3s; }
+.gc-error { align-self:flex-start; margin-left:37px; color:#ff9a9a; font-size:10px; }
+.gc-empty { min-height:210px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:var(--muted); gap:7px; }
+.gc-empty-icon { font-size:32px; }
+.gc-empty strong { color:var(--text); font-size:13px; }
+.gc-empty p { margin:0; font-size:11px; }
+@media (max-width:560px) {
+  .gc-thread { gap:12px; padding-left:0; padding-right:0; }
+  .gc-user-bubble { max-width:84%; }
+  .gc-agent-row { max-width:98%; }
+}
