@@ -3563,7 +3563,7 @@
       paintAvatarCanvas(charById(sel.id));
     } else if (sel.type === "tasks") {
       panelBody.innerHTML = tasksHTML();
-    } else if (sel.type === "brain") {
+    } else if (sel.type === "brain" || sel.type === "groupchat") {
       panelBody.innerHTML = brainHTML();
       bindBrainPanelEvents();
     } else if (sel.type === "selfdev") {
@@ -3578,14 +3578,14 @@
     bindTaskRows(panelBody);
     var close = document.getElementById("p-close");
     if (close) close.addEventListener("click", function () { closePanel(); });
-    if (isMobile && sel.type !== "brain") panel.scrollTop = 0;
+    if (isMobile && sel.type !== "brain" && sel.type !== "groupchat") panel.scrollTop = 0;
   }
 
   function openPanel(target) {
     var opener = document.activeElement;
     panelOpener = opener && opener !== document.body && opener !== document.documentElement ? opener : null;
     sel = target;
-    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "debate" || target.type === "selfdev")));
+    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "groupchat" || target.type === "debate" || target.type === "selfdev")));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -3687,6 +3687,18 @@
     closePanel();
   });
 
+  /* 기존 오피스 도구는 유지하고, 단체 채팅방 진입 버튼만 별도로 추가 */
+  var groupChatBtn = $("group-chat-btn");
+  if (groupChatBtn) {
+    /* 모바일은 상단 도구바 폭을 보존하고, 하단 상태 목록의 별도 진입점을 사용 */
+    if (document.documentElement.dataset.layout === "mobile") groupChatBtn.style.display = "none";
+    groupChatBtn.addEventListener("click", function () {
+      openPanel({ type: "groupchat", id: "groupchat" });
+      pingBrainStatus();
+      blip(780, 0.05);
+    });
+  }
+
   /* 브레인 자문실 패널 버튼 */
   var brainBtn = $("brain-btn");
   if (brainBtn) {
@@ -3742,6 +3754,14 @@
       '<span class="ms-bubble">제미나이 Pro × 그록 120B</span>';
     el.appendChild(bb);
 
+    var gc = document.createElement("button");
+    gc.type = "button";
+    gc.setAttribute("data-ms", "groupchat");
+    gc.innerHTML = '<i style="background:#7fd4ff"></i>' +
+      '<span class="ms-room">💬 비서 단체 채팅방</span>' +
+      '<span class="ms-bubble">8명과 카카오톡처럼 대화</span>';
+    el.appendChild(gc);
+
     var db = document.createElement("button");
     db.type = "button";
     db.setAttribute("data-ms", "debate");
@@ -3772,6 +3792,9 @@
         var kind = btn.getAttribute("data-ms");
         if (kind === "brain") {
           openPanel({ type: "brain", id: "brain" });
+          pingBrainStatus();
+        } else if (kind === "groupchat") {
+          openPanel({ type: "groupchat", id: "groupchat" });
           pingBrainStatus();
         } else if (kind === "debate") {
           openPanel({ type: "debate", id: "debate" });
@@ -4100,14 +4123,14 @@
           groqModel: (j && j.groq_model) || "openai/gpt-oss-120b (high)",
           msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "브레인 듀오 준비 완료") : "응답 이상"
         };
-        if (sel && sel.type === "brain") refreshBrainPanel();
+        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
         if (cb) cb(true, brainStatus);
       })
       .catch(function () {
         brainStatus.checked = true;
         brainStatus.ok = false;
         brainStatus.msg = "서버 깨우는 중이거나 오프라인";
-        if (sel && sel.type === "brain") refreshBrainPanel();
+        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
         if (cb) cb(false, brainStatus);
       });
   }
@@ -4397,7 +4420,7 @@
   }
 
   function refreshBrainPanel() {
-    if (!sel || sel.type !== "brain") return;
+    if (!sel || (sel.type !== "brain" && sel.type !== "groupchat")) return;
     var wrap = document.getElementById("b-thread-wrap");
     if (!wrap) { renderPanel(); return; }
     var inner = panel.querySelector(".panel-inner") || panel;
@@ -4547,7 +4570,7 @@
     if (brainTurns.length > 20) brainTurns = brainTurns.slice(-20);
     brainBusy = true;
 
-    if (sel && sel.type === "brain") refreshBrainPanel();
+    if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
     else openPanel({ type: "brain", id: "brain" });
     addLive("브레인 질문 · " + q.slice(0, 32), "user");
     animateBrainCharacters("start");
@@ -4556,7 +4579,7 @@
     var wakeTimer = setTimeout(function () {
       if (!turn.gemini && !turn.error) {
         turn.loadingText = "🔌 Render 브레인 서버 깨우는 중… (슬립 복구 시 20~30초 소요)";
-        if (sel && sel.type === "brain") refreshBrainPanel();
+        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
       }
     }, 4500);
 
@@ -4595,7 +4618,7 @@
         turn.done = true;
         animateBrainCharacters("error");
       }
-      if (sel && sel.type === "brain") refreshBrainPanel();
+      if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
     }
 
     fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/group-chat", {
@@ -4666,7 +4689,7 @@
           addLive("브레인 · 제미나이×그록 답변 완료", "done");
         }
         saveBrainHistory();
-        if (sel && sel.type === "brain") refreshBrainPanel();
+        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
       })
       .catch(function (err) {
         clearTimeout(wakeTimer);
@@ -4675,7 +4698,7 @@
         turn.error = (err && err.message) ? err.message : "브레인 서버와 연결하지 못했습니다.";
         animateBrainCharacters("error");
         saveBrainHistory();
-        if (sel && sel.type === "brain") refreshBrainPanel();
+        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
         if (brainCfgOpen) {
           setTimeout(function () {
             var pinEl = document.getElementById("b-pin");
