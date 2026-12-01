@@ -35,6 +35,11 @@
     } catch (e) {}
   })();
 </script>
+
+<style>
+/* 모바일은 하단 상태 목록에 전용 진입점이 있으므로 상단 도구바 폭을 보존한다 */
+html[data-layout="mobile"] #group-chat-btn { display: none; }
+</style>
 </head>
 <body>
 
