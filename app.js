@@ -4183,8 +4183,8 @@
     if (!brainTurns.length) {
       html += '<div class="b-empty-guide">';
       html += "<strong>비서들이 대기 중입니다. 편하게 메시지를 남겨 주세요.</strong><br/>";
-      html += "① <b>제미나이 Pro</b>(8K 추론)가 제1원리 분석·추천을 내고,<br/>";
-      html += "② <b>그록 120B</b>(High)가 숨은 전제를 짚어 핵심 결론(Crux)을 정리합니다.<br/><br/>";
+      html += "자비스·리서치·일정·케어·제미나이·그록·클로드·챗GPT가 각자 담당 관점으로 답합니다.<br/>";
+      html += "답변은 개별 프로필과 말풍선으로 실시간 도착합니다.<br/><br/>";
       html += "💡 업무를 시킬 때는 <code>@피클</code> 또는 <code>오늘 일정 정리해줘</code>처럼 입력하면 피클 비서실로 자동 연결됩니다.";
       html += "</div>";
     } else {
