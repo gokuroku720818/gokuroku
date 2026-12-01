@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>자비스 비서실 · 픽셀 오피스</title>
-<meta name="description" content="오공 님의 비서실 — 2D 픽셀 아트 가상 오피스에서 여덟 명의 비서·자문진이 일하는 모습을 보고, 업무를 지시하는 게임형 현황판." />
+<title>피클 비서실 · Pickle Office</title>
+<meta name="description" content="피클에게 직접 대화하고 업무를 맡기는 개인 AI 비서실." />
 <meta name="theme-color" content="#0b0f18" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="자비스 비서실" />
+<meta name="apple-mobile-web-app-title" content="피클 비서실" />
 <meta name="mobile-web-app-capable" content="yes" />
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261201picklefrontdesk1" />
+<link rel="stylesheet" href="styles.css?v=20261201picklefrontdesk2" />
 <script>
   (function () {
     try {
@@ -62,8 +62,8 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
       </svg>
     </span>
     <div class="brand-text">
-      <strong>자비스 비서실</strong>
-      <span>개인 업무 운영 시스템</span>
+      <strong>피클 비서실</strong>
+      <span>개인 AI 업무 비서</span>
     </div>
   </div>
 
@@ -84,7 +84,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
       <button type="button" id="refresh-btn" class="tool" title="새로고침" aria-label="현황 새로고침">⟳</button>
 
 
-      <button type="button" id="group-chat-btn" class="tool" title="업무 접수함" aria-label="업무 접수함 열기">📥</button>
+      <button type="button" id="group-chat-btn" class="tool" title="피클 대화" aria-label="피클과 대화하기">🥒</button>
       <button type="button" id="selfdev-btn" class="tool" title="자가발전 회의록 (4개 엔진 자기개선)" aria-label="자가발전 회의록 열기">🧬</button>
       <button type="button" id="tasks-btn" class="tool" title="작업함" aria-label="작업함 열기">📋</button>
       <button type="button" id="lock-btn" class="tool" title="잠금" aria-label="화면 잠금">🔒</button>
@@ -101,7 +101,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 </header>
 
 <main class="stage-wrap">
-  <section class="work-home" id="work-home"><div class="work-home-head"><span class="work-home-kicker">PICKLE OFFICE / WORKSPACE</span><h1>시키신 일을 끝내는 비서실</h1><p>잡담보다 실행에 집중합니다. 요청을 입력하면 담당 비서가 처리하고, 중요한 결과는 별도 검증합니다.</p><div class="work-home-actions"><button type="button" id="home-work-btn">업무 맡기기 <span>→</span></button><button type="button" id="home-map-btn">오피스 맵 보기</button></div></div><div class="work-home-stats"><div><strong id="work-home-count">0</strong><span>저장된 업무</span></div><div><strong>1명</strong><span>요청별 책임 담당자</span></div><div><strong>필요할 때</strong><span>독립 검증</span></div></div><div class="work-home-flow"><div><b>01</b><strong>접수</strong><span>자연어로 요청</span></div><div><b>02</b><strong>배정</strong><span>담당 비서 자동 선택</span></div><div><b>03</b><strong>실행</strong><span>조사·작성·분석</span></div><div><b>04</b><strong>검증</strong><span>중요 사안 교차 확인</span></div></div><div class="work-home-foot">최근 처리 결과와 보관한 업무는 <strong>업무 접수함</strong>에서 확인할 수 있습니다.</div></section>
+  <section class="work-home" id="work-home"><div class="work-home-head"><span class="work-home-kicker">PICKLE OFFICE / WORKSPACE</span><h1>피클에게 말씀하세요</h1><p>질문과 업무 지시를 한곳에서 처리합니다. 피클이 직접 답하고, 필요한 일만 담당 비서에게 맡긴 뒤 결과를 정리해 드립니다.</p><div class="work-home-actions"><button type="button" id="home-work-btn">피클과 대화하기 <span>→</span></button><button type="button" id="home-map-btn">오피스 맵 보기</button></div></div><div class="work-home-stats"><div><strong id="work-home-count">0</strong><span>저장된 업무</span></div><div><strong>1명</strong><span>요청별 책임 담당자</span></div><div><strong>필요할 때</strong><span>독립 검증</span></div></div><div class="work-home-flow"><div><b>01</b><strong>접수</strong><span>자연어로 요청</span></div><div><b>02</b><strong>배정</strong><span>담당 비서 자동 선택</span></div><div><b>03</b><strong>실행</strong><span>조사·작성·분석</span></div><div><b>04</b><strong>검증</strong><span>중요 사안 교차 확인</span></div></div><div class="work-home-foot">최근 처리 결과와 보관한 업무는 <strong>피클 대화</strong>에서 확인할 수 있습니다.</div></section>
   <section class="stage" id="stage" aria-label="가상 오피스">
     <canvas id="office" role="img" aria-label="2D 픽셀 오피스. 방이나 비서를 누르면 상세 정보가 열립니다."></canvas>
     <div class="stage-top">
@@ -123,7 +123,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
   <form id="cmd-form" class="cmd-form" autocomplete="off">
     <label class="sr" for="cmd-input">질문 또는 업무 지시</label>
 
-    <input id="cmd-input" type="text" placeholder="무엇이든 맡겨 주세요. 조사·분석·개발·작성까지 한 곳에서 처리합니다." maxlength="1000" />
+    <input id="cmd-input" type="text" placeholder="피클에게 질문하거나 업무를 맡겨 주세요." maxlength="1000" />
 
     <button id="cmd-send" type="submit">실행</button>
   </form>
@@ -198,6 +198,6 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261201picklefrontdesk1"></script>
+<script src="app.js?v=20261201picklefrontdesk2"></script>
 </body>
 </html>

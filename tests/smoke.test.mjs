@@ -43,7 +43,7 @@ test("locked first load renders without uncaught browser errors on desktop and m
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
       const response = await page.goto(url, { waitUntil: "networkidle" });
       assert.equal(response.status(), 200);
-      assert.equal(await page.title(), "자비스 비서실 · 픽셀 오피스");
+      assert.equal(await page.title(), "피클 비서실 · Pickle Office");
       assert.equal(await page.locator("#lock-screen").isVisible(), true);
       assert.equal(await page.locator("#lock-input").getAttribute("type"), "password");
       const dimensions = await page.evaluate(() => ({

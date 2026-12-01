@@ -1,5 +1,5 @@
 /* =========================================================
-   자비스 비서실 · 픽셀 오피스
+   피클 비서실 · Pickle Office
    2D Canvas 픽셀 아트 탑다운 뷰 + BFS 길찾기 + 업무 지시 연동
    데이터: ./data/status.json
    ========================================================= */
@@ -3690,7 +3690,7 @@
     closePanel();
   });
 
-  /* 업무 접수함 진입 버튼 */
+  /* 피클 대화 진입 버튼 */
   var groupChatBtn = $("group-chat-btn");
   if (groupChatBtn) {
     /* 모바일은 상단 도구바 폭을 보존하고, 하단 상태 목록의 별도 진입점을 사용 */
@@ -3738,8 +3738,8 @@
     gc.type = "button";
     gc.setAttribute("data-ms", "groupchat");
     gc.innerHTML = '<i style="background:#7fd4ff"></i>' +
-      '<span class="ms-room">📥 업무 접수함</span>' +
-      '<span class="ms-bubble">요청·처리 결과 확인</span>';
+      '<span class="ms-room">🥒 피클 대화</span>' +
+      '<span class="ms-bubble">질문·업무 지시·답변</span>';
     el.appendChild(gc);
 
     chars.forEach(function (ch) {
@@ -4564,7 +4564,7 @@
     fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/work",{method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})})
       .then(function(resp){return resp.json().catch(function(){return {};}).then(function(data){
         if(!resp.ok||!data.ok){if(resp.status===401)brainCfgOpen=true;throw new Error(data.message||data.error||("HTTP "+resp.status));}
-        item.agent=data.speaker||"피클";item.worker=data.agent||"자비스";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
+        item.agent=data.speaker||"피클";item.worker=data.agent||"담당 비서";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
         addLive("피클 답변 완료 · "+item.worker+" 담당","done");
       });}).catch(function(err){item.status="failed";item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";addLive("업무 실패 · "+item.error,"error");})
       .finally(function(){workBusy=false;saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":"업무 처리에 실패했습니다.");});
@@ -6154,7 +6154,7 @@
     var ag = data.agent || {};
     if (ag.state) elBadge.textContent = ag.state;
     if (ag.name) {
-      document.title = "자비스 비서실 · 픽셀 오피스";
+      document.title = "피클 비서실 · Pickle Office";
     }
     if (sel) renderPanel();
     /* 새로고침·재시도로 받은 현황을 모바일 부서 목록(오늘의 기록 포함)에도 반영한다.
@@ -6244,7 +6244,7 @@
         boot.classList.add("gone");
         setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 500);
       }
-      addLive("자비스 · 사무실 문 열었습니다. 업무를 지시해 보세요", "agent");
+      addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
       loadTasks();
       pingBrainStatus();
