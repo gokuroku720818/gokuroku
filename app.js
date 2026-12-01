@@ -3702,9 +3702,28 @@
   }
 
   var homeWorkBtn = $("home-work-btn"), homeMapBtn = $("home-map-btn"), homeReturnBtn = $("home-return-btn"), workHome = $("work-home");
+  /* 기본은 대시보드, 오피스 맵은 버튼으로 펼치고 '대시보드로'로 돌아온다. */
+  function showOfficeMap() {
+    document.documentElement.dataset.view = "map";
+    if (workHome) workHome.hidden = true;
+    if (stage) stage.classList.add("expanded");
+    measureStage();
+  }
+  function showDashboard() {
+    document.documentElement.dataset.view = "dash";
+    if (stage) stage.classList.remove("expanded");
+    if (workHome) workHome.hidden = false;
+    measureStage();
+  }
   if (homeWorkBtn) homeWorkBtn.addEventListener("click", function () { openPanel({type:"groupchat",id:"groupchat"}); if (input) input.focus(); });
-  if (homeMapBtn) homeMapBtn.addEventListener("click", function () { if (workHome) workHome.hidden = true; if (stage) stage.classList.add("expanded"); measureStage(); });
-  if (homeReturnBtn) homeReturnBtn.addEventListener("click", function () { if (stage) stage.classList.remove("expanded"); if (workHome) workHome.hidden = false; measureStage(); });
+  if (homeMapBtn) homeMapBtn.addEventListener("click", showOfficeMap);
+  if (homeReturnBtn) homeReturnBtn.addEventListener("click", showDashboard);
+  var dashMapBtn = $("dash-map-btn");
+  if (dashMapBtn) dashMapBtn.addEventListener("click", function () { showOfficeMap(); blip(700, 0.05); });
+  var dashTasksBtn = $("dash-tasks-btn");
+  if (dashTasksBtn) dashTasksBtn.addEventListener("click", function () { openPanel({ type: "tasks", id: "tasks" }); loadTasks(); blip(740, 0.05); });
+  var dashBrainBtn = $("dash-brain-btn");
+  if (dashBrainBtn) dashBrainBtn.addEventListener("click", function () { openPanel({ type: "brain", id: "brain" }); pingBrainStatus(); blip(780, 0.05); });
 
   /* 작업함 패널 버튼 */
   var tasksBtn = $("tasks-btn");
@@ -6148,6 +6167,187 @@
       stamp + (ageH >= 6 ? " (오래된 자료)" : "");
   }
 
+  /* ===================== 12.9 실전 관제 대시보드 ===================== */
+  /* 잠금 해제 후 받은 현황(data)의 dashboard 객체를 KPI·추이·체크리스트로 그립니다.
+     값이 없으면 '—'로 두고 빈 화면 대신 무엇이 비었는지 남깁니다. */
+
+  function dashText(id, text) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function dashCount(value, unit) {
+    if (value === null || value === undefined || value === "" || isNaN(Number(value))) return "—";
+    var n = Number(value);
+    return (n >= 1000 ? n.toLocaleString("en-US") : String(n)) + (unit || "");
+  }
+
+  function dashRows(id, rows, nameOf, valueOf) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.innerHTML = "";
+    var list = Array.isArray(rows) ? rows : [];
+    if (!list.length) { box.innerHTML = '<li class="dash-empty">자료 없음</li>'; return; }
+    list.forEach(function (row) {
+      var li = document.createElement("li");
+      li.innerHTML = '<span class="nm">' + esc(nameOf(row)) + '</span><span class="vl">' + esc(valueOf(row)) + '</span>';
+      box.appendChild(li);
+    });
+  }
+
+  function dashRankedList(id, rows, limit) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.innerHTML = "";
+    var list = Array.isArray(rows) ? rows.slice(0, limit || 5) : [];
+    if (!list.length) { box.innerHTML = '<li class="dash-empty">자료 없음</li>'; return; }
+    list.forEach(function (row, i) {
+      var li = document.createElement("li");
+      var views = row && (row.views === 0 || row.views) ? dashCount(row.views, "회") : "";
+      li.innerHTML = '<span class="n">' + (i + 1) + '</span>' +
+        '<span class="t">' + esc((row && row.title) || "—") + '</span>' +
+        (views ? '<span class="v">' + esc(views) + '</span>' : "");
+      box.appendChild(li);
+    });
+  }
+
+  function paintTrend(rows) {
+    var box = document.getElementById("dash-trend");
+    if (!box) return;
+    box.innerHTML = "";
+    var list = Array.isArray(rows) ? rows.slice(-8) : [];
+    if (!list.length) {
+      box.innerHTML = '<p class="dash-empty">추이 자료 없음</p>';
+      box.removeAttribute("aria-label");
+      return;
+    }
+    var max = 1;
+    list.forEach(function (row) { var v = Number(row && row.views); if (v > max) max = v; });
+    list.forEach(function (row, i) {
+      var v = Number(row && row.views) || 0;
+      var pct = Math.max(6, Math.round((v / max) * 100));
+      var bar = document.createElement("div");
+      bar.className = "dash-bar" + (i === list.length - 1 ? " today" : "");
+      bar.innerHTML = '<b>' + esc(String(v)) + '</b>' +
+        '<div class="dash-bar-track"><i style="height:' + pct + '%"></i></div>' +
+        '<span>' + esc((row && row.date) || "") + '</span>';
+      box.appendChild(bar);
+    });
+    box.setAttribute("aria-label", "최근 " + list.length + "일 일별 블로그 조회수 " +
+      list.map(function (row) { return ((row && row.date) || "") + " " + (Number(row && row.views) || 0); }).join(", "));
+  }
+
+  function paintOpenTasks(rows) {
+    var box = document.getElementById("dash-open-tasks");
+    if (!box) return;
+    box.innerHTML = "";
+    var list = Array.isArray(rows) ? rows : [];
+    if (!list.length) { box.innerHTML = '<li class="dash-empty">열린 일이 없습니다</li>'; return; }
+    list.forEach(function (row) {
+      if (!row) return;
+      var tone = row.tone === "warn" || row.tone === "info" || row.tone === "ok" ? row.tone : "todo";
+      var li = document.createElement("li");
+      li.className = tone;
+      li.innerHTML = '<span class="dot" aria-hidden="true"></span>' +
+        '<div class="body"><span class="ttl">' + esc(row.title || "—") + '</span>' +
+        (row.note ? '<span class="note">' + esc(row.note) + '</span>' : "") + '</div>' +
+        '<div class="meta">' +
+        (row.status ? '<span class="dash-badge ' + tone + '">' + esc(row.status) + '</span>' : "") +
+        (row.due ? '<span class="dash-due">' + esc(row.due) + '</span>' : "") +
+        '</div>';
+      box.appendChild(li);
+    });
+  }
+
+  function paintRoutines(rows) {
+    var box = document.getElementById("dash-routine-list");
+    if (!box) return;
+    box.innerHTML = "";
+    var list = Array.isArray(rows) ? rows : [];
+    if (!list.length) { box.innerHTML = '<li class="dash-empty">등록된 정기 자동화가 없습니다</li>'; return; }
+    list.forEach(function (row) {
+      if (!row) return;
+      var on = row.state !== "paused" && row.state !== "off";
+      var li = document.createElement("li");
+      li.innerHTML = '<span class="nm">' + esc(row.name || "—") + '</span>' +
+        '<span class="sc">' + esc(row.schedule || "") + '</span>' +
+        '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>';
+      box.appendChild(li);
+    });
+  }
+
+  function paintDashboard() {
+    var dash = (data && data.dashboard) || null;
+    var blog = (dash && dash.blog) || {};
+    var yt = (dash && dash.youtube) || {};
+    var mk = (dash && dash.market) || {};
+    var tasks = (dash && Array.isArray(dash.openTasks)) ? dash.openTasks : [];
+    var routines = (dash && Array.isArray(dash.routines)) ? dash.routines : [];
+
+    dashText("dash-updated", !data
+      ? "현황 자료를 기다리는 중입니다"
+      : (dash && dash.updatedAt ? "현황 기준 " + dash.updatedAt : "현황 기준 시각 없음"));
+
+    /* KPI 1 — 블로그 오늘 조회수 */
+    dashText("dash-blog-views", blog.todayViews === 0 || blog.todayViews ? dashCount(blog.todayViews, "회") : "—");
+    dashText("dash-blog-sub", "네이버 검색 " + (blog.searchShare || "—") + " · 다음 " + (blog.daumShare || "—"));
+    dashText("dash-blog-foot", (blog.yesterdayViews === 0 || blog.yesterdayViews ? "어제 " + dashCount(blog.yesterdayViews, "회") : "어제 —") +
+      (blog.updatedAt ? " · " + blog.updatedAt + " 기준" : ""));
+
+    /* KPI 2 — 글로벌 증시 */
+    var indices = Array.isArray(mk.indices) ? mk.indices : [];
+    dashText("dash-market-lead", indices[0] ? indices[0].name + " " + indices[0].value : "—");
+    dashText("dash-market-sub", indices.slice(1).map(function (x) { return (x.name || "") + " " + (x.value || ""); }).join(" · ") || "—");
+    var watch = Array.isArray(mk.watchlist) ? mk.watchlist : [];
+    dashText("dash-market-foot", watch[0] ? watch[0].name + " " + watch[0].value : "관심종목 —");
+
+    /* KPI 3 — 열린 일 */
+    var warnCount = tasks.filter(function (t) { return t && t.tone === "warn"; }).length;
+    dashText("dash-open-count", tasks.length ? tasks.length + "건" : "—");
+    dashText("dash-open-sub", tasks.length
+      ? (warnCount ? "기한 임박·확인 " + warnCount + "건" : "기한 임박 없음")
+      : "열린 일 없음");
+
+    /* KPI 4 — 정기 자동화 */
+    var onCount = routines.filter(function (r) { return r && r.state !== "paused" && r.state !== "off"; }).length;
+    dashText("dash-routine-count", routines.length ? "가동 " + onCount + "건" : "—");
+    dashText("dash-routine-sub", routines.length
+      ? "정지 " + (routines.length - onCount) + "건 · 전체 " + routines.length + "건"
+      : "자동화 없음");
+
+    /* 블로그 · 유튜브 성장 추이 */
+    var trend = Array.isArray(blog.dailyTrend) ? blog.dailyTrend : [];
+    dashText("dash-growth-tag", trend.length ? "최근 " + trend.length + "일" : "자료 없음");
+    paintTrend(trend);
+    dashRankedList("dash-top-posts", blog.topPosts, 5);
+    var rankBox = document.getElementById("dash-rankings");
+    if (rankBox) {
+      rankBox.innerHTML = "";
+      var rankings = Array.isArray(blog.rankings) ? blog.rankings : [];
+      if (!rankings.length) rankBox.innerHTML = '<li class="dash-empty">순위 자료 없음</li>';
+      rankings.forEach(function (row) {
+        var li = document.createElement("li");
+        li.textContent = String(row);
+        rankBox.appendChild(li);
+      });
+    }
+    dashText("dash-yt-meta", (yt.views28d || yt.subscribers) ? ("· 28일 " + (yt.views28d || "—") + " · 구독자 " + (yt.subscribers || "—")) : "");
+    dashRankedList("dash-shorts", yt.topShorts, 3);
+
+    /* 오늘의 증시 */
+    dashText("dash-market-date", mk.date || "—");
+    dashRows("dash-indices", indices, function (x) { return x.name; }, function (x) { return x.value; });
+    dashRows("dash-watchlist", watch, function (x) { return x.name; }, function (x) { return x.value; });
+    dashText("dash-market-summary", mk.summary || "요약 없음");
+
+    /* 열린 일 · 정기 자동화 */
+    dashText("dash-tasks-tag", tasks.length ? tasks.length + "건" : "—");
+    paintOpenTasks(tasks);
+    dashText("dash-routines-tag", routines.length ? "가동 " + onCount + "/" + routines.length : "—");
+    paintRoutines(routines);
+    dashText("dash-foot-note", "비식별 정보만 표시 · " + (dash && dash.updatedAt ? "기준 " + dash.updatedAt : "갱신 시각 없음"));
+  }
+
   function paintData() {
     if (!data) return;
     paintFreshness();
@@ -6156,6 +6356,7 @@
     if (ag.name) {
       document.title = "피클 비서실 · Pickle Office";
     }
+    paintDashboard();
     if (sel) renderPanel();
     /* 새로고침·재시도로 받은 현황을 모바일 부서 목록(오늘의 기록 포함)에도 반영한다.
        예전에는 '다시 시도' 핸들러만 이 함수를 따로 불러, 일반 새로고침 뒤에는 옛 기록이 남았다(4차 A). */
@@ -6396,6 +6597,7 @@
 
   setupServiceWorker();
   applyLayout();
+  paintDashboard();
   measureStage();
   ensureLoop();
   window.__office = {

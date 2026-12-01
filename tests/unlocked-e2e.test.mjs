@@ -59,6 +59,45 @@ function buildDummyStatus() {
     timeline: [
       { time: "09:00", room: "research", text: "테스트 현황 점검 완료" }
     ],
+    dashboard: {
+      updatedAt: "2026-12-01 13:13",
+      blog: {
+        todayViews: 20,
+        yesterdayViews: 58,
+        searchShare: "90.0%",
+        daumShare: "10.0%",
+        updatedAt: "2026-12-01 13:13",
+        dailyTrend: [
+          { date: "11/24", views: 41 }, { date: "11/25", views: 73 }, { date: "11/26", views: 92 },
+          { date: "11/27", views: 73 }, { date: "11/28", views: 73 }, { date: "11/29", views: 50 },
+          { date: "11/30", views: 58 }, { date: "12/01", views: 20 }
+        ],
+        topPosts: [
+          { title: "인공눈물 비교", views: 12 },
+          { title: "유산균 비교", views: 3 }
+        ],
+        rankings: ["테스트 키워드 1위", "테스트 키워드 2위"]
+      },
+      youtube: {
+        views28d: "1.1천회",
+        subscribers: "4명",
+        topShorts: [{ title: "테스트 쇼츠 A", views: 967 }, { title: "테스트 쇼츠 B", views: 36 }]
+      },
+      market: {
+        date: "2026-12-01 (11/30 마감)",
+        indices: [{ name: "S&P 500", value: "7,344.73" }, { name: "나스닥", value: "24,479.21" }],
+        watchlist: [{ name: "SK하이닉스", value: "1,237,000원" }, { name: "엔비디아", value: "$152.55" }],
+        summary: "테스트 증시 요약 문장"
+      },
+      openTasks: [
+        { title: "테스트 결정기한 항목", status: "기한 임박", due: "12/03", tone: "warn" },
+        { title: "테스트 대기 항목", status: "대기", due: "12/11", tone: "todo" }
+      ],
+      routines: [
+        { name: "테스트 아침 브리핑", schedule: "매일 08:00", state: "on" },
+        { name: "테스트 자가발전", schedule: "3시간마다", state: "paused" }
+      ]
+    },
     selfImprovements: {
       updatedAt: now,
       meetings: [
@@ -201,6 +240,116 @@ async function unlockPage(page) {
   await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
   await page.waitForSelector("#boot", { state: "detached" });
 }
+
+test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 현황 값으로 그린다", async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const { context, page, errors } = await openContext(viewport);
+    try {
+      await unlockPage(page);
+      const dash = await page.evaluate(() => {
+        const text = id => (document.getElementById(id) || {}).textContent || "";
+        return {
+          view: document.documentElement.dataset.view,
+          homeVisible: !document.getElementById("work-home").hidden,
+          blogViews: text("dash-blog-views"),
+          blogSub: text("dash-blog-sub"),
+          marketLead: text("dash-market-lead"),
+          openCount: text("dash-open-count"),
+          openSub: text("dash-open-sub"),
+          routineCount: text("dash-routine-count"),
+          updated: text("dash-updated"),
+          bars: document.querySelectorAll("#dash-trend .dash-bar").length,
+          todayBar: document.querySelectorAll("#dash-trend .dash-bar.today").length,
+          topPosts: document.querySelectorAll("#dash-top-posts li").length,
+          rankings: document.querySelectorAll("#dash-rankings li").length,
+          shorts: document.querySelectorAll("#dash-shorts li").length,
+          tasks: document.querySelectorAll("#dash-open-tasks li").length,
+          warnTasks: document.querySelectorAll("#dash-open-tasks li.warn").length,
+          routines: document.querySelectorAll("#dash-routine-list li").length,
+          paused: document.querySelectorAll("#dash-routine-list .st.paused").length,
+          indices: document.querySelectorAll("#dash-indices li").length,
+          watchlist: document.querySelectorAll("#dash-watchlist li").length,
+          summary: text("dash-market-summary"),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+        };
+      });
+
+      assert.equal(dash.view, "dash", "기본 화면은 대시보드여야 합니다");
+      assert.equal(dash.homeVisible, true);
+      assert.equal(dash.blogViews, "20회");
+      assert.match(dash.blogSub, /90\.0%/);
+      assert.match(dash.marketLead, /7,344\.73/);
+      assert.equal(dash.openCount, "2건");
+      assert.match(dash.openSub, /1건/);
+      assert.equal(dash.routineCount, "가동 1건");
+      assert.match(dash.updated, /13:13/);
+      assert.equal(dash.bars, 8, "8일 추이 막대가 모두 그려져야 합니다");
+      assert.equal(dash.todayBar, 1, "오늘 막대는 하나여야 합니다");
+      assert.equal(dash.topPosts, 2);
+      assert.equal(dash.rankings, 2);
+      assert.equal(dash.shorts, 2);
+      assert.equal(dash.tasks, 2);
+      assert.equal(dash.warnTasks, 1, "기한 임박 항목에 경고 표시가 있어야 합니다");
+      assert.equal(dash.routines, 2);
+      assert.equal(dash.paused, 1);
+      assert.equal(dash.indices, 2);
+      assert.equal(dash.watchlist, 2);
+      assert.match(dash.summary, /테스트 증시 요약/);
+      assert.ok(dash.overflow <= 1, `가로 넘침 ${dash.overflow}px`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("오피스 맵 버튼으로 픽셀 오피스를 펼치고 대시보드로 돌아온다", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    const miniHeight = (await page.locator("#office").boundingBox()).height;
+    assert.ok(miniHeight > 100 && miniHeight < 200, `기본 대시보드에서 오피스는 띠로 줄어 있어야 합니다 (${miniHeight}px)`);
+
+    await page.click("#home-map-btn");
+    await page.waitForFunction(() => document.documentElement.dataset.view === "map");
+    const mapState = await page.evaluate(() => ({
+      homeHidden: document.getElementById("work-home").hidden,
+      expanded: document.getElementById("stage").classList.contains("expanded")
+    }));
+    assert.equal(mapState.homeHidden, true);
+    assert.equal(mapState.expanded, true);
+    const mapHeight = (await page.locator("#office").boundingBox()).height;
+    assert.ok(mapHeight > miniHeight * 2, `오피스 맵은 대시보드보다 높아야 합니다 (${mapHeight}px)`);
+
+    await page.click("#home-return-btn");
+    await page.waitForFunction(() => document.documentElement.dataset.view === "dash");
+    const backState = await page.evaluate(() => ({
+      homeHidden: document.getElementById("work-home").hidden,
+      expanded: document.getElementById("stage").classList.contains("expanded")
+    }));
+    assert.equal(backState.homeHidden, false);
+    assert.equal(backState.expanded, false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("대시보드 빠른 실행 버튼이 작업함·브레인 패널을 연다", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#dash-tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    await page.keyboard.press("Escape");
+    await page.click("#dash-brain-btn");
+    await page.waitForSelector("#panel-body #b-thread-wrap");
+    await page.waitForSelector("#b-cfg-btn");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
 
 test("unlocked office decrypts fixture status, renders canvas, and opens panels cleanly on desktop and mobile", async () => {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {

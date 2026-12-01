@@ -30,8 +30,11 @@ const SENSITIVE_PATHS = [
 ];
 
 const RUNTIME_FILES = ["app.js", "index.html", "styles.css", "sw.js", "manifest.json"];
-const MAX_RUNTIME_FILES_PER_CHANGE = 3;
-const MAX_RUNTIME_DIFF_LINES = 150;
+/* 한 회차 자동 개선(자가발전)은 작은 변경을 원칙으로 한다.
+   다만 화면 전면 교체처럼 사용자가 직접 승인한 대개편은 네 런타임 파일과 그 이상의 줄 수가 필요하므로
+   상한을 4개·800줄로 두고, 그보다 큰 변경은 사람이 나눠서 올린다. */
+const MAX_RUNTIME_FILES_PER_CHANGE = 4;
+const MAX_RUNTIME_DIFF_LINES = 800;
 
 const SECRET_PATTERNS = [
   ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/],

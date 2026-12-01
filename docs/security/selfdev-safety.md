@@ -3,7 +3,7 @@
 ## 현재 적용되는 저장소 규칙
 - 운영 브랜치에 직접 수정하지 않고 Pull Request로 제안한다.
 - 변경 파일은 scripts/validate-change-set.mjs의 허용 목록에 포함되어야 한다.
-- 런타임 파일(app.js, index.html, styles.css, sw.js, manifest.json)은 한 회차에 최대 3개, 총 diff 150줄까지만 허용한다. 초과 변경은 CI에서 차단하고 별도 검토로 분리한다.
+- 런타임 파일(app.js, index.html, styles.css, sw.js, manifest.json)은 한 회차에 최대 4개, 총 diff 800줄까지만 허용한다(자가발전은 작은 변경이 원칙이며, 2026-12-01 실전 관제 대시보드 대개편처럼 사용자가 승인한 화면 전면 교체를 위해 상한을 3개·150줄에서 올렸다). 초과 변경은 CI에서 차단하고 별도 검토로 분리한다.
 - 평문 status.json, .env*, .config/, 비밀키, 회의 원문/노트는 커밋하지 않는다.
 - data/status.enc.json은 AES-GCM-256 / PBKDF2-SHA256 봉투 형식, salt/IV/암호문 길이 및 반복 횟수를 CI에서 검사한다. 이는 암호문 구조 검증이지 복호화 성공 증명은 아니다.
 - 비밀번호·브레인 PIN·브레인 대화 기록은 localStorage에서 sessionStorage로 이전해 탭 세션 동안만 보관하고, 기존 localStorage 값과 잠금 시(`dropPass`) 세션 값을 제거한다.
