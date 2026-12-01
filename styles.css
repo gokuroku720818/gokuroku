@@ -487,6 +487,8 @@ html[data-layout="mobile"] .badge i { width: 6px; height: 6px; }
 html[data-layout="mobile"] .badge span { max-width: 48px; overflow: hidden; text-overflow: ellipsis; }
 html[data-layout="mobile"] .tools { gap: 3px; }
 html[data-layout="mobile"] .tool { width: 25px; height: 25px; font-size: 12px; border-radius: 7px; }
+/* 모바일은 하단 상태 목록에 전용 진입점이 있으므로 상단 도구바 폭을 보존한다 */
+html[data-layout="mobile"] #group-chat-btn { display: none; }
 html[data-layout="mobile"] .stage-wrap { padding: 6px; gap: 0; flex-direction: column; }
 html[data-layout="mobile"] .stage { flex: 0 0 auto; aspect-ratio: 3 / 2; }
 html[data-layout="mobile"] .cmd { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
