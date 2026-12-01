@@ -127,3 +127,33 @@ test("브레인 PIN과 대화 기록은 sessionStorage에만 보관되고 잠금
   assert.doesNotMatch(bodyOf(app, "function saveBrainHistory("), /localStorage\.setItem/);
   assert.match(bodyOf(app, "function saveBrainHistory("), /sessionStorage\.setItem/);
 });
+
+test("작업함 갱신 문구는 실제 성공 시각을 쓰고 연속 실패를 알린다 (5차 B)", () => {
+  const foot = bodyOf(app, "function tasksFootText(");
+  assert.match(foot, /tasksStamp\(\)/, "마지막 성공 시각 보조 함수를 쓰지 않습니다");
+  assert.doesNotMatch(foot, /kst\(\)/, "현재 시계로 '갱신'을 표시하면 실패 중에도 방금 갱신처럼 보입니다");
+  assert.match(foot, /tasksFail >= 2/, "연속 실패 임계가 없습니다");
+  assert.match(bodyOf(app, "function tasksStamp("), /tasksAt/, "마지막 성공 시각(tasksAt)을 쓰지 않습니다");
+  const paint = bodyOf(app, "function paintTasks(");
+  assert.doesNotMatch(paint, /kst\(\)/, "paintTasks가 현재 시계로 갱신 시각을 덮어씁니다");
+  const load = bodyOf(app, "function loadTasks(");
+  assert.match(load, /tasksFail = 0;/, "성공 시 실패 카운터를 초기화하지 않습니다");
+  assert.match(load, /tasksFail\+\+;/, "실패를 세지 않습니다");
+  const board = bodyOf(app, "function tasksHTML(");
+  assert.match(board, /tasksFootText\(\)/);
+  assert.match(board, /작업함 연결 지연/);
+});
+
+test("상세 패널은 ESC로 닫히고 열기 전 포커스로 돌아간다 (5차 A)", () => {
+  const open = bodyOf(app, "function openPanel(");
+  assert.match(open, /panelOpener = opener/, "열기 전 포커스를 저장하지 않습니다");
+  const close = bodyOf(app, "function closePanel(");
+  assert.match(close, /wasOpen/);
+  assert.match(close, /back\.isConnected/, "사라진 요소로 포커스를 되돌리려 합니다");
+  assert.match(close, /back\.focus\(\)/);
+  assert.match(app, /if \(ev\.key !== "Escape" \|\| ev\.isComposing\) return;/,
+    "ESC 핸들러가 한글 조합 중인 키를 가로챕니다");
+  assert.match(app, /if \(draft\.trim\(\)\) return;/, "입력 중인 초안을 ESC가 지웁니다");
+  assert.match(app, /if \(taskModal && !taskModal\.hidden\) return;/);
+  assert.match(app, /if \(toolsMenu && !toolsMenu\.hidden\) return;/);
+});
