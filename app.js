@@ -4381,25 +4381,11 @@
   }
 
   function groupChatHTML() {
-    var cfg = loadBrainCfg();
-    var st = brainStatusSummary();
-    var html = '<div class="p-head gc-head">';
-    html += '<span class="p-avatar gc-room-avatar">📥</span>';
-    html += '<div class="p-title"><h2>업무 접수함</h2><p>요청 분류 · 담당자 배정 · 실행 · 검증</p></div>';
-    html += '<div class="b-head-actions">';
-    html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="업무 기록 비우기" aria-label="업무 기록 비우기">🧹</button>';
-    html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 설정" aria-label="연결 설정">⚙️</button>';
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += '</div></div>';
-    html += '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 잡담 대신 요청 처리에 집중합니다</div>';
-    html += '<div class="gc-workflow"><span>01 접수</span><i>→</i><span>02 배정</span><i>→</i><span>03 실행</span><i>→</i><span>04 검증</span></div>';
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '>';
-    html += '<label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room.onrender.com" /></label>';
-    html += '<label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력" /></label>';
-    html += '<div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
-    html += '<div class="gc-work-hint">아래 입력창에 업무를 적어 보내세요. 일상 대화도 가능하지만 비서들이 단체로 수다를 떨지는 않습니다.</div>';
-    html += '<div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
-    return html;
+    var cfg = loadBrainCfg(), st = brainStatusSummary();
+    return '<div class="p-head gc-head"><span class="p-avatar gc-room-avatar">📥</span><div class="p-title"><h2>업무 접수함</h2><p>요청 분류 · 담당자 배정 · 실행 · 검증</p></div><div class="b-head-actions"><button class="b-icon-btn" id="b-clear-btn" type="button" title="업무 기록 비우기">🧹</button><button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 설정">⚙️</button><button class="p-close" id="p-close" type="button">✕</button></div></div>' +
+      '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 잡담 대신 요청 처리에 집중합니다</div><div class="gc-workflow"><span>01 접수</span><i>→</i><span>02 배정</span><i>→</i><span>03 실행</span><i>→</i><span>04 검증</span></div>' +
+      '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>' +
+      '<div class="gc-work-hint">아래 입력창에 업무를 적어 보내세요. 비서들은 단체로 수다를 떨지 않습니다.</div><div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
   }
 
   function findTurnById(id) {
@@ -4654,23 +4640,12 @@
   }
 
   function saveWorkToObsidian(id) {
-    var item = findWorkItem(id);
-    if (!item || !item.result) return;
-    var cfg = loadBrainCfg();
-    var headers = { "Content-Type": "application/json" };
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    var item = findWorkItem(id); if (!item || !item.result) return;
+    var cfg = loadBrainCfg(), headers = { "Content-Type": "application/json" }; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     pushToast("옵시디언에 저장 중…");
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", {
-      method: "POST", headers: headers,
-      body: JSON.stringify({
-        topic: item.question.slice(0, 60),
-        entries: ["[요청] " + item.question, "[담당] " + item.agent + " · " + item.role, "[결과물]\n" + item.result, item.review ? "[독립 검증]\n" + item.review : ""].filter(Boolean)
-      })
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      if (j && j.committed) pushToast("옵시디언 00_Inbox에 저장했습니다.");
-      else if (j && j.markdown) { downloadMarkdownFile(j.filename || "pickle-work.md", j.markdown); pushToast("GitHub 저장은 안 되어 Markdown 파일로 내려받았습니다."); }
-      else throw new Error("저장 실패");
-    }).catch(function () { pushToast("저장에 실패했습니다. 서버 연결을 확인해 주세요."); });
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", { method:"POST", headers:headers, body:JSON.stringify({topic:item.question.slice(0,60),entries:["[요청] "+item.question,"[담당] "+item.agent+" · "+item.role,"[결과물]\n"+item.result,item.review?"[독립 검증]\n"+item.review:""].filter(Boolean)}) })
+      .then(function(r){return r.json();}).then(function(j){if(j&&j.committed)pushToast("옵시디언 00_Inbox에 저장했습니다.");else if(j&&j.markdown){downloadMarkdownFile(j.filename||"pickle-work.md",j.markdown);pushToast("GitHub 저장은 안 되어 Markdown 파일로 내려받았습니다.");}else throw new Error("저장 실패");})
+      .catch(function(){pushToast("저장에 실패했습니다. 서버 연결을 확인해 주세요.");});
   }
 
   function askBrainDuo(text, opts) {
