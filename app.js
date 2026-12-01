@@ -4494,6 +4494,10 @@
     if (cfgBox) cfgBox.hidden = !brainCfgOpen;
     wrap.innerHTML = sel.type === "groupchat" ? groupChatThreadHTML() : brainThreadHTML();
     bindBrainActButtons(wrap);
+    var saveButtons = wrap.querySelectorAll("[data-work-save]");
+    for (var si = 0; si < saveButtons.length; si++) {
+      (function (btn) { btn.addEventListener("click", function () { saveWorkToObsidian(btn.getAttribute("data-work-save")); }); })(saveButtons[si]);
+    }
     if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
   }
 
