@@ -82,8 +82,33 @@
     if (text) { lockErr.textContent = text; lockErr.hidden = false; } else { lockErr.textContent = ""; lockErr.hidden = true; }
   }
 
+  var stageBox = { w: 160, h: 160 };
+  var stageGlow = null;
+  var stageGlowKey = "";
+  var rafId = 0;
+  var frameSeq = 0;
+  var last = nowMs();
+
+  function measureStage() {
+    var el = $("stage");
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    stageBox.w = Math.max(160, Math.floor(r.width));
+    stageBox.h = Math.max(160, Math.floor(r.height));
+  }
+  function shouldAnimate() {
+    return !document.hidden && !document.documentElement.classList.contains("locked");
+  }
+  function ensureLoop() {
+    if (rafId || !shouldAnimate()) return;
+    last = nowMs();
+    rafId = requestAnimationFrame(frame);
+  }
+  document.addEventListener("visibilitychange", ensureLoop);
+
   function showLock(text) {
     document.documentElement.classList.add("locked");
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     lockMessage(text || "");
     if (lockForm) { try { lockForm.reset(); } catch (e) {} }
     if (lockInput) setTimeout(function () { try { lockInput.focus(); } catch (e) {} }, 80);
@@ -92,6 +117,8 @@
   function hideLock() {
     document.documentElement.classList.remove("locked");
     lockMessage("");
+    measureStage();
+    ensureLoop();
   }
 
   /* Apps Script 웹앱에 비밀번호를 보내 실제 검증을 받는다 (인증된 조회 = JSONP) */
@@ -2559,9 +2586,8 @@
   }
 
   function render(tSec, dt) {
-    var rect = stage.getBoundingClientRect();
-    var w = Math.max(160, Math.floor(rect.width));
-    var h = Math.max(160, Math.floor(rect.height));
+    var w = stageBox.w;
+    var h = stageBox.h;
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
     if (canvas.width !== bw || canvas.height !== bh) {
@@ -2580,13 +2606,18 @@
     var oy = Math.round((h - SCENE_H * s) / 2);
     view.s = s; view.ox = ox; view.oy = oy; view.w = w; view.h = h;
 
-    var grd = ctx.createRadialGradient(
-      ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, 40,
-      ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, Math.max(w, h) * 0.62
-    );
-    grd.addColorStop(0, "rgba(70,125,190,.16)");
-    grd.addColorStop(1, "rgba(6,10,16,0)");
-    ctx.fillStyle = grd;
+    var gk = w + "x" + h;
+    if (!stageGlow || stageGlowKey !== gk) {
+      var grd = ctx.createRadialGradient(
+        ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, 40,
+        ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, Math.max(w, h) * 0.62
+      );
+      grd.addColorStop(0, "rgba(70,125,190,.16)");
+      grd.addColorStop(1, "rgba(6,10,16,0)");
+      stageGlow = grd;
+      stageGlowKey = gk;
+    }
+    ctx.fillStyle = stageGlow;
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
@@ -5870,8 +5901,12 @@
       backdrop.hidden = true;
       panel.hidden = false;
     }
+    measureStage();
   }
   window.addEventListener("resize", function () { applyLayout(); });
+  if (typeof ResizeObserver === "function" && stage) {
+    new ResizeObserver(measureStage).observe(stage);
+  }
 
   /* ===================== 13. 데이터 반영 · 부팅 ===================== */
 
@@ -5933,8 +5968,10 @@
     if (isMobile) buildMobileStatus();
   }
 
-  var last = nowMs();
   function frame(ts) {
+    rafId = 0;
+    if (!shouldAnimate()) return;
+    frameSeq++;
     var t = ts || nowMs();
     var dt = Math.min(0.06, Math.max(0.001, (t - last) / 1000));
     last = t;
@@ -5970,7 +6007,7 @@
       }
     }
 
-    requestAnimationFrame(frame);
+    if (shouldAnimate()) rafId = requestAnimationFrame(frame);
   }
 
   /* 작업함 폴링 — 탭이 숨겨진 동안에는 요청을 보내지 않는다.
@@ -6160,7 +6197,8 @@
 
   setupServiceWorker();
   applyLayout();
-  requestAnimationFrame(frame);
+  measureStage();
+  ensureLoop();
   window.__office = {
     ready: true,
     chars: chars,
@@ -6205,7 +6243,8 @@
     stats: function () {
       return {
         fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, greetings: dbgSpawn.greet, pokes: dbgSpawn.poke,
-        liveFx: fxList.length, livePulses: pulseList.length
+        liveFx: fxList.length, livePulses: pulseList.length,
+        frames: frameSeq, animating: !!rafId
       };
     }
   };

@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -151,25 +151,46 @@ async function setupMockRoutes(page) {
   });
 }
 
+let sharedServer = null;
+let sharedUrl = "";
+let sharedBrowser = null;
+
+before(async () => {
+  const started = await startFixtureServer();
+  sharedServer = started.server;
+  sharedUrl = started.url;
+  sharedBrowser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  if (sharedBrowser) await sharedBrowser.close();
+  if (sharedServer) await new Promise(resolve => sharedServer.close(resolve));
+});
+
+async function openContext(viewport = { width: 1280, height: 800 }) {
+  const context = await sharedBrowser.newContext({ viewport, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await setupMockRoutes(page);
+  await page.goto(sharedUrl, { waitUntil: "networkidle" });
+  return { context, page, errors };
+}
+
+async function unlockPage(page) {
+  await page.fill("#lock-input", TEST_PASS);
+  await page.click("#lock-submit");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
+  await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
+  await page.waitForSelector("#boot", { state: "detached" });
+}
+
 test("unlocked office decrypts fixture status, renders canvas, and opens panels cleanly on desktop and mobile", async () => {
-  const { server, url } = await startFixtureServer();
-  const browser = await chromium.launch({ headless: true });
-  try {
-    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-      const context = await browser.newContext({ viewport, serviceWorkers: "block" });
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
-      page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-
-      await setupMockRoutes(page);
-      await page.goto(url, { waitUntil: "networkidle" });
-      await page.fill("#lock-input", TEST_PASS);
-      await page.click("#lock-submit");
-
-      await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
-      await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
-      await page.waitForSelector("#boot", { state: "detached" });
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const { context, page, errors } = await openContext(viewport);
+    try {
+      await unlockPage(page);
 
       const canvasBox = await page.locator("#office").boundingBox();
       assert.ok(canvasBox && canvasBox.width > 100 && canvasBox.height > 100);
@@ -182,10 +203,29 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       await page.waitForSelector("#d-ext-toggle");
 
       assert.deepEqual(errors, []);
+    } finally {
       await context.close();
     }
+  }
+});
+
+test("canvas animation loop pauses while locked and resumes after unlock", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    const lockedStats1 = await page.evaluate(() => window.__office.stats());
+    await page.waitForTimeout(150);
+    const lockedStats2 = await page.evaluate(() => window.__office.stats());
+    assert.equal(lockedStats1.animating, false);
+    assert.equal(lockedStats2.animating, false);
+    assert.equal(lockedStats1.frames, lockedStats2.frames);
+
+    await unlockPage(page);
+    await page.waitForFunction(() => {
+      const s = window.__office.stats();
+      return s.animating === true && s.frames > 0;
+    });
+    assert.deepEqual(errors, []);
   } finally {
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await context.close();
   }
 });
