@@ -3563,8 +3563,11 @@
       paintAvatarCanvas(charById(sel.id));
     } else if (sel.type === "tasks") {
       panelBody.innerHTML = tasksHTML();
-    } else if (sel.type === "brain" || sel.type === "groupchat") {
+    } else if (sel.type === "brain") {
       panelBody.innerHTML = brainHTML();
+      bindBrainPanelEvents();
+    } else if (sel.type === "groupchat") {
+      panelBody.innerHTML = groupChatHTML();
       bindBrainPanelEvents();
     } else if (sel.type === "selfdev") {
       panelBody.innerHTML = selfdevHTML();
@@ -4343,6 +4346,57 @@
     return html;
   }
 
+  function groupChatThreadHTML() {
+    if (!brainTurns.length) {
+      return '<div class="gc-empty"><div class="gc-empty-icon">💬</div><strong>비서실 단체방에 오신 걸 환영합니다.</strong><p>편하게 말을 걸어 주세요. 각자 성격대로 짧게 답장합니다.</p></div>';
+    }
+    var html = '<div class="gc-thread" id="gc-thread">';
+    brainTurns.forEach(function (t) {
+      html += '<section class="gc-turn" data-turn="' + esc(t.id) + '">';
+      html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time) + '</span></div>';
+      var replies = Array.isArray(t.replies) ? t.replies.slice() : [];
+      if (!replies.length) {
+        if (t.gemini) replies.push({ speaker: "gemini", name: "제미나이", text: t.gemini });
+        if (t.groq) replies.push({ speaker: "groq", name: "그록", text: t.groq });
+      }
+      replies.forEach(function (r) {
+        var member = BRAIN_MEMBERS.find(function (m) { return m.id === r.speaker; }) || { id: "assistant", emoji: "🤖", color: "#8b9bb4", name: r.name || "비서", role: "비서" };
+        html += '<div class="gc-agent-row">';
+        html += '<span class="gc-avatar" style="--gc-persona:' + esc(member.color) + '">' + esc(r.emoji || member.emoji) + '</span>';
+        html += '<div class="gc-agent-content"><div class="gc-agent-name">' + esc(r.name || member.name) + '<span>' + esc(r.role || member.role) + '</span></div>';
+        html += '<div class="gc-agent-bubble">' + brainBodyHTML(r.text || "") + '</div></div></div>';
+      });
+      if (!t.done) html += '<div class="gc-typing"><span></span><span></span><span></span> 비서들이 답장 중</div>';
+      (t.memberErrors || []).forEach(function (e) {
+        html += '<div class="gc-error">' + esc(e.name || "비서") + ': ' + esc(e.message || "답장을 받지 못했습니다.") + '</div>';
+      });
+      if (t.error) html += '<div class="gc-error">' + esc(t.error) + '</div>';
+      html += '</section>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function groupChatHTML() {
+    var cfg = loadBrainCfg();
+    var st = brainStatusSummary();
+    var html = '<div class="p-head gc-head">';
+    html += '<span class="p-avatar gc-room-avatar">💬</span>';
+    html += '<div class="p-title"><h2>비서실 단체방</h2><p>8명의 개성 있는 비서 · 짧고 편한 대화</p></div>';
+    html += '<div class="b-head-actions">';
+    html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
+    html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 설정" aria-label="연결 설정">⚙️</button>';
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
+    html += '</div></div>';
+    html += '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 먼저 말을 걸지 않습니다</div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '>';
+    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-lm4j.onrender.com" /></label>';
+    html += '<label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
+    html += '<div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
+    html += '<div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
+    return html;
+  }
+
   function findTurnById(id) {
     for (var i = 0; i < brainTurns.length; i++) if (brainTurns[i].id === id) return brainTurns[i];
     return null;
@@ -4433,7 +4487,7 @@
     }
     var cfgBox = document.getElementById("b-cfg-box");
     if (cfgBox) cfgBox.hidden = !brainCfgOpen;
-    wrap.innerHTML = brainThreadHTML();
+    wrap.innerHTML = sel.type === "groupchat" ? groupChatThreadHTML() : brainThreadHTML();
     bindBrainActButtons(wrap);
     if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
   }
@@ -4632,6 +4686,7 @@
         last_crux: opts.lastCrux || "",
         use_search: true,
         use_obsidian: true,
+        style: sel && sel.type === "groupchat" ? "messenger" : "analysis",
         stream: true
       })
     })
@@ -5947,7 +6002,10 @@
     } else if (route.target === "pickle") {
       issueCommand(route.cleanText);
     } else {
-      askBrainDuo(route.cleanText, { mode: route.deeper ? "deeper" : "chat", round: 1 });
+      askBrainDuo(route.cleanText, {
+        mode: sel && sel.type === "groupchat" ? "messenger" : (route.deeper ? "deeper" : "chat"),
+        round: 1
+      });
     }
   }
 
