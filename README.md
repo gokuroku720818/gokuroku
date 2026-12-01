@@ -109,16 +109,16 @@ HTML5 Canvas에 네 개의 방과 여덟 명의 3D 비서가 살아 움직이고
 입력창의 지시는 화면 연출과 함께 **실제 작업함**에 접수됩니다.
 
 ```
-하단 입력창 ──POST──▶ Google Apps Script 웹앱 ──▶ 구글 시트 'Pickle Office 작업함' Tasks 탭
+하단 입력창 ──CORS POST──▶ Google Apps Script 웹앱 ──▶ 구글 시트 'Pickle Office 작업함' Tasks 탭
                                                           │
-우측 패널 · 말풍선 ◀──25초마다 JSONP GET── 작업함 목록 ◀────┘   (워커가 Reply·Result 기록)
+우측 패널 · 말풍선 ◀──25초마다 CORS GET── 작업함 목록 ◀───┘   (워커가 Reply·Result 기록)
 ```
 
 - 시트: `Pickle Office 작업함` · ID `1CoolLpr9HjT4eKZn55rQ9Q6LK-yn69hdsMMaGhWC7qA` · 탭 `Tasks`
 - 컬럼: `Id | Task | Room | Status | Reply | Result | CreatedAt | UpdatedAt` (`Status` = pending/running/done/failed)
 - 웹앱 주소는 `app.js`의 `TASKS_API` 상수 하나뿐입니다. 시트 권한·API 키는 페이지에 없습니다.
 - 웹앱은 **비밀번호 잠금**이 걸려 있습니다. 읽기는 `pw` 파라미터, 쓰기는 POST 본문 `pw`로 검사하고, 틀리면 `{"ok":false,"error":"unauthorized"}`를 돌려줍니다. 비밀번호 원문은 서버 코드에 없고 SHA-256 해시만 둡니다.
-- 쓰기는 `mode: "no-cors"` POST, 읽기는 JSONP(`?callback=`)라 CORS 설정이 필요 없습니다.
+- 쓰기·읽기 모두 `credentials: "omit"`, `referrerPolicy: "no-referrer"` 기반 CORS `fetch` JSON(`AbortController` 12초 타임아웃)으로 실제 `{"ok":true}` 응답을 검증합니다. (읽기는 `simple` Content-Type / `GET`으로 프리플라이트 없이 동작)
 - `done`이 된 항목은 우측 패널 **최근 결과물**에 뜨고, 누르면 `Reply`·`Result` 전문이 모달로 열립니다.
 - 진행 중(`pending`/`running`) 작업은 담당 방 비서의 말풍선에 `📥 대기 중` / `⚙ 처리 중`으로 표시됩니다.
 - 지시를 처리해 `Reply`·`Result`를 채우는 주체는 정기 액션 `scheduled-actions/pickle-office-task-worker`입니다.
@@ -133,14 +133,14 @@ data/status.enc.json  방·비서·업무·로그 데이터 (PBKDF2 + AES-GCM �
 data/status.json      공개용 안내 placeholder (실데이터 없음)
 index.html            (잠금 화면 포함)
 manifest.json         PWA 매니페스트
-sw.js                 오프라인 캐시 서비스 워커 (캐시 v55 · 새 버전은 배너에서 직접 적용)
+sw.js                 오프라인 캐시 서비스 워커 (캐시 v63 · 새 버전은 배너에서 직접 적용)
 icon*.png, icon.svg   앱 아이콘
 ```
 
 ## 접속 잠금
 
 - 첫 접속 시 전체 화면 잠금 화면이 뜨고, 비밀번호를 넣어야 오피스·작업함이 열립니다.
-- 비밀번호 검증은 Apps Script 웹앱(`?limit=1&pw=`)의 실제 조회 성공 여부로 하고, 통과하면 현재 탭의 `sessionStorage`에만 저장됩니다(기존 `localStorage` 값은 자동 이전 후 삭제).
+- 비밀번호 검증은 Apps Script 웹앱(`?limit=1&pw=`)의 실제 CORS JSON 조회 성공 여부로 하고, 통과하면 현재 탭의 `sessionStorage`에만 저장됩니다(기존 `localStorage` 값은 자동 이전 후 삭제). 브레인 자문 PIN·대화 기록도 탭 `sessionStorage`에만 보관하고 `🔒` 잠금 시 함께 삭제합니다.
 - 상단 `🔒` 버튼을 누르면 저장된 비밀번호를 지우고 잠금 화면으로 돌아갑니다.
 - 현황 데이터는 잠금 해제 시 `data/status.enc.json`을 Web Crypto(PBKDF2-SHA256 150,000회 + AES-GCM)로 복호화합니다.
 - 평문 현황은 이 저장소에 두지 않습니다. 저장소 밖 작업 폴더의 `status.json`을 고친 뒤
@@ -188,7 +188,7 @@ python3 /workspace/scripts/update_pickle_office_status.py \
 - 브라우저 스모크는 잠금 화면 첫 로드, 콘솔/런타임 오류, 데스크톱 및 390px 모바일 가로 넘침을 확인하고, `tests/unlocked-e2e.test.mjs`가 테스트 전용 임시 암호문으로 잠금 해제 후 캔버스·패널 흐름을 검증합니다.
 - 평문 status.json, .env, .config, 비밀키, 회의 원문/노트 경로는 커밋 가드에서 차단합니다. 시크릿 패턴 검사는 기본 탐지 규칙이며 전용 시크릿 스캐너를 대체하지 않습니다.
 - CI는 data/status.enc.json의 AES-GCM-256/PBKDF2-SHA256 봉투 구조와 salt·IV·암호문 길이도 검사합니다. 이는 구조 검사이며 비밀번호를 이용한 실제 복호화 검증은 아닙니다.
-- 브라우저 비밀번호는 탭 세션에만 저장하고 기존 localStorage 비밀번호를 이전·삭제합니다. 복호화된 현황 데이터의 영구 localStorage 캐시도 제거했습니다. 단, Apps Script 인증 검증은 아직 GET 쿼리 방식이므로 URL/로그 노출 가능성이 남아 있습니다.
+- 브라우저 비밀번호·브레인 PIN·대화 기록은 탭 `sessionStorage`에만 저장하고 기존 `localStorage` 잔여 값을 이전·삭제합니다. 복호화된 현황 데이터의 영구 localStorage 캐시도 제거했습니다. 단, Apps Script `doGet` 계약상 인증·작업함 조회는 `GET` 쿼리(`?pw=`)를 유지하므로 요청 URL에 비밀번호가 포함됩니다.
 - 서비스 워커는 필수 캐시 설치 실패 시 후보 캐시를 삭제하고 설치를 실패 처리하며, 앱 전용 캐시만 정리하고, 정상 HTTP 응답만 캐시하며, 현황 암호문 오프라인/5xx 폴백 시 캐시 사본 또는 `503` 응답을 반환합니다.
 - main 직접 푸시/미검증 병합을 실제로 막으려면 GitHub Settings의 main 브랜치 보호에서 Pull Request와 필수 상태 검사(Static + browser safety checks)를 별도로 활성화해야 합니다.
 - 자가발전 스케줄러와 일회성 실행 스크립트는 이 저장소 외부에 있어 이번 저장소 변경 범위에 포함되지 않습니다.

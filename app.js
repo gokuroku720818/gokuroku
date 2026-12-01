@@ -21,6 +21,7 @@
   /* 옛 임시 주소(404/Failed to fetch) — 저장된 설정에 남아 있으면 자동으로 새 주소로 이관 */
   var LEGACY_BRAIN_APIS = ["https://ai-debate-room.onrender.com"];
   var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
+  var BRAIN_PIN_KEY = "jabis-office-brain-pin-v1";
   var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
   var BRAIN_MODE_KEY = "jabis-office-input-mode-v1";
   var TASK_POLL_MS = 25000;
@@ -69,8 +70,17 @@
     try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
   }
   function dropPass() {
-    try { sessionStorage.removeItem(PASS_KEY); } catch (e) {}
-    try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
+    try {
+      sessionStorage.removeItem(PASS_KEY);
+      sessionStorage.removeItem(BRAIN_PIN_KEY);
+      sessionStorage.removeItem(BRAIN_HIST_KEY);
+    } catch (e) {}
+    try {
+      localStorage.removeItem(PASS_KEY);
+      localStorage.removeItem(CACHE_KEY);
+      localStorage.removeItem(BRAIN_HIST_KEY);
+    } catch (e) {}
+    if (Array.isArray(brainTurns)) brainTurns.length = 0;
   }
 
   /* 잠금이 풀렸고 이번 탭에 비밀번호가 있을 때만 바깥 요청을 보낸다. */
@@ -3933,24 +3943,35 @@
 
   function loadBrainCfg() {
     var cfg = { apiUrl: DEFAULT_BRAIN_API, pin: "" };
+    var hadLegacyPin = false;
     try {
       var raw = localStorage.getItem(BRAIN_CFG_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed.apiUrl === "string" && parsed.apiUrl.trim()) cfg.apiUrl = parsed.apiUrl.trim();
-        if (parsed && typeof parsed.pin === "string") cfg.pin = parsed.pin;
+        if (parsed && Object.prototype.hasOwnProperty.call(parsed, "pin")) {
+          hadLegacyPin = true;
+          if (typeof parsed.pin === "string" && parsed.pin) sessionStorage.setItem(BRAIN_PIN_KEY, parsed.pin);
+        }
       }
+      cfg.pin = sessionStorage.getItem(BRAIN_PIN_KEY) || "";
     } catch (e) {}
     var normalized = normalizeBrainApi(cfg.apiUrl);
-    if (normalized !== cfg.apiUrl) {
+    if (normalized !== cfg.apiUrl || hadLegacyPin) {
       cfg.apiUrl = normalized;
-      saveBrainCfg(cfg);   /* 옛 임시 주소로 저장돼 있던 설정을 새 주소로 영구 교체 */
+      saveBrainCfg(cfg);   /* 옛 임시 주소·평문 PIN 설정을 분리 정리 */
     }
     return cfg;
   }
 
   function saveBrainCfg(next) {
-    try { localStorage.setItem(BRAIN_CFG_KEY, JSON.stringify(next)); } catch (e) {}
+    var apiUrl = (next && next.apiUrl) || DEFAULT_BRAIN_API;
+    var pin = next && typeof next.pin === "string" ? next.pin : "";
+    try { localStorage.setItem(BRAIN_CFG_KEY, JSON.stringify({ apiUrl: apiUrl })); } catch (e) {}
+    try {
+      if (pin) sessionStorage.setItem(BRAIN_PIN_KEY, pin);
+      else sessionStorage.removeItem(BRAIN_PIN_KEY);
+    } catch (e) {}
   }
 
   /* URL 쿼리(?brain_api=...)가 있으면 서버 주소를 1회 저장 후 주소창에서 정리 */
@@ -3972,7 +3993,15 @@
 
   function loadBrainHistory() {
     try {
-      var raw = localStorage.getItem(BRAIN_HIST_KEY);
+      var raw = sessionStorage.getItem(BRAIN_HIST_KEY);
+      if (!raw) {
+        var legacy = localStorage.getItem(BRAIN_HIST_KEY);
+        if (legacy) {
+          sessionStorage.setItem(BRAIN_HIST_KEY, legacy);
+          raw = legacy;
+        }
+      }
+      localStorage.removeItem(BRAIN_HIST_KEY);
       var arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr.slice(-20) : [];
     } catch (e) { return []; }
@@ -3990,7 +4019,8 @@
           done: !!t.done, error: t.error || ""
         };
       });
-      localStorage.setItem(BRAIN_HIST_KEY, JSON.stringify(trimmed));
+      sessionStorage.setItem(BRAIN_HIST_KEY, JSON.stringify(trimmed));
+      localStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
   }
 
@@ -6174,12 +6204,17 @@
 
   if (getPass()) {
     /* 저장된 비밀번호가 있으면 서버 검증을 먼저 받고 연다 */
+    if (lockBtn) { lockBtn.disabled = true; lockBtn.textContent = "세션 확인 중…"; }
+    lockMessage("저장된 세션을 확인하고 있습니다…");
     verifyPass(getPass(), function (ok, payload) {
+      try { delete document.documentElement.dataset.reauth; } catch (e) {}
+      if (lockBtn) { lockBtn.disabled = false; lockBtn.textContent = "잠금 해제"; }
       if (ok) { officeStarted = true; startOffice(getPass()); }
       else if (payload === "network" || payload === "timeout") showLock("서버에 연결하지 못했습니다. 비밀번호를 다시 눌러 확인해 주세요.");
       else { dropPass(); showLock("저장된 비밀번호가 만료되었습니다. 다시 입력해 주세요."); }
     });
   } else {
+    try { delete document.documentElement.dataset.reauth; } catch (e) {}
     showLock("");
   }
 

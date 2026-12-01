@@ -336,3 +336,49 @@ test("postTask failure from Apps Script shows error toast instead of false succe
     await context.close();
   }
 });
+
+test("brain PIN and history migrate to sessionStorage and clear on lock", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await context.addInitScript(() => {
+      if (!sessionStorage.getItem("__seeded")) {
+        sessionStorage.setItem("__seeded", "1");
+        localStorage.setItem("jabis-office-brain-cfg-v1", JSON.stringify({
+          apiUrl: "https://ai-debate-room-lm4j.onrender.com",
+          pin: "secret-pin"
+        }));
+        localStorage.setItem("jabis-office-brain-hist-v1", JSON.stringify([
+          { id: "t1", question: "q", done: true }
+        ]));
+      }
+    });
+    await page.goto(sharedUrl, { waitUntil: "networkidle" });
+    await unlockPage(page);
+
+    const afterUnlock = await page.evaluate(() => ({
+      localCfg: JSON.parse(localStorage.getItem("jabis-office-brain-cfg-v1") || "{}"),
+      localHist: localStorage.getItem("jabis-office-brain-hist-v1"),
+      sessionPin: sessionStorage.getItem("jabis-office-brain-pin-v1"),
+      sessionHist: sessionStorage.getItem("jabis-office-brain-hist-v1")
+    }));
+    assert.equal("pin" in afterUnlock.localCfg, false);
+    assert.equal(afterUnlock.localHist, null);
+    assert.equal(afterUnlock.sessionPin, "secret-pin");
+    assert.ok(afterUnlock.sessionHist && afterUnlock.sessionHist.includes("t1"));
+
+    await Promise.all([
+      page.waitForLoadState("networkidle"),
+      page.click("#lock-btn")
+    ]);
+    await page.waitForFunction(() => document.documentElement.classList.contains("locked"));
+    const afterLock = await page.evaluate(() => ({
+      pass: sessionStorage.getItem("jabis-office-pass"),
+      pin: sessionStorage.getItem("jabis-office-brain-pin-v1"),
+      hist: sessionStorage.getItem("jabis-office-brain-hist-v1")
+    }));
+    assert.deepEqual(afterLock, { pass: null, pin: null, hist: null });
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
