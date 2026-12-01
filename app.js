@@ -1396,6 +1396,10 @@
   /* 그라디언트 캐시 — 매 프레임 새로 만들지 않는다(같은 ctx·같은 도형 좌표면 재사용)
      캔버스 그라디언트는 '그릴 때의 변환'을 따르므로 캐릭터가 움직여도 그대로 맞는다. */
   var _gradCache = (typeof WeakMap === "function") ? new WeakMap() : null;
+  function addStops(gr, list) {
+    for (var i = 0; i < list.length; i += 2) gr.addColorStop(list[i], list[i + 1]);
+    return gr;
+  }
   function cachedGrad(g, key, make) {
     if (!_gradCache) return make();
     var m = _gradCache.get(g);
@@ -1458,12 +1462,7 @@
     g.save();
     g.translate(x + 0.6, y + 1.3);
     g.scale(1, 0.34);
-    var shG = cachedGrad(g, pal.look + "|shadow", function () {
-      return g.createRadialGradient(0, 0, 0.3, 0, 0, 12.5);
-    });
-    shG.addColorStop(0, "rgba(2,6,11,.50)");
-    shG.addColorStop(0.52, "rgba(2,6,11,.24)");
-    shG.addColorStop(1, "rgba(2,6,11,0)");
+    var shG = cachedGrad(g, pal.look + "|shadow", function () { return addStops(g.createRadialGradient(0, 0, 0.3, 0, 0, 12.5), [0, "rgba(2,6,11,.50)", 0.52, "rgba(2,6,11,.24)", 1, "rgba(2,6,11,0)"]); });
     g.fillStyle = shG;
     g.beginPath(); g.arc(0, 0, 12.5, 0, Math.PI * 2); g.fill();
     g.restore();
@@ -1483,12 +1482,7 @@
       g.save();
       g.translate(sign * 4.35, sho + 1.0 + (dy || 0));
       g.rotate(ang);
-      var gr = cachedGrad(g, pal.look + "|arm", function () {
-        return g.createLinearGradient(-1.5, 0, 1.5, 0);
-      });
-      gr.addColorStop(0, lightC(pal.shirt, 0.26));
-      gr.addColorStop(0.55, pal.shirt);
-      gr.addColorStop(1, darkC(pal.shirt, 0.30));
+      var gr = cachedGrad(g, pal.look + "|arm", function () { return addStops(g.createLinearGradient(-1.5, 0, 1.5, 0), [0, lightC(pal.shirt, 0.26), 0.55, pal.shirt, 1, darkC(pal.shirt, 0.30)]); });
       g.fillStyle = gr;
       roundRect(g, -1.45, -0.7, 2.9, len, 1.45);
       g.fill();
@@ -1501,11 +1495,7 @@
       roundRect(g, -1.4, len - 1.9, 2.8, 1.15, 0.55);
       g.fill();
       /* 손 */
-      var hg = cachedGrad(g, pal.look + "|hand" + len, function () {
-        return g.createRadialGradient(-0.45, len + 0.2, 0.15, 0, len + 0.55, 1.8);
-      });
-      hg.addColorStop(0, lightC(pal.skin, 0.30));
-      hg.addColorStop(1, darkC(pal.skin, 0.24));
+      var hg = cachedGrad(g, pal.look + "|hand" + len, function () { return addStops(g.createRadialGradient(-0.45, len + 0.2, 0.15, 0, len + 0.55, 1.8), [0, lightC(pal.skin, 0.30), 1, darkC(pal.skin, 0.24)]); });
       g.fillStyle = hg;
       g.beginPath(); g.ellipse(0, len + 0.45, 1.5, 1.55, 0, 0, Math.PI * 2); g.fill();
       g.restore();
@@ -1516,12 +1506,7 @@
       g.save();
       g.translate(bx + swing2 * 1.7, hip + 0.4);
       g.rotate(swing2 * 0.17);
-      var lg = cachedGrad(g, pal.look + "|leg", function () {
-        return g.createLinearGradient(-1.6, 0, 1.6, 0);
-      });
-      lg.addColorStop(0, lightC(pal.pants, 0.18));
-      lg.addColorStop(0.55, pal.pants);
-      lg.addColorStop(1, darkC(pal.pants, 0.34));
+      var lg = cachedGrad(g, pal.look + "|leg", function () { return addStops(g.createLinearGradient(-1.6, 0, 1.6, 0), [0, lightC(pal.pants, 0.18), 0.55, pal.pants, 1, darkC(pal.pants, 0.34)]); });
       g.fillStyle = lg;
       roundRect(g, -1.6, 0, 3.2, 7.0, 1.55);
       g.fill();
@@ -1530,11 +1515,7 @@
       roundRect(g, -1.6, 0, 3.2, 7.0, 1.55);
       g.stroke();
       /* 신발 */
-      var sg2 = cachedGrad(g, pal.look + "|shoe", function () {
-        return g.createLinearGradient(-2, 5.8, 2, 8.8);
-      });
-      sg2.addColorStop(0, lightC(pal.shoe, 0.22));
-      sg2.addColorStop(1, pal.shoe);
+      var sg2 = cachedGrad(g, pal.look + "|shoe", function () { return addStops(g.createLinearGradient(-2, 5.8, 2, 8.8), [0, lightC(pal.shoe, 0.22), 1, pal.shoe]); });
       g.fillStyle = sg2;
       g.beginPath(); g.ellipse(swing2 * 0.85, 7.3, 2.0, 1.4, 0, 0, Math.PI * 2); g.fill();
       /* 하이라이트 */
@@ -1548,12 +1529,7 @@
     if (!sit) { drawLeg(-2.45, sw); drawLeg(2.45, -sw); }
 
     /* ---------- 몸통 ---------- */
-    var tg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|body", function () {
-      return g.createLinearGradient(-4.6, sho - 1.4, 4.6, hip + 1);
-    });
-    tg.addColorStop(0, lightC(pal.shirt, 0.36));
-    tg.addColorStop(0.40, pal.shirt);
-    tg.addColorStop(1, darkC(pal.shirt2 || pal.shirt, 0.24));
+    var tg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|body", function () { return addStops(g.createLinearGradient(-4.6, sho - 1.4, 4.6, hip + 1), [0, lightC(pal.shirt, 0.36), 0.40, pal.shirt, 1, darkC(pal.shirt2 || pal.shirt, 0.24)]); });
     g.fillStyle = tg;
     g.beginPath();
     g.moveTo(-4.9, sho + 1.3);
@@ -1606,25 +1582,14 @@
         g.beginPath(); g.ellipse(RX - 0.35, hy + 0.9, 0.95, 1.35, 0, 0, Math.PI * 2); g.fill();
       }
     }
-    var hgr = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|head", function () {
-      return g.createRadialGradient(-1.7, hy - RY * 0.55, 0.5, -0.4, hy + 0.4, RX * 1.7);
-    });
-    hgr.addColorStop(0, lightC(pal.skin, 0.36));
-    hgr.addColorStop(0.52, pal.skin);
-    hgr.addColorStop(1, darkC(pal.skin, 0.32));
+    var hgr = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|head", function () { return addStops(g.createRadialGradient(-1.7, hy - RY * 0.55, 0.5, -0.4, hy + 0.4, RX * 1.7), [0, lightC(pal.skin, 0.36), 0.52, pal.skin, 1, darkC(pal.skin, 0.32)]); });
     g.fillStyle = hgr;
     headShape(g, hy, RX, RY);
     g.fill();
 
     /* ---------- 머리카락 ---------- */
     function hairGrad() {
-      var hg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|hair", function () {
-        return g.createLinearGradient(-RX, hy - RY * 1.35, RX * 0.8, hy + 1.2);
-      });
-      hg.addColorStop(0, lightC(pal.hair, 0.34));
-      hg.addColorStop(0.55, pal.hair);
-      hg.addColorStop(1, darkC(pal.hair2 || pal.hair, 0.26));
-      return hg;
+      return cachedGrad(g, pal.look + (sit ? "S" : "T") + "|hair", function () { return addStops(g.createLinearGradient(-RX, hy - RY * 1.35, RX * 0.8, hy + 1.2), [0, lightC(pal.hair, 0.34), 0.55, pal.hair, 1, darkC(pal.hair2 || pal.hair, 0.26)]); });
     }
     g.fillStyle = hairGrad();
     /* 정수리를 덮는 기본 캡 (모든 방향 공통) — 피부가 위로 새지 않게 */
@@ -1893,12 +1858,7 @@
       g.stroke();
       (view === "side" ? [-1] : [-1, 1]).forEach(function (s) {
         var ex = s * (RX + 0.45);
-        var cg = cachedGrad(g, pal.look + "|cup" + s, function () {
-          return g.createLinearGradient(ex - 1.6, 0, ex + 1.6, 0);
-        });
-        cg.addColorStop(0, "#e48aa8");
-        cg.addColorStop(0.6, "#c2607f");
-        cg.addColorStop(1, "#8f3f5c");
+        var cg = cachedGrad(g, pal.look + "|cup" + s, function () { return addStops(g.createLinearGradient(ex - 1.6, 0, ex + 1.6, 0), [0, "#e48aa8", 0.6, "#c2607f", 1, "#8f3f5c"]); });
         g.fillStyle = cg;
         g.beginPath(); g.ellipse(ex, hy + 1.05, 1.65, 2.25, 0, 0, Math.PI * 2); g.fill();
         g.fillStyle = "rgba(255,255,255,.35)";
@@ -1912,12 +1872,7 @@
       g.save();
       g.translate(0, py);
       g.rotate(Math.sin(t * 0.6 + ph) * 0.10);
-      var dg = cachedGrad(g, pal.look + "|prism", function () {
-        return g.createLinearGradient(-2.6, -4.4, 2.6, 4.4);
-      });
-      dg.addColorStop(0, "#eaf8ff");
-      dg.addColorStop(0.42, acc);
-      dg.addColorStop(1, "#3a3f9e");
+      var dg = cachedGrad(g, pal.look + "|prism", function () { return addStops(g.createLinearGradient(-2.6, -4.4, 2.6, 4.4), [0, "#eaf8ff", 0.42, acc, 1, "#3a3f9e"]); });
       g.fillStyle = dg;
       g.beginPath();
       g.moveTo(0, -4.3); g.lineTo(2.5, 0); g.lineTo(0, 4.3); g.lineTo(-2.5, 0);
@@ -1942,13 +1897,7 @@
       if (view !== "up") {
         var vy = hy + 0.85;
         g.save();
-        var vg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|visor", function () {
-          return g.createLinearGradient(-RX, vy - 2.2, RX, vy + 2.2);
-        });
-        vg.addColorStop(0, "#0f131b");
-        vg.addColorStop(0.45, "#3d1a10");
-        vg.addColorStop(0.72, "#7d2f16");
-        vg.addColorStop(1, "#11151d");
+        var vg = cachedGrad(g, pal.look + (sit ? "S" : "T") + "|visor", function () { return addStops(g.createLinearGradient(-RX, vy - 2.2, RX, vy + 2.2), [0, "#0f131b", 0.45, "#3d1a10", 0.72, "#7d2f16", 1, "#11151d"]); });
         g.fillStyle = vg;
         g.beginPath();
         if (view === "side") {
@@ -2023,11 +1972,7 @@
       /* 캘린더 배지 */
       g.save();
       g.translate(2.9, sho + 3.0);
-      var bg2 = cachedGrad(g, pal.look + "|badge", function () {
-        return g.createLinearGradient(-1.5, -1.5, 1.5, 1.5);
-      });
-      bg2.addColorStop(0, "#ffe7a3");
-      bg2.addColorStop(1, "#c98b2e");
+      var bg2 = cachedGrad(g, pal.look + "|badge", function () { return addStops(g.createLinearGradient(-1.5, -1.5, 1.5, 1.5), [0, "#ffe7a3", 1, "#c98b2e"]); });
       g.fillStyle = bg2;
       roundRect(g, -1.5, -1.55, 3.0, 3.1, 0.7);
       g.fill();
@@ -2057,12 +2002,7 @@
       /* 기하학 배지 — 네 모서리가 깎인 다이아 */
       g.save();
       g.translate(3.0, sho + 3.0);
-      var dg2 = cachedGrad(g, pal.look + "|badge", function () {
-        return g.createLinearGradient(-1.6, -1.6, 1.6, 1.6);
-      });
-      dg2.addColorStop(0, "#b8ffdf");
-      dg2.addColorStop(0.5, acc);
-      dg2.addColorStop(1, "#0b5a42");
+      var dg2 = cachedGrad(g, pal.look + "|badge", function () { return addStops(g.createLinearGradient(-1.6, -1.6, 1.6, 1.6), [0, "#b8ffdf", 0.5, acc, 1, "#0b5a42"]); });
       g.fillStyle = dg2;
       g.beginPath();
       g.moveTo(0, -1.75); g.lineTo(1.45, -0.55); g.lineTo(0, 1.75); g.lineTo(-1.45, -0.55);
