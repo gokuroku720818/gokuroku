@@ -4531,7 +4531,6 @@
         turn.groqModel = evt.model || "openai/gpt-oss-120b (high)";
         turn.crux = evt.crux || "";
         turn.actionTask = evt.action_task || "";
-        turn.done = true;
         animateBrainCharacters("done");
         blip(920, 0.08);
         }
