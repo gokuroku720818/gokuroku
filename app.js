@@ -2937,7 +2937,8 @@
 
   var tasks = [];
   var tasksLoaded = false;
-  var tasksAt = 0;
+  var tasksAt = 0;        /* 마지막 성공 시각 — 화면에는 이 시각만 '갱신'으로 표시한다 */
+  var tasksFail = 0;      /* 연속 실패 횟수 — 2회부터 '연결 지연'으로 알린다 */
   var seenTaskState = {};
 
   var ROOM_LABEL = { ceo: "대표실", research: "리서치", comms: "일정·통신", lounge: "휴게실" };
@@ -2994,6 +2995,7 @@
       if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
         tasks = payload.tasks;
         tasksLoaded = true;
+        tasksFail = 0;
         tasksAt = Date.now();
         var next = {};
         tasks.forEach(function (t) {
@@ -3009,6 +3011,9 @@
         if (done) done(true, payload);
         return;
       }
+      /* 실패해도 화면은 조용히 옛 시각을 유지한다. 연속 실패는 따로 세어 2회부터 알린다. */
+      tasksFail++;
+      paintTasks();
       if (done) done(false, payload);
     });
   }
@@ -3071,7 +3076,10 @@
     html += '<div class="p-title"><h2>작업함</h2><p>구글 시트 · 실시간 연동</p></div>';
     html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
     html += "</div>";
-    html += '<div class="p-state"><span class="live-dot"></span>' + (tasksLoaded ? "작업함 연결됨" : "작업함 불러오는 중…") + "</div>";
+    var stateText = tasksLoaded
+      ? (tasksFail >= 2 ? "작업함 연결 지연 · " + tasksStamp() + " 기준" : "작업함 연결됨")
+      : "작업함 불러오는 중…";
+    html += '<div class="p-state"><span class="live-dot"></span>' + stateText + "</div>";
     html += '<p class="p-now">' + (open.length ? open.length + "건 처리 대기·진행 중" : "대기 중인 작업이 없습니다") + "</p>";
 
     html += '<div class="p-sec"><h3>처리 중 <span>' + open.length + "</span></h3>";
@@ -3094,7 +3102,7 @@
     }
     html += "</div>";
 
-    html += '<p class="p-foot" id="tasks-foot">' + (tasks.length ? "작업함 " + tasks.length + "건" : "자동 갱신 25초") + "</p>";
+    html += '<p class="p-foot" id="tasks-foot">' + tasksFootText() + "</p>";
     return html;
   }
 
@@ -3115,13 +3123,26 @@
 
   var taskSig = "";
 
+  /* 마지막 성공 시각을 한국 시각 HH:MM으로. 성공 전에는 빈 문자열. */
+  function tasksStamp() {
+    if (!tasksAt) return "";
+    var p = kstParts(new Date(tasksAt));
+    return p ? ((p.hour === "24" ? "00" : p.hour) + ":" + p.minute) : "";
+  }
+
+  /* 현재 시계가 아니라 실제 성공 시각을 쓴다. 실패 중에도 방금 갱신된 것처럼 보이지 않게 한다. */
+  function tasksFootText() {
+    var stamp = tasksStamp();
+    if (!stamp) return tasksFail ? "작업함 연결 지연 · 다시 시도합니다" : "작업함 불러오는 중…";
+    return "작업함 " + tasks.length + "건 · " + stamp + (tasksFail >= 2 ? " 기준 · 연결 지연" : " 갱신");
+  }
+
   function paintTasks() {
     var foot = document.getElementById("tasks-foot");
-    if (foot) {
-      var k = kst();
-      foot.textContent = "작업함 " + tasks.length + "건 · " + pad2(k.h) + ":" + pad2(k.mi) + " 갱신";
-    }
-    var sig = tasks.map(function (t) { return t.Id + ":" + t.Status + ":" + (t.UpdatedAt || ""); }).join("|");
+    if (foot) foot.textContent = tasksFootText();
+    /* 지연 상태가 바뀔 때만 패널을 다시 그린다(1회 실패로 깜빡이지 않게). */
+    var sig = tasks.map(function (t) { return t.Id + ":" + t.Status + ":" + (t.UpdatedAt || ""); }).join("|") +
+      "|f" + (tasksFail >= 2 ? 1 : 0);
     if (sig === taskSig) return;
     taskSig = sig;
     if (sel) renderPanel();
@@ -3170,6 +3191,7 @@
   var panel = $("panel");
   var panelBody = $("panel-body");
   var backdrop = $("backdrop");
+  var panelOpener = null;   /* 패널을 열기 전 포커스 — 닫을 때 여기로 돌려준다 */
 
   function statusOf(id) {
     var ch = charById(id);
@@ -3560,6 +3582,8 @@
   }
 
   function openPanel(target) {
+    var opener = document.activeElement;
+    panelOpener = opener && opener !== document.body && opener !== document.documentElement ? opener : null;
     sel = target;
     panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "debate" || target.type === "selfdev")));
     renderPanel();
@@ -3573,6 +3597,7 @@
   }
 
   function closePanel() {
+    var wasOpen = !panel.hidden || panel.classList.contains("open");
     panel.classList.remove("open");
     panel.classList.remove("brain-wide");
     if (isMobile) {
@@ -3583,6 +3608,14 @@
     }
     sel = null;
     renderPanel();
+    /* 포커스가 패널 안(또는 body)에 남아 있을 때만 연 곳으로 되돌린다. */
+    var back = panelOpener;
+    panelOpener = null;
+    if (!wasOpen || !back || !back.isConnected || typeof back.focus !== "function") return;
+    var active = document.activeElement;
+    if (!active || active === document.body || panel.contains(active)) {
+      try { back.focus(); } catch (e) {}
+    }
   }
 
   var panelBtn = $("panel-btn");
@@ -3635,6 +3668,24 @@
       if (ev.key === "Escape") closeToolsMenu();
     });
   }
+
+  /* ESC — 작업 모달·도구 메뉴가 열려 있으면 각자의 핸들러에 먼저 양보하고,
+     상세 패널은 읽는 중일 때만 닫는다. 입력 중인 초안은 지키기 위해
+     내용이 있는 입력 요소에 포커스가 있으면 닫지 않는다. */
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || ev.isComposing) return;
+    if (taskModal && !taskModal.hidden) return;
+    if (toolsMenu && !toolsMenu.hidden) return;
+    if (panel.hidden && !panel.classList.contains("open")) return;
+    var t = ev.target;
+    var editing = t && t !== panel && panel.contains(t) &&
+      (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    if (editing) {
+      var draft = typeof t.value === "string" ? t.value : (t.textContent || "");
+      if (draft.trim()) return;
+    }
+    closePanel();
+  });
 
   /* 브레인 자문실 패널 버튼 */
   var brainBtn = $("brain-btn");

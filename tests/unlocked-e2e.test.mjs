@@ -383,3 +383,102 @@ test("brain PIN and history migrate to sessionStorage and clear on lock", async 
     await context.close();
   }
 });
+
+test("side panel closes on Escape and returns focus to the button that opened it", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "tasks-btn");
+
+    await page.keyboard.press("Escape");
+    const state = await page.evaluate(() => ({
+      hidden: document.getElementById("panel").hidden,
+      activeId: document.activeElement ? document.activeElement.id : ""
+    }));
+    assert.equal(state.hidden, true, "ESC로 패널이 닫히지 않았습니다");
+    assert.equal(state.activeId, "tasks-btn", "포커스가 연 버튼으로 돌아오지 않았습니다");
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+
+  /* 모바일 바텀시트도 같은 키로 닫히고 백드롭이 함께 사라진다 */
+  const mobile = await openContext({ width: 390, height: 844 });
+  try {
+    await unlockPage(mobile.page);
+    await mobile.page.click("#tasks-btn");
+    await mobile.page.waitForSelector("#panel.open #panel-body [data-task='101']");
+    await mobile.page.keyboard.press("Escape");
+    const state = await mobile.page.evaluate(() => ({
+      open: document.getElementById("panel").classList.contains("open"),
+      backdrop: document.getElementById("backdrop").hidden
+    }));
+    assert.equal(state.open, false, "모바일 바텀시트가 ESC로 닫히지 않았습니다");
+    assert.equal(state.backdrop, true, "닫힌 뒤 백드롭이 남아 있습니다");
+    assert.deepEqual(mobile.errors, []);
+  } finally {
+    await mobile.context.close();
+  }
+});
+
+test("Escape keeps a panel open while the user is composing a non-empty draft", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#debate-btn");
+    await page.click("#d-ext-toggle");
+    await page.waitForSelector("#d-ext-text");
+    await page.focus("#d-ext-text");
+    await page.fill("#d-ext-text", "작성 중 초안");
+
+    await page.keyboard.press("Escape");
+    const state = await page.evaluate(() => ({
+      hidden: document.getElementById("panel").hidden,
+      activeId: document.activeElement ? document.activeElement.id : "",
+      draft: document.getElementById("d-ext-text")?.value || ""
+    }));
+    assert.equal(state.hidden, false, "입력 중인 초안이 있는데 ESC가 패널을 닫았습니다");
+    assert.equal(state.activeId, "d-ext-text");
+    assert.equal(state.draft, "작성 중 초안");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("tasks panel keeps the last success time and reports a stalled connection after two failures", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    const first = await page.textContent("#tasks-foot");
+    assert.match(first, /작업함 1건 · \d{2}:\d{2} 갱신$/);
+
+    const failHandler = route => route.fulfill({
+      status: 500,
+      contentType: "application/json; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ ok: false })
+    });
+    await page.route("https://script.google.com/**", failHandler);
+    await page.click("#refresh-btn");
+    await page.waitForTimeout(400);
+    await page.click("#refresh-btn");
+    await page.waitForFunction(() => /기준 · 연결 지연/.test(document.getElementById("tasks-foot").textContent), null, { timeout: 5000 });
+    const stalled = await page.textContent("#tasks-foot");
+    assert.match(stalled, /작업함 1건 · \d{2}:\d{2} 기준 · 연결 지연$/);
+    assert.match(await page.textContent("#panel-body .p-state"), /작업함 연결 지연/);
+
+    await page.unroute("https://script.google.com/**", failHandler);
+    await page.click("#refresh-btn");
+    await page.waitForFunction(() => /작업함 연결됨/.test(document.getElementById("panel-body .p-state").textContent), null, { timeout: 5000 });
+    assert.match(await page.textContent("#tasks-foot"), /작업함 1건 · \d{2}:\d{2} 갱신$/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
