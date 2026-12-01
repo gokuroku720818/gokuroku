@@ -1,7 +1,7 @@
 {
-  "name": "피클 비서실 — Pickle Office",
+  "name": "자비스 비서실 — 픽셀 오피스",
   "short_name": "비서실",
-  "description": "피클에게 직접 대화하고 업무를 맡기는 개인 AI 비서실.",
+  "description": "오공 님의 비서실 — 2D 픽셀 아트 가상 오피스에서 여덟 명의 비서·자문진이 일하는 모습을 보고 업무를 지시하는 게임형 현황판.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./index.html",
