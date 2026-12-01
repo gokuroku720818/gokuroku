@@ -4889,7 +4889,7 @@
       full: turn.full || turn.short,
       time: hhmm()
     });
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
   }
 
   function debatePump() {
@@ -4978,7 +4978,7 @@
     d.pendingApi = false;
     debateQueue(fieldNoteTurn());
     debateQueue(debateCloseTurn());
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
   }
 
   function debateApiPrompt(topic) {
@@ -5145,7 +5145,7 @@
     debateGather(function () {
       if (d.id !== id) return;
       d.phase = "talk";
-      if (sel && sel.type === "debate") renderPanel();
+      if (sel && sel.type === "debate") refreshDebatePanel();
     });
     return true;
   }
@@ -5207,7 +5207,7 @@
     }
     addLive("⇄ 외부 AI · " + clean + " — " + short.slice(0, 30), "debate");
     pushToast("⇄ " + clean + " 답변을 회의록에 등록했습니다");
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
     return true;
   }
 
@@ -5307,7 +5307,7 @@
     clearTimeout(d.apiTimer);
     debateQueue(fieldNoteTurn());
     debateQueue(debateCloseTurn());
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
   }
 
   /* "우리 비서들 이어서 반박/토론" 버튼 */
@@ -5337,7 +5337,7 @@
     if (ids.indexOf("claude") >= 0) debateQueue(externalReactTurn("claude", ext));
     if (ids.indexOf("chatgpt") >= 0) debateQueue(externalReactTurn("chatgpt", ext));
     askBrainForExternal(ext);
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
     return true;
   }
 
@@ -5388,7 +5388,7 @@
     });
     addLive("👏 토론 결론 · " + d.conclusion.slice(0, 40), "debate");
     if (d.apiModel) d.apiNote = d.apiNote || ("브레인 모델 · " + d.apiModel);
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
     setTimeout(function () { endDebate("정리 완료"); }, 2700);
   }
 
@@ -5409,7 +5409,7 @@
       ch.nextThink = nowMs() + 900 + Math.random() * 1800;
       ch.nextGreet = nowMs() + 4000;
     });
-    if (sel && sel.type === "debate") renderPanel();
+    if (sel && sel.type === "debate") refreshDebatePanel();
     scheduleAutoDebate(false);
   }
 
@@ -5418,7 +5418,7 @@
     var d = debate;
     if (d.active) {
       pushToast("이미 사내 토론이 진행 중입니다");
-      if (sel && sel.type === "debate") renderPanel();
+      if (sel && sel.type === "debate") refreshDebatePanel();
       return false;
     }
     var raw = String(topic == null ? "" : topic).trim();
@@ -5459,7 +5459,8 @@
     addLive("[토론] " + title.slice(0, 34) + " — " + d.parts.map(function (c) { return c.name; }).join(", "), "debate");
     if (source === "manual") {
       pushToast("🗣️ 사내 토론 시작 · " + title.slice(0, 30));
-      openPanel({ type: "debate", id: "debate" });
+      if (sel && sel.type === "debate") refreshDebatePanel();
+      else openPanel({ type: "debate", id: "debate" });
     }
     blip(700, 0.06);
 
@@ -5509,20 +5510,12 @@
     return "💬 릴레이 토론 " + d.turns.length + "턴 진행 중";
   }
 
-  function debateHTML() {
-    var d = debate;
-    var html = "";
-    html += '<div class="p-head">';
-    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🗣️</span>';
-    html += '<div class="p-title"><h2>사내 토론 회의록</h2><p>' + esc(debatePhaseLabel()) + '</p></div>';
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += "</div>";
-    html += '<div class="p-state' + (d.active ? "" : " idle") + '"><span class="live-dot"></span>' + esc(
+  function debateLiveHTML(d) {
+    var html = '<div class="p-state' + (d.active ? "" : " idle") + '"><span class="live-dot"></span>' + esc(
       d.active
         ? (d.pendingApi ? "브레인 듀오 답변 대기 · 캐릭터가 워밍업 중" : (d.phase === "gather" ? "휴게실로 모이는 중" : "비서들이 실시간으로 토론 중"))
         : "새 주제로 토론을 시작할 수 있습니다"
     ) + "</div>";
-
     if (d.topic) {
       html += '<div class="d-topic"><span class="d-topic-k">주제</span><strong>' + esc(d.topic) + "</strong>";
       if (d.venue) html += '<span class="d-venue">📍 ' + esc(d.venue.label) + "</span>";
@@ -5535,10 +5528,8 @@
         html += "</div>";
       }
     }
-
     if (d.turns.length) {
-      html += '<div class="p-sec"><h3>토론 타임라인 <span>' + d.turns.length + "</span></h3>";
-      html += '<div class="d-log">';
+      html += '<div class="p-sec"><h3>토론 타임라인 <span>' + d.turns.length + '</span></h3><div class="d-log">';
       d.turns.forEach(function (t) {
         var ch = debateChar(t.who);
         var col = ch ? (ch.pal.accent || ch.pal.hair) : "#8fd3ff";
@@ -5554,18 +5545,37 @@
     } else if (d.active) {
       html += '<p class="d-empty">비서들이 회의 자리로 걸어오는 중입니다…</p>';
     }
-
     if (d.apiNote) html += '<p class="d-note">⚠ ' + esc(d.apiNote) + "</p>";
+    return html;
+  }
 
-    /* ── 외부 AI 답 옮기기 (붙여넣기 합동 토론) ── */
+  function debateFootHTML(d) {
+    if (d.active) return '<p class="d-wait">토론이 끝나면 회의록과 결론이 여기에 정리됩니다.</p>';
+    var html = '<div class="d-actions"><button type="button" class="b-act" data-dact="again">🔁 같은 주제로 다시 토론</button></div>';
+    html += '<div class="d-form"><label for="d-topic">토론 주제</label>';
+    html += '<input id="d-topic" type="text" maxlength="80" placeholder="예) AI 반도체 vs 빅테크, 어디에 베팅할까?" autocomplete="off" />';
+    html += '<div class="d-form-row"><button type="button" class="b-mini-btn primary" id="d-start">🗣️ 토론 시작</button><button type="button" class="b-mini-btn" id="d-random">🎲 추천 주제</button></div>';
+    html += '<div class="d-sugs">';
+    debateShuffle(DEBATE_TOPICS.slice()).slice(0, 3).forEach(function (b) {
+      html += '<button type="button" class="d-sug" data-dtopic="' + esc(b.title) + '">' + esc(b.title) + "</button>";
+    });
+    return html + "</div></div>";
+  }
+
+  function debateHTML() {
+    var d = debate;
+    var html = '<div class="p-head"><span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🗣️</span>';
+    html += '<div class="p-title"><h2>사내 토론 회의록</h2><p id="d-phase-sub">' + esc(debatePhaseLabel()) + "</p></div>";
+    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button></div>';
+    html += '<div id="d-live-area">' + debateLiveHTML(d) + "</div>";
+
     var extCount = (d.ext || []).length;
     html += '<div class="p-sec d-ext-sec">';
-    html += '<h3>⇄ 외부 AI 답 옮기기' + (extCount ? " <span>" + extCount + "</span>" : "") + "</h3>";
+    html += '<h3>⇄ 외부 AI 답 옮기기 <span id="d-ext-count"' + (extCount ? "" : " hidden") + ">" + (extCount || "") + "</span></h3>";
     html += '<p class="d-ext-hint">다른 AI(클로드·챗GPT·퍼플렉시티 등)가 쓴 답변을 그대로 붙여넣으면 <b>회의록에 외부 발언</b>으로 들어가고, 이어서 우리 비서들이 반박·보완합니다.' + (d.active ? "" : " (등록 시 새 합동 토론이 열립니다)") + "</p>";
     html += '<button type="button" class="b-act" id="d-ext-toggle">' + (extDraft.open ? "▾ 입력 창 닫기" : "⇄ 외부 AI 답 옮기기") + "</button>";
     html += '<div class="d-form" id="d-ext-form"' + (extDraft.open ? "" : " hidden") + ">";
-    html += '<label for="d-ext-name">외부 AI</label>';
-    html += '<select id="d-ext-name">';
+    html += '<label for="d-ext-name">외부 AI</label><select id="d-ext-name">';
     EXTERNAL_AI_PRESETS.forEach(function (o) {
       html += '<option value="' + esc(o.key) + '"' + (extDraft.name === o.key ? " selected" : "") + ">" + esc(o.label) + "</option>";
     });
@@ -5574,40 +5584,17 @@
     html += '<label for="d-ext-text">답변 붙여넣기</label>';
     html += '<textarea id="d-ext-text" rows="5" maxlength="6000" placeholder="외부 AI가 쓴 답변을 그대로 붙여넣으세요 (최대 6,000자). 예) 결론부터 말하면 …">' + esc(extDraft.text || "") + "</textarea>";
     html += '<label class="d-ext-check"><input type="checkbox" id="d-ext-auto"' + (extDraft.auto ? " checked" : "") + ' /> 등록 후 자동으로 우리 비서들 이어서 토론</label>';
-    html += '<div class="d-form-row">';
-    html += '<button type="button" class="b-mini-btn primary" id="d-ext-add">📥 회의록에 등록</button>';
-    html += '<button type="button" class="b-mini-btn" id="d-ext-reply">🗣️ 우리 비서들 이어서 반박/토론</button>';
-    html += "</div>";
-    html += '<p class="d-ext-hint">⚠ 실명·연락처 같은 개인정보는 붙여넣지 마세요. 이 페이지는 공개 주소입니다.</p>';
-    html += "</div></div>";
-
-    if (!d.active) {
-      html += '<div class="d-actions">';
-      html += '<button type="button" class="b-act" data-dact="again">🔁 같은 주제로 다시 토론</button>';
-      html += "</div>";
-      html += '<div class="d-form">';
-      html += '<label for="d-topic">토론 주제</label>';
-      html += '<input id="d-topic" type="text" maxlength="80" placeholder="예) AI 반도체 vs 빅테크, 어디에 베팅할까?" autocomplete="off" />';
-      html += '<div class="d-form-row">';
-      html += '<button type="button" class="b-mini-btn primary" id="d-start">🗣️ 토론 시작</button>';
-      html += '<button type="button" class="b-mini-btn" id="d-random">🎲 추천 주제</button>';
-      html += "</div>";
-      html += '<div class="d-sugs">';
-      debateShuffle(DEBATE_TOPICS.slice()).slice(0, 3).forEach(function (b) {
-        html += '<button type="button" class="d-sug" data-dtopic="' + esc(b.title) + '">' + esc(b.title) + "</button>";
-      });
-      html += "</div></div>";
-    } else {
-      html += '<p class="d-wait">토론이 끝나면 회의록과 결론이 여기에 정리됩니다.</p>';
-    }
-
+    html += '<div class="d-form-row"><button type="button" class="b-mini-btn primary" id="d-ext-add">📥 회의록에 등록</button><button type="button" class="b-mini-btn" id="d-ext-reply">🗣️ 우리 비서들 이어서 반박/토론</button></div>';
+    html += '<p class="d-ext-hint">⚠ 실명·연락처 같은 개인정보는 붙여넣지 마세요. 이 페이지는 공개 주소입니다.</p></div></div>';
+    html += '<div id="d-foot-wrap" data-active="' + (d.active ? "1" : "0") + '">' + debateFootHTML(d) + "</div>";
     html += '<p class="p-foot">자비스 사회 · 리서치 데이터 · 제미나이 Pro 전략 · 그록 120B 반박 · 클로드 전제 · 챗GPT 정리</p>';
     return html;
   }
 
-  function bindDebatePanelEvents() {
-    var startBtn = document.getElementById("d-start");
-    var inputEl = document.getElementById("d-topic");
+  function bindDebateFootEvents(root) {
+    var box = root || panelBody;
+    var startBtn = box.querySelector("#d-start");
+    var inputEl = box.querySelector("#d-topic");
     if (startBtn) startBtn.addEventListener("click", function () {
       var v = inputEl ? inputEl.value.trim() : "";
       if (!v) { pushToast("주제를 입력하거나 추천 주제를 골라 주세요"); if (inputEl) inputEl.focus(); return; }
@@ -5616,15 +5603,15 @@
     if (inputEl) inputEl.addEventListener("keydown", function (e) {
       if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); if (startBtn) startBtn.click(); }
     });
-    var rnd = document.getElementById("d-random");
+    var rnd = box.querySelector("#d-random");
     if (rnd) rnd.addEventListener("click", function () { startDebate(pick(DEBATE_TOPICS).title, { source: "manual" }); });
-    var sug = panelBody.querySelectorAll("[data-dtopic]");
+    var sug = box.querySelectorAll("[data-dtopic]");
     for (var i = 0; i < sug.length; i++) {
       (function (b) {
         b.addEventListener("click", function () { startDebate(b.getAttribute("data-dtopic"), { source: "manual" }); });
       })(sug[i]);
     }
-    var acts = panelBody.querySelectorAll("[data-dact]");
+    var acts = box.querySelectorAll("[data-dact]");
     for (var j = 0; j < acts.length; j++) {
       (function (b) {
         b.addEventListener("click", function () {
@@ -5632,6 +5619,35 @@
         });
       })(acts[j]);
     }
+  }
+
+  function refreshDebatePanel() {
+    if (!sel || sel.type !== "debate") return;
+    var live = document.getElementById("d-live-area");
+    if (!live) { renderPanel(); return; }
+    var inner = panel.querySelector(".panel-inner") || panel;
+    var nearBottom = !inner || (inner.scrollHeight - inner.scrollTop - inner.clientHeight < 80);
+    var sub = document.getElementById("d-phase-sub");
+    if (sub) sub.textContent = debatePhaseLabel();
+    live.innerHTML = debateLiveHTML(debate);
+    var extCnt = document.getElementById("d-ext-count");
+    if (extCnt) {
+      var c = (debate.ext || []).length;
+      extCnt.textContent = c ? String(c) : "";
+      extCnt.hidden = !c;
+    }
+    var footWrap = document.getElementById("d-foot-wrap");
+    var nextActive = debate.active ? "1" : "0";
+    if (footWrap && footWrap.getAttribute("data-active") !== nextActive) {
+      footWrap.setAttribute("data-active", nextActive);
+      footWrap.innerHTML = debateFootHTML(debate);
+      bindDebateFootEvents(footWrap);
+    }
+    if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
+  }
+
+  function bindDebatePanelEvents() {
+    bindDebateFootEvents(panelBody);
     var inner = panel.querySelector(".panel-inner");
     if (inner && debate.turns.length) setTimeout(function () { inner.scrollTop = inner.scrollHeight; }, 20);
 
