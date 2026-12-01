@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const ALLOWED_EXACT = new Set([
   "README.md", "index.html", "app.js", "styles.css", "sw.js",
@@ -101,4 +103,4 @@ function main() {
   }
   console.log(`변경 파일 ${paths.length}개: 허용 목록 및 기본 시크릿 패턴 검사 통과`);
 }
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

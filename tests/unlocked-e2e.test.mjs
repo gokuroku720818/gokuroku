@@ -1,0 +1,191 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const TEST_PASS = "test-e2e-pass";
+const mime = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml", ".png": "image/png"
+};
+
+function encryptStatusFixture(payload, password = TEST_PASS) {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const iter = 150000;
+  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const plaintext = JSON.stringify(payload);
+  const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
+  return {
+    v: 1,
+    alg: "AES-GCM-256",
+    kdf: "PBKDF2-SHA256",
+    iter,
+    salt: salt.toString("base64"),
+    iv: iv.toString("base64"),
+    ct: ct.toString("base64"),
+    generatedAt: payload.generatedAt
+  };
+}
+
+function buildDummyStatus() {
+  const now = new Date().toISOString();
+  return {
+    generatedAt: now,
+    agent: { name: "자비스", state: "가동 중" },
+    agents: [
+      { id: "jarvis", name: "자비스", role: "비서실장", room: "ceo" },
+      { id: "research", name: "리서치 비서", role: "자료조사", room: "research" },
+      { id: "comms", name: "일정 비서", role: "일정·통신", room: "comms" },
+      { id: "care", name: "케어 비서", role: "지원·케어", room: "lounge" },
+      { id: "gemini", name: "제미나이 Pro", role: "수석 전략 고문", room: "research" },
+      { id: "groq", name: "그록 120B", role: "레드팀 고문", room: "lounge" },
+      { id: "claude", name: "클로드", role: "전제·리스크 고문", room: "research" },
+      { id: "chatgpt", name: "챗GPT", role: "실행 정리 고문", room: "lounge" }
+    ],
+    rooms: [
+      { id: "ceo", name: "① 대표실", icon: "👔", status: "active", statusLabel: "가동 중", now: "업무 조율 중", tasks: [], logs: [], outputs: [] },
+      { id: "research", name: "② 리서치·자료조사실", icon: "📊", status: "active", statusLabel: "조사 중", now: "시장 지표 확인", tasks: [], logs: [], outputs: [] },
+      { id: "comms", name: "③ 일정·통신실", icon: "📅", status: "scheduled", statusLabel: "대기", now: "일정 점검", tasks: [], logs: [], outputs: [] },
+      { id: "lounge", name: "④ 휴게실", icon: "☕", status: "standby", statusLabel: "충전", now: "휴식 중", tasks: [], logs: [], outputs: [] }
+    ],
+    timeline: [
+      { time: "09:00", room: "research", text: "테스트 현황 점검 완료" }
+    ],
+    selfImprovements: {
+      updatedAt: now,
+      meetings: [
+        {
+          round: 1,
+          title: "테스트 자가발전 회차",
+          startedAt: now,
+          finishedAt: now,
+          agenda: "잠금 해제 후 UI 검증",
+          participants: [{ name: "제미나이", model: "gemini-3.8-flash" }],
+          summary: ["모의 현황 복호화 성공"],
+          decisions: [{ what: "E2E 스모크 검증", file: "tests/unlocked-e2e.test.mjs", criteria: "콘솔 에러 0건" }],
+          commits: ["0000000"],
+          notes: "### 테스트 회의록\n- 정상 복호화 확인"
+        }
+      ]
+    }
+  };
+}
+
+async function startFixtureServer() {
+  const envelope = JSON.stringify(encryptStatusFixture(buildDummyStatus()));
+  const server = createServer(async (req, res) => {
+    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
+    if (pathname === "/data/status.enc.json") {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(envelope);
+      return;
+    }
+    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    const file = normalize(join(root, relative));
+    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end("not found");
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  return { server, url: `http://127.0.0.1:${server.address().port}/` };
+}
+
+async function setupMockRoutes(page) {
+  const tasks = [
+    {
+      Id: 101,
+      Task: "모의 작업함 테스트 항목",
+      Room: "research",
+      Status: "done",
+      Reply: "테스트 확인 완료",
+      Result: "결과물 본문",
+      CreatedAt: "2026-12-01 09:00:00",
+      UpdatedAt: "2026-12-01 09:05:00"
+    }
+  ];
+  await page.route("https://script.google.com/**", async route => {
+    const req = route.request();
+    const u = new URL(req.url());
+    const cb = u.searchParams.get("callback");
+    const pw = u.searchParams.get("pw") || "";
+    let payload;
+    if (req.method() === "POST") {
+      let body = {};
+      try { body = JSON.parse(req.postData() || "{}"); } catch {}
+      payload = body.pw === TEST_PASS ? { ok: true, id: 102 } : { ok: false, error: "unauthorized" };
+    } else {
+      payload = pw === TEST_PASS ? { ok: true, tasks } : { ok: false, error: "unauthorized" };
+    }
+    const json = JSON.stringify(payload);
+    if (cb) {
+      await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: `${cb}(${json});` });
+    } else {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: json
+      });
+    }
+  });
+  await page.route("https://ai-debate-room-lm4j.onrender.com/**", async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)" })
+    });
+  });
+}
+
+test("unlocked office decrypts fixture status, renders canvas, and opens panels cleanly on desktop and mobile", async () => {
+  const { server, url } = await startFixtureServer();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      const context = await browser.newContext({ viewport, serviceWorkers: "block" });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+
+      await setupMockRoutes(page);
+      await page.goto(url, { waitUntil: "networkidle" });
+      await page.fill("#lock-input", TEST_PASS);
+      await page.click("#lock-submit");
+
+      await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
+      await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
+      await page.waitForSelector("#boot", { state: "detached" });
+
+      const canvasBox = await page.locator("#office").boundingBox();
+      assert.ok(canvasBox && canvasBox.width > 100 && canvasBox.height > 100);
+
+      await page.click("#selfdev-btn");
+      await page.waitForSelector("#panel-body .sd-meet");
+      await page.click("#tasks-btn");
+      await page.waitForSelector("#panel-body [data-task='101']");
+      await page.click("#debate-btn");
+      await page.waitForSelector("#d-ext-toggle");
+
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
