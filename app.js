@@ -43,7 +43,6 @@
 
   /* ===================== 0-b. 접속 잠금 · 비밀번호 ===================== */
 
-  var authSeq = 0;
   var lockForm = null, lockInput = null, lockBtn = null, lockErr = null;
   var lockBusy = false;
   var officeStarted = false;
@@ -121,34 +120,44 @@
     ensureLoop();
   }
 
-  /* Apps Script 웹앱에 비밀번호를 보내 실제 검증을 받는다 (인증된 조회 = JSONP) */
-  function verifyPass(pw, done) {
-    if (!TASKS_API) { done(false, "offline"); return; }
-    var name = "__officeAuth" + (++authSeq);
-    var script = document.createElement("script");
+  function fetchTasksJson(url, options, done) {
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timedOut = false;
     var finished = false;
-    var timer = setTimeout(function () { finish(false, "timeout"); }, 12000);
-
-    function cleanup() {
-      clearTimeout(timer);
-      try { delete window[name]; } catch (e) { window[name] = undefined; }
-      if (script.parentNode) script.parentNode.removeChild(script);
-    }
     function finish(ok, payload) {
       if (finished) return;
       finished = true;
-      cleanup();
-      done(ok, payload);
+      clearTimeout(timer);
+      if (done) done(ok, payload);
     }
+    var timer = setTimeout(function () {
+      timedOut = true;
+      if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+      finish(false, "timeout");
+    }, 12000);
+    var opts = { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" };
+    if (ctrl) opts.signal = ctrl.signal;
+    if (options) {
+      for (var k in options) if (Object.prototype.hasOwnProperty.call(options, k)) opts[k] = options[k];
+    }
+    try {
+      fetch(url, opts)
+        .then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); })
+        .then(function (j) { finish(true, j); })
+        .catch(function () { finish(false, timedOut ? "timeout" : "network"); });
+    } catch (e) {
+      finish(false, "network");
+    }
+  }
 
-    window[name] = function (payload) {
-      if (payload && payload.ok === true && payload.tasks) finish(true, payload);
-      else finish(false, (payload && payload.error) || "unauthorized");
-    };
-    script.onerror = function () { finish(false, "network"); };
-    script.src = TASKS_API + "?limit=1&pw=" + encodeURIComponent(pw) +
-      "&callback=" + name + "&t=" + Date.now();
-    document.head.appendChild(script);
+  /* Apps Script 웹앱에 비밀번호를 보내 실제 검증을 받는다 (CORS fetch JSON) */
+  function verifyPass(pw, done) {
+    if (!TASKS_API) { done(false, "offline"); return; }
+    fetchTasksJson(TASKS_API + "?limit=1&pw=" + encodeURIComponent(pw) + "&t=" + Date.now(), null, function (ok, payload) {
+      if (!ok) { done(false, payload); return; }
+      if (payload && payload.ok === true && Array.isArray(payload.tasks)) done(true, payload);
+      else done(false, (payload && payload.error) || "unauthorized");
+    });
   }
 
   /* Web Crypto — PBKDF2(SHA-256) + AES-GCM. scripts/encrypt_pickle_office_status.py 와 같은 형식 */
@@ -2920,7 +2929,6 @@
   var tasksLoaded = false;
   var tasksAt = 0;
   var seenTaskState = {};
-  var taskSeq = 0;
 
   var ROOM_LABEL = { ceo: "대표실", research: "리서치", comms: "일정·통신", lounge: "휴게실" };
 
@@ -2969,24 +2977,11 @@
     return null;
   }
 
-  /* JSONP로 읽는다 — CORS 프리플라이트 없이 어떤 브라우저에서도 동작 */
+  /* CORS fetch로 읽는다 — 응답 상태를 직접 확인해 오류를 구분한다 */
   function loadTasks(done) {
     if (!TASKS_API) { if (done) done(false); return; }
-    var name = "__officeTasks" + (++taskSeq);
-    var script = document.createElement("script");
-    var finished = false;
-    var timer = setTimeout(function () { finish(false); }, 12000);
-
-    function cleanup() {
-      clearTimeout(timer);
-      try { delete window[name]; } catch (e) { window[name] = undefined; }
-      if (script.parentNode) script.parentNode.removeChild(script);
-    }
-    function finish(ok, payload) {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      if (ok && payload && payload.tasks) {
+    fetchTasksJson(TASKS_API + "?limit=" + TASK_LIMIT + "&pw=" + encodeURIComponent(getPass()) + "&t=" + Date.now(), null, function (ok, payload) {
+      if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
         tasks = payload.tasks;
         tasksLoaded = true;
         tasksAt = Date.now();
@@ -3001,31 +2996,24 @@
         });
         seenTaskState = next;
         paintTasks();
+        if (done) done(true, payload);
+        return;
       }
-      if (done) done(ok, payload);
-    }
-
-    window[name] = function (payload) { finish(true, payload); };
-    script.onerror = function () { finish(false); };
-    script.src = TASKS_API + "?limit=" + TASK_LIMIT + "&callback=" + name +
-      "&pw=" + encodeURIComponent(getPass()) + "&t=" + Date.now();
-    document.head.appendChild(script);
+      if (done) done(false, payload);
+    });
   }
 
-  /* 쓰기는 no-cors POST — 응답은 못 읽고, 등록 여부는 폴링으로 확인한다 */
+  /* 쓰기는 simple Content-Type CORS POST로 보내고 JSON 응답의 ok 여부를 검증한다 */
   function postTask(text, roomId, done) {
     if (!TASKS_API) { if (done) done(false); return; }
     var body = JSON.stringify({ task: text, room: roomId || "ceo", pw: getPass() });
-    try {
-      fetch(TASKS_API, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: body
-      }).then(function () { if (done) done(true); }).catch(function () { if (done) done(false); });
-    } catch (e) {
-      if (done) done(false);
-    }
+    fetchTasksJson(TASKS_API, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: body
+    }, function (ok, payload) {
+      if (done) done(!!(ok && payload && payload.ok === true), payload);
+    });
   }
 
   function taskLogs(roomId) {
