@@ -276,3 +276,29 @@ test("debate panel preserves #d-ext-text focus and draft value while debate turn
     await context.close();
   }
 });
+
+test("brain panel preserves #b-pin focus and draft value while brain stream updates", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#brain-btn");
+    await page.click("#b-cfg-btn");
+    await page.waitForSelector("#b-pin");
+    await page.focus("#b-pin");
+    await page.fill("#b-pin", "draft-pin");
+    await page.evaluate(() => {
+      document.getElementById("cmd-input").value = "@브레인 테스트 질문";
+      document.getElementById("cmd-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    });
+    await page.waitForSelector("#b-thread .b-card.groq .b-body", { timeout: 10000 });
+    const state = await page.evaluate(() => ({
+      activeId: document.activeElement ? document.activeElement.id : "",
+      pinValue: document.getElementById("b-pin")?.value || ""
+    }));
+    assert.equal(state.activeId, "b-pin");
+    assert.equal(state.pinValue, "draft-pin");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

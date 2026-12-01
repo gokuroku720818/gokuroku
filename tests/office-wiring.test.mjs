@@ -99,3 +99,8 @@ test("토론 패널은 부분 갱신 함수로 입력 포커스를 유지한다"
   assert.match(app, /function refreshDebatePanel\(/);
   assert.match(bodyOf(app, "function debateHTML("), /id="d-live-area"/);
 });
+
+test("브레인 패널은 부분 갱신 함수로 설정 입력 포커스를 유지한다", () => {
+  assert.match(app, /function refreshBrainPanel\(/);
+  assert.match(bodyOf(app, "function brainHTML("), /id="b-thread-wrap"/);
+});
