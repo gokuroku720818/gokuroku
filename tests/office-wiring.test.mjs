@@ -116,3 +116,14 @@ test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 
     assert.match(body, /fetchTasksJson\(/);
   }
 });
+
+test("브레인 PIN과 대화 기록은 sessionStorage에만 보관되고 잠금 시 함께 지워진다", () => {
+  assert.match(html, /dataset\.reauth/);
+  assert.match(app, /var BRAIN_PIN_KEY = "jabis-office-brain-pin-v1";/);
+  assert.match(bodyOf(app, "function dropPass("), /BRAIN_PIN_KEY/);
+  assert.match(bodyOf(app, "function dropPass("), /BRAIN_HIST_KEY/);
+  assert.match(bodyOf(app, "function loadBrainHistory("), /sessionStorage\.getItem\(BRAIN_HIST_KEY\)/);
+  assert.match(bodyOf(app, "function loadBrainHistory("), /localStorage\.removeItem\(BRAIN_HIST_KEY\)/);
+  assert.doesNotMatch(bodyOf(app, "function saveBrainHistory("), /localStorage\.setItem/);
+  assert.match(bodyOf(app, "function saveBrainHistory("), /sessionStorage\.setItem/);
+});

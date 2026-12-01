@@ -26,12 +26,13 @@
       var t = localStorage.getItem("jabis-office-theme");
       if (t === "light" || t === "dark") root.dataset.theme = t;
     } catch (e) {}
-    /* 비밀번호가 저장되어 있지 않으면 처음부터 잠금 화면 (오피스가 비치지 않게) */
+    /* 검증이 끝나기 전에는 항상 잠금 화면을 유지하고, 저장된 세션 비밀번호가 있으면 재인증 표시만 둔다 */
+    document.documentElement.classList.add("locked");
     try {
-      if (!localStorage.getItem("jabis-office-pass")) document.documentElement.classList.add("locked");
-    } catch (e) {
-      document.documentElement.classList.add("locked");
-    }
+      if (sessionStorage.getItem("jabis-office-pass") || localStorage.getItem("jabis-office-pass")) {
+        document.documentElement.dataset.reauth = "1";
+      }
+    } catch (e) {}
   })();
 </script>
 </head>
@@ -189,6 +190,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261201self14"></script>
+<script src="app.js?v=20261201self15"></script>
 </body>
 </html>
