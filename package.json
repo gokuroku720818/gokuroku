@@ -1,0 +1,12 @@
+{
+  "name": "pickle-office",
+  "private": true,
+  "version": "1.0.0",
+  "description": "자비스 비서실 — 오피스 맵 & 실시간 현황판",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.52.0"
+  }
+}

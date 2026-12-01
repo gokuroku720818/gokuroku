@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const MAX_AGE_HOURS = 8;
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
@@ -135,4 +137,4 @@ function main() {
   if (!result.valid) process.exit(2);
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();
