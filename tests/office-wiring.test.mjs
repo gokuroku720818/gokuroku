@@ -75,3 +75,11 @@ test("배포마다 앱 스크립트 버전과 서비스워커 캐시 이름을 �
   assert.ok(sw.includes(`./app.js?v=${version[1]}`), "sw.js 프리캐시 URL의 앱 버전이 index.html과 다릅니다");
   assert.match(sw, /var CACHE = CACHE_PREFIX \+ "v\d+";/);
 });
+
+test("drawAvatar3D 기본·헤드·배지 그라디언트는 매 프레임 addColorStop을 누적하지 않는다", () => {
+  const drawBody = bodyOf(app, "function drawAvatar3D(");
+  const corePart = drawBody.split("/* ---------- 앞쪽 팔 ---------- */")[0];
+  assert.match(app, /function addStops\(/);
+  assert.doesNotMatch(corePart, /\.addColorStop\(/,
+    "캐시된 그라디언트에 매 프레임 addColorStop을 호출하면 color stop이 무한 누적됩니다");
+});
