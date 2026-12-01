@@ -4342,6 +4342,14 @@
     return html + '</div>';
   }
 
+  function groupChatHTML() {
+    var cfg = loadBrainCfg(), st = brainStatusSummary();
+    return '<div class="p-head gc-head"><span class="p-avatar gc-room-avatar">🥒</span><div class="p-title"><h2>피클 비서</h2><p>피클에게 직접 지시하고 답변받기</p></div><div class="b-head-actions"><button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기">🧹</button><button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 설정">⚙️</button><button class="p-close" id="p-close" type="button">✕</button></div></div>' +
+      '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 피클이 직접 응대합니다</div><div class="gc-workflow"><span>피클</span><i>→</i><span>담당자 배정</span><i>→</i><span>실행</span><i>→</i><span>피클 보고</span></div>' +
+      '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>' +
+      '<div class="gc-work-hint">피클에게 바로 말씀하세요. 필요한 경우 담당 비서 한 명이 실행하고 피클이 결과를 보고합니다.</div><div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
+  }
+
   function findTurnById(id) {
     for (var i = 0; i < brainTurns.length; i++) if (brainTurns[i].id === id) return brainTurns[i];
     return null;
