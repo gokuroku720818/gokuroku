@@ -114,12 +114,37 @@ test("offline status data falls back to the cached copy and is marked as a cache
   assert.equal(hit.headers.get("x-office-cache"), "hit");
 });
 
-test("offline status data without any cached copy resolves to nothing instead of failing the page", async () => {
+test("offline status data without a cached copy returns a valid unavailable response", async () => {
   const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
   const request = { method: "GET", url: `${DATA_URL}?t=7`, mode: "no-cors" };
   let response;
   await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
-  assert.equal(await response, undefined);
+  const unavailable = await response;
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.headers.get("x-office-cache"), "miss");
+});
+
+test("HTTP 503 falls back to the last known-good cached status envelope", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("maintenance", { status: 503 }) });
+  const cache = await (await worker.dispatch("install"), worker.storage.get(ACTIVE_CACHE));
+  cache.entries.set(DATA_URL, new Response("cipher", { status: 200 }));
+  const request = { method: "GET", url: `${DATA_URL}?t=8`, mode: "no-cors" };
+  let response;
+  await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+  const fallback = await response;
+  assert.equal(fallback.status, 200);
+  assert.equal(await fallback.text(), "cipher");
+  assert.equal(fallback.headers.get("x-office-cache"), "hit");
+});
+
+test("status envelope routing matches the exact filename, not a similarly named path", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("body", { status: 200 }) });
+  const request = { method: "GET", url: "https://example.test/app/data/status.enc.json.backup?t=1", mode: "no-cors" };
+  let response;
+  await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+  await response;
+  const cache = worker.storage.get(ACTIVE_CACHE);
+  assert.deepEqual([...cache.entries.keys()], [request.url]);
 });
 
 test("query-free keys apply only to the status envelope, so other data files keep their own keys", async () => {
