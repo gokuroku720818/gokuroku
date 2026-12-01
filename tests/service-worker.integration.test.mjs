@@ -126,7 +126,7 @@ test("offline status data without a cached copy returns a valid unavailable resp
 
 test("HTTP 503 falls back to the last known-good cached status envelope", async () => {
   const worker = createWorker({ fetchImpl: async () => new Response("maintenance", { status: 503 }) });
-  const cache = await (await worker.dispatch("install"), worker.storage.get("jabis-office-v53"));
+  const cache = await (await worker.dispatch("install"), worker.storage.get(ACTIVE_CACHE));
   cache.entries.set(DATA_URL, new Response("cipher", { status: 200 }));
   const request = { method: "GET", url: `${DATA_URL}?t=8`, mode: "no-cors" };
   let response;
@@ -143,7 +143,7 @@ test("status envelope routing matches the exact filename, not a similarly named 
   let response;
   await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
   await response;
-  const cache = worker.storage.get("jabis-office-v53");
+  const cache = worker.storage.get(ACTIVE_CACHE);
   assert.deepEqual([...cache.entries.keys()], [request.url]);
 });
 
