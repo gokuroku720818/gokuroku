@@ -4015,6 +4015,7 @@
           searchCount: t.searchCount || 0, obsidianCount: t.obsidianCount || 0,
           gemini: t.gemini || "", geminiModel: t.geminiModel || "",
           groq: t.groq || "", groqModel: t.groqModel || "",
+          replies: Array.isArray(t.replies) ? t.replies.slice(-8) : [], memberErrors: Array.isArray(t.memberErrors) ? t.memberErrors.slice(-8) : [],
           crux: t.crux || "", actionTask: t.actionTask || "",
           done: !!t.done, error: t.error || ""
         };
@@ -4165,6 +4166,17 @@
     return { dot: "", label: brainStatus.geminiModel + " × " + brainStatus.groqModel };
   }
 
+  var BRAIN_MEMBERS = [
+    { id: "jarvis", name: "자비스", role: "비서실장", emoji: "🫡", color: "#69b9ed" },
+    { id: "research", name: "리서치", role: "자료 검증", emoji: "🔎", color: "#72c9b2" },
+    { id: "comms", name: "일정", role: "우선순위", emoji: "📅", color: "#d7ad68" },
+    { id: "care", name: "케어", role: "생활 지원", emoji: "☕", color: "#d99cbb" },
+    { id: "gemini", name: "제미나이", role: "전략 분석", emoji: "💎", color: "#7aa2ff" },
+    { id: "groq", name: "그록", role: "반론 검증", emoji: "⚡", color: "#ff9248" },
+    { id: "claude", name: "클로드", role: "전제·리스크", emoji: "🟠", color: "#cf987b" },
+    { id: "chatgpt", name: "챗GPT", role: "실행 정리", emoji: "🟢", color: "#54b99b" }
+  ];
+
   function brainThreadHTML() {
     var html = "";
 
@@ -4187,28 +4199,27 @@
           html += "</div>";
         }
 
-        /* 제미나이 카드 */
-        html += '<div class="b-card gemini"><div class="b-card-head"><span class="b-speaker">💎 제미나이 Pro</span><span class="b-model">' + modelLabelHTML(t.gemini, t.geminiModel || "gemini-3.8-pro") + "</span></div>";
-        if (t.gemini) {
-          html += '<div class="b-body">' + brainBodyHTML(t.gemini) + "</div>";
-        } else if (!t.error) {
-          html += '<div class="b-loading">' + esc(t.loadingText || "제1원리 추론 중…") + "</div>";
+        var replies = Array.isArray(t.replies) ? t.replies.slice() : [];
+        if (!replies.length) {
+          if (t.gemini) replies.push({ speaker: "gemini", name: "제미나이 Pro", role: "전략 분석", emoji: "💎", model: t.geminiModel, text: t.gemini });
+          if (t.groq) replies.push({ speaker: "groq", name: "그록 120B", role: "반론 검증", emoji: "⚡", model: t.groqModel, text: t.groq, crux: t.crux });
         }
-        html += "</div>";
-
-        /* 그록 카드 */
-        if (t.gemini || t.groq) {
-          html += '<div class="b-card groq"><div class="b-card-head"><span class="b-speaker">⚡ 그록 120B</span><span class="b-model">' + modelLabelHTML(t.groq, t.groqModel || "gpt-oss-120b (high)") + "</span></div>";
-          if (t.groq) {
-            html += '<div class="b-body">' + brainBodyHTML(t.groq) + "</div>";
-            if (t.crux) {
-              html += '<div class="b-crux"><strong>🎯 핵심 갈림길 (Crux)</strong>' + esc(t.crux) + "</div>";
-            }
-          } else if (!t.error) {
-            html += '<div class="b-loading">숨은 전제 타격 · 결론 정리 중…</div>';
-          }
-          html += "</div>";
+        replies.forEach(function (r) {
+          var member = BRAIN_MEMBERS.find(function (m) { return m.id === r.speaker; }) || { id: "assistant", emoji: "🤖", color: "#8b9bb4", role: "비서" };
+          html += '<div class="b-card ' + esc(member.id) + '" style="border-left:3px solid ' + member.color + '"><div class="b-card-head"><span class="b-speaker">' + esc(r.emoji || member.emoji) + ' ' + esc(r.name || member.name || "비서") + '</span><span class="b-model">' + esc(r.model || r.provider || "") + '</span></div>';
+          html += '<div class="b-user-meta">' + esc(r.role || member.role) + '</div><div class="b-body">' + brainBodyHTML(r.text || "") + '</div>';
+          if (r.crux) html += '<div class="b-crux"><strong>🎯 핵심 갈림길</strong>' + esc(r.crux) + '</div>';
+          html += '</div>';
+        });
+        if (!t.done) {
+          BRAIN_MEMBERS.forEach(function (m) {
+            if (replies.some(function (r) { return r.speaker === m.id; })) return;
+            html += '<div class="b-card ' + m.id + '" style="border-left:3px solid ' + m.color + ';opacity:.72"><div class="b-card-head"><span class="b-speaker">' + m.emoji + ' ' + m.name + '</span><span class="b-model">' + esc(m.role) + '</span></div><div class="b-loading">메시지를 읽고 답변을 준비하고 있습니다…</div></div>';
+          });
         }
+        (t.memberErrors || []).forEach(function (e) {
+          html += '<div class="b-card err"><span class="b-speaker">' + esc(e.name || e.speaker || "비서") + '</span><div class="b-body">' + esc(e.message || "응답을 받지 못했습니다.") + '</div></div>';
+        });
 
         if (t.error) {
           html += '<div class="b-card err">' + esc(t.error) + "</div>";
@@ -4233,13 +4244,19 @@
     var st = brainStatusSummary();
     var html = '<div class="p-head">';
     html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🧠</span>';
-    html += '<div class="p-title"><h2>비서 단체 채팅방</h2><p>사용자 메시지에만 응답 · 제미나이 Pro × 그록 120B</p></div>';
+    html += '<div class="p-title"><h2>비서 단체 채팅방</h2><p>8명의 비서가 각자 답변 · 사용자 메시지에만 응답</p></div>';
     html += '<div class="b-head-actions">';
     html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
     html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>';
     html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
     html += "</div></div>";
     html += '<div class="p-state ' + (st.dot || "") + '" id="b-state"><span class="live-dot"></span>' + esc(st.label) + "</div>";
+    html += '<div class="b-roster" style="display:flex;gap:7px;overflow-x:auto;padding:9px 2px 5px;white-space:nowrap">';
+    BRAIN_MEMBERS.forEach(function (m) {
+      html += '<span title="' + esc(m.role) + '" style="display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid ' + m.color + '66;border-radius:999px;font-size:10px;flex:0 0 auto">' + m.emoji + ' ' + esc(m.name) + '</span>';
+    });
+    html += "</div>";
+
     html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
     html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-lm4j.onrender.com" /></label>';
     html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
@@ -4277,8 +4294,8 @@
     var headers = { "Content-Type": "application/json" };
     if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var entries = ["[오공 님] " + turn.question];
-    if (turn.gemini) entries.push("[제미나이 Pro] " + turn.gemini);
-    if (turn.groq) entries.push("[그록 120B] " + turn.groq + (turn.crux ? "\n핵심 쟁점: " + turn.crux : ""));
+    if (Array.isArray(turn.replies) && turn.replies.length) turn.replies.forEach(function (r) { entries.push("[" + (r.name || r.speaker) + "] " + (r.text || "")); });
+    else { if (turn.gemini) entries.push("[제미나이 Pro] " + turn.gemini); if (turn.groq) entries.push("[그록 120B] " + turn.groq + (turn.crux ? "\n핵심 쟁점: " + turn.crux : "")); }
 
     pushToast("💾 옵시디언 저장 중…");
     fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", {
@@ -4436,8 +4453,8 @@
     brainTurns.slice(-4).forEach(function (t) {
       if (!t.done || t.error) return;
       out.push({ speaker: "오공 님", text: t.question });
-      if (t.gemini) out.push({ speaker: "제미나이 Pro", text: t.gemini });
-      if (t.groq) out.push({ speaker: "그록 120B", text: t.groq });
+      if (Array.isArray(t.replies) && t.replies.length) t.replies.forEach(function (r) { out.push({ speaker: r.name || r.speaker, text: r.text || "" }); });
+      else { if (t.gemini) out.push({ speaker: "제미나이 Pro", text: t.gemini }); if (t.groq) out.push({ speaker: "그록 120B", text: t.groq }); }
     });
     return out.slice(-12);
   }
@@ -4463,6 +4480,8 @@
       obsidianCount: 0,
       gemini: "",
       geminiModel: "",
+      replies: [],
+      memberErrors: [],
       groq: "",
       groqModel: "",
       crux: "",
@@ -4498,13 +4517,16 @@
       if (evt.type === "context") {
         turn.searchCount = evt.search_count || 0;
         turn.obsidianCount = evt.obsidian_count || 0;
-      } else if (evt.type === "reply" && evt.speaker === "gemini") {
-        clearTimeout(wakeTimer);
+      } else if (evt.type === "reply") {
+        turn.replies = turn.replies || [];
+        turn.replies.push({ speaker: evt.speaker, name: evt.name, role: evt.role, emoji: evt.emoji, provider: evt.provider, model: evt.model, text: evt.text || "", crux: evt.crux || "" });
+        if (evt.speaker === "gemini") { clearTimeout(wakeTimer);
         turn.gemini = evt.text || "";
         turn.geminiModel = evt.model || "gemini-3.8-pro";
         animateBrainCharacters("gemini_done");
         blip(740, 0.06);
-      } else if (evt.type === "reply" && evt.speaker === "groq") {
+        }
+        if (evt.speaker === "groq") {
         turn.groq = evt.text || "";
         turn.groqModel = evt.model || "openai/gpt-oss-120b (high)";
         turn.crux = evt.crux || "";
@@ -4512,6 +4534,10 @@
         turn.done = true;
         animateBrainCharacters("done");
         blip(920, 0.08);
+        }
+      } else if (evt.type === "member_error") {
+        turn.memberErrors = turn.memberErrors || [];
+        turn.memberErrors.push({ speaker: evt.speaker, name: evt.name, message: evt.message });
       } else if (evt.type === "done") {
         turn.done = true;
       } else if (evt.type === "error") {
@@ -4522,7 +4548,7 @@
       if (sel && sel.type === "brain") refreshBrainPanel();
     }
 
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/chat", {
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/group-chat", {
       method: "POST",
       headers: headers,
       body: JSON.stringify({
