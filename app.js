@@ -32,6 +32,9 @@
   var statusDecryptKey = "";
   var THEME_KEY = "jabis-office-theme";
   var SOUND_KEY = "jabis-office-sound";
+  /* 지시 대상 토글 — 🤖 자비스 / 🩷 우현피클 (선택값은 이 브라우저에만 저장) */
+  var TASK_OWNER_KEY = "jabis-office-task-owner-v1";
+  var PARTNER_TAG = "[우현피클]";
 
   var $ = function (id) { return document.getElementById(id); };
   var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
@@ -2991,6 +2994,36 @@
   var tasksAt = 0;        /* 마지막 성공 시각 — 화면에는 이 시각만 '갱신'으로 표시한다 */
   var tasksFail = 0;      /* 연속 실패 횟수 — 2회부터 '연결 지연'으로 알린다 */
   var seenTaskState = {};
+  var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
+
+  /* 지시 대상: 기본은 자비스. 우현피클을 고르면 Task 앞에 [우현피클] 을 붙여 보낸다.
+     자비스 워커는 이 접두사(또는 시트 I열 담당자)가 붙은 행을 건너뛰고, 우현피클이 처리한다. */
+  var taskOwner = "jarvis";
+  try {
+    var savedOwner = localStorage.getItem(TASK_OWNER_KEY);
+    if (savedOwner === "uwon" || savedOwner === "jarvis") taskOwner = savedOwner;
+  } catch (e) {}
+
+  function isPartnerTask(t) {
+    return String((t && t.Task) || "").indexOf(PARTNER_TAG) === 0;
+  }
+
+  /* 화면에는 접두사를 떼고 보여 준다 */
+  function taskTitle(t) {
+    var s = String((t && t.Task) || "");
+    if (s.indexOf(PARTNER_TAG) === 0) s = s.slice(PARTNER_TAG.length);
+    return s.trim() || "지시";
+  }
+
+  function ownerBadgeHTML() {
+    return '<span class="tr-owner">🩷 우현피클</span>';
+  }
+
+  function filteredTasks() {
+    if (taskFilter === "uwon") return tasks.filter(isPartnerTask);
+    if (taskFilter === "jarvis") return tasks.filter(function (t) { return !isPartnerTask(t); });
+    return tasks;
+  }
 
   var ROOM_LABEL = { ceo: "대표실", research: "리서치", comms: "일정·통신", lounge: "휴게실" };
 
@@ -3053,8 +3086,9 @@
           next[t.Id] = t.Status;
           var prev = seenTaskState[t.Id];
           if (prev && prev !== t.Status && t.Status === "done") {
-            addLive("작업함 완료 · " + t.Task, "done");
-            pushToast("작업 완료 · " + t.Task);
+            var partnerDone = isPartnerTask(t);
+            addLive((partnerDone ? "🩷 우현피클 완료 · " : "작업함 완료 · ") + taskTitle(t), "done");
+            pushToast((partnerDone ? "🩷 우현피클 답변 도착 · " : "작업 완료 · ") + taskTitle(t));
           }
         });
         seenTaskState = next;
@@ -3086,7 +3120,7 @@
     var out = [];
     tasksIn(roomId).slice(0, 4).forEach(function (t) {
       var when = fmtTaskTime(t.UpdatedAt || t.CreatedAt);
-      var what = t.Status === "done" ? "완료 · " + t.Task : t.Status === "failed" ? "실패 · " + t.Task : statusLabel(t.Status) + " · " + t.Task;
+      var what = (isPartnerTask(t) ? "🩷 " : "") + (t.Status === "done" ? "완료 · " + taskTitle(t) : t.Status === "failed" ? "실패 · " + taskTitle(t) : statusLabel(t.Status) + " · " + taskTitle(t));
       out.push({ time: when, text: what, state: t.Status });
     });
     return out;
@@ -3100,12 +3134,13 @@
   }
   function taskItemHTML(t) {
     var reply=taskReplyText(t), result=taskResultText(t);
+    var partner=isPartnerTask(t);
     var preview=reply||result;
-    var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":"답변 대기 중")+'</span>';
-    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
+    var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(partner?"🩷 우현피클 답변 대기 중":"답변 대기 중"))+'</span>';
+    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(partner?" is-partner":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
       '<span class="tr-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
-      '<span class="tr-body"><span class="tr-title">' + esc(t.Task) + '</span>' +
-      '<span class="tr-meta">' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
+      '<span class="tr-body"><span class="tr-title">' + (partner?ownerBadgeHTML()+" ":"") + esc(taskTitle(t)) + '</span>' +
+      '<span class="tr-meta">' + (partner?"우현피클":"자비스") + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
       '<span class="tr-go" aria-hidden="true">답변 보기 ›</span></li>';
   }
 
@@ -3127,9 +3162,53 @@
     return html + "</div>";
   }
 
+  /* 필터 막대 — 전체 / 🤖 자비스 / 🩷 우현피클 */
+  function taskFilterBarHTML() {
+    var partner = 0, mine = 0;
+    tasks.forEach(function (t) { if (isPartnerTask(t)) partner++; else mine++; });
+    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", mine], ["uwon", "🩷 우현피클", partner]];
+    var html = '<div class="task-filter" role="group" aria-label="작업함 담당 필터">';
+    defs.forEach(function (d) {
+      var on = taskFilter === d[0];
+      html += '<button type="button" class="tf-pill' + (on ? " is-on" : "") + '" data-task-filter="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+        d[1] + ' <b>' + d[2] + '</b></button>';
+    });
+    return html + "</div>";
+  }
+
+  /* 🩷 우현피클 전용 채팅 뷰 — 시트에 쌓인 같은 행을 지시·답변 말풍선으로 보여 준다 */
+  function uwonThreadHTML(list) {
+    var items = list.slice().sort(function (a, b) { return (Number(a.Id) || 0) - (Number(b.Id) || 0); });
+    if (!items.length) {
+      return '<div class="uwon-empty"><div class="uwon-empty-icon">🩷</div><strong>아직 우현피클에게 보낸 지시가 없습니다.</strong>' +
+        '<p>아래 입력창에서 <b>🩷 우현피클</b>을 고르고 일을 맡기면 이 자리에 채팅처럼 쌓입니다.</p></div>';
+    }
+    var html = '<div class="uwon-thread">';
+    items.forEach(function (t) {
+      var reply = taskReplyText(t), result = taskResultText(t);
+      var body = reply || result;
+      var state = t.Status === "pending" ? "아직 받지 않았어요 · 우현피클이 확인하면 답이 옵니다" :
+        t.Status === "running" ? "우현피클이 처리 중이에요" :
+        t.Status === "failed" ? "처리하지 못했어요" : "답변 본문이 비어 있어요";
+      html += '<section class="uwon-turn" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시·답변 전문 보기">';
+      html += '<div class="uwon-row me"><div class="uwon-bubble me">' + esc(taskTitle(t)) + '</div>' +
+        '<span class="uwon-time">' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span></div>';
+      html += '<div class="uwon-row partner"><span class="uwon-face" aria-hidden="true">🩷</span><div class="uwon-stack">' +
+        '<span class="uwon-name">우현피클 <span class="uwon-tag ' + esc(t.Status || "pending") + '">' + esc(statusLabel(t.Status)) + '</span></span>' +
+        '<div class="uwon-bubble partner">' + (body ? esc(String(body).replace(/\s+/g, " ").slice(0, 320)) + (abodyLen(body) > 320 ? "…" : "") : '<span class="uwon-wait">' + esc(state) + '</span>') + '</div>' +
+        '</div></div>';
+      html += '</section>';
+    });
+    html += "</div>";
+    return html;
+  }
+
+  function abodyLen(v) { return String(v || "").replace(/\s+/g, " ").length; }
+
   function tasksHTML() {
-    var open = tasks.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
-    var done = tasks.filter(function (t) { return t.Status === "done" || t.Status === "failed"; });
+    var list = filteredTasks();
+    var open = list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
+    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed"; });
     var html = "";
     html += '<div class="p-head">';
     html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">📋</span>';
@@ -3141,6 +3220,15 @@
       : "작업함 불러오는 중…";
     html += '<div class="p-state"><span class="live-dot"></span>' + stateText + "</div>";
     html += '<p class="p-now">' + (open.length ? open.length + "건 처리 대기·진행 중" : "대기 중인 작업이 없습니다") + "</p>";
+    html += taskFilterBarHTML();
+
+    if (taskFilter === "uwon") {
+      html += '<div class="p-sec"><h3>🩷 우현피클과의 작업 <span>' + list.length + "</span></h3>";
+      html += uwonThreadHTML(list);
+      html += '<p class="p-hint">답변은 구글 시트 <b>작업함</b>의 같은 행에 쌓입니다. 항목을 누르면 답변·결과물 전문이 열립니다.</p></div>';
+      html += '<p class="p-foot" id="tasks-foot">' + tasksFootText() + "</p>";
+      return html;
+    }
 
     html += '<div class="p-sec"><h3>처리 중 <span>' + open.length + "</span></h3>";
     if (open.length) {
@@ -3181,6 +3269,21 @@
     }
   }
 
+  /* 필터 막대 버튼 — 담당별 작업함 전환 */
+  function bindTaskFilters() {
+    var btns = panelBody.querySelectorAll("[data-task-filter]");
+    for (var i = 0; i < btns.length; i++) {
+      (function (el) {
+        el.addEventListener("click", function () {
+          var v = el.getAttribute("data-task-filter");
+          taskFilter = (v === "uwon" || v === "jarvis") ? v : "all";
+          renderPanel();
+          blip(720, 0.04);
+        });
+      })(btns[i]);
+    }
+  }
+
   var taskSig = "";
 
   /* 마지막 성공 시각을 한국 시각 HH:MM으로. 성공 전에는 빈 문자열. */
@@ -3217,10 +3320,11 @@
     var st = document.getElementById("tm-status");
     st.textContent = statusLabel(t.Status);
     st.className = "tm-chip " + (t.Status || "pending");
-    document.getElementById("tm-title").textContent = t.Task || "작업";
-    document.getElementById("tm-meta").textContent = roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
+    var partner = isPartnerTask(t);
+    document.getElementById("tm-title").textContent = (partner ? "🩷 " : "") + taskTitle(t);
+    document.getElementById("tm-meta").textContent = (partner ? "우현피클" : "자비스") + " · " + roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
       (t.UpdatedAt ? " · 갱신 " + fmtTaskTime(t.UpdatedAt, true) : "") + " · #" + t.Id;
-    document.getElementById("tm-task").textContent = t.Task || "—";
+    document.getElementById("tm-task").textContent = taskTitle(t);
     var reply=taskReplyText(t),result=taskResultText(t);
     document.getElementById("tm-reply").textContent = reply || (t.Status === "done" ? "피클 답변이 작업함 시트에 저장되지 않았습니다. 자동화 측에서 Reply/Answer 필드 저장 여부를 확인해야 합니다." : "아직 답변이 없습니다.");
     document.getElementById("tm-result").textContent = result || (t.Status === "done" ? "별도 결과물 없음" : "처리가 끝나면 여기에 결과물 전문이 표시됩니다.");
@@ -3624,6 +3728,7 @@
       paintAvatarCanvas(charById(sel.id));
     } else if (sel.type === "tasks") {
       panelBody.innerHTML = tasksHTML();
+      bindTaskFilters();
     } else if (sel.type === "brain") {
       panelBody.innerHTML = brainHTML();
       bindBrainPanelEvents();
@@ -3790,9 +3895,21 @@
   var tasksBtn = $("tasks-btn");
   if (tasksBtn) {
     tasksBtn.addEventListener("click", function () {
+      taskFilter = "all";
       openPanel({ type: "tasks", id: "tasks" });
       loadTasks();
       blip(740, 0.05);
+    });
+  }
+
+  /* 🩷 우현피클 작업함 바로가기 — 우현피클에게 보낸 지시와 답변만 채팅처럼 */
+  var uwonBtn = $("uwon-btn");
+  if (uwonBtn) {
+    uwonBtn.addEventListener("click", function () {
+      taskFilter = "uwon";
+      openPanel({ type: "tasks", id: "tasks" });
+      loadTasks();
+      blip(780, 0.05);
     });
   }
 
@@ -6157,21 +6274,67 @@
   }
   paintModeUI();
 
+  /* ── 지시 대상 토글: 🤖 자비스 / 🩷 우현피클 ──
+     우현피클을 고르면 Task 앞에 [우현피클] 을 붙여 보내고, 자비스 워커는 그 행을 건너뜀니다. */
+  var cmdOwner = $("cmd-owner");
+  var cmdOwnerHint = $("cmd-owner-hint");
+  var OWNER_HINT = {
+    jarvis: "🤖 자비스가 직접 처리해요",
+    uwon: "🩷 우현피클 작업함으로 보내요 (자비스는 처리하지 않아요)"
+  };
+
+  function paintOwnerUI() {
+    if (cmdOwner) {
+      var pills = cmdOwner.querySelectorAll("[data-owner]");
+      for (var i = 0; i < pills.length; i++) {
+        var on = pills[i].getAttribute("data-owner") === taskOwner;
+        pills[i].classList.toggle("is-on", on);
+        pills[i].setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+    if (cmdOwnerHint) cmdOwnerHint.textContent = OWNER_HINT[taskOwner] || OWNER_HINT.jarvis;
+    if (input) {
+      input.placeholder = taskOwner === "uwon"
+        ? "🩷 우현피클에게 맡길 일을 적어 주세요."
+        : "피클에게 질문하거나 업무를 맡겨 주세요.";
+    }
+  }
+
+  function setTaskOwner(next) {
+    if (next !== "uwon" && next !== "jarvis") return;
+    taskOwner = next;
+    try { localStorage.setItem(TASK_OWNER_KEY, next); } catch (e) {}
+    paintOwnerUI();
+    pushToast(next === "uwon" ? "🩷 지시 대상 · 우현피클" : "🤖 지시 대상 · 자비스");
+  }
+
+  if (cmdOwner) {
+    cmdOwner.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-owner]") : null;
+      if (!btn) return;
+      setTaskOwner(btn.getAttribute("data-owner"));
+      blip(760, 0.04);
+    });
+  }
+  paintOwnerUI();
+
   /* 지시 하나를 화면 연출 + 실제 작업함(시트) 등록으로 보낸다 */
   function issueCommand(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
     var rule = matchRule(text);
+    var toPartner = taskOwner === "uwon";
+    var payload = toPartner ? PARTNER_TAG + " " + text : text;
     dispatchCommand(text);
-    postTask(text, rule.room, function (ok) {
+    postTask(payload, rule.room, function (ok) {
       if (!ok) {
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
         pushToast("작업함 전송 실패");
         return;
       }
-      addLive("작업함에 접수됨 (처리 대기 중)", "task");
-      pushSessionLog(rule.room, "작업함 접수 · 처리 대기 중", "planned");
-      pushToast("작업함 접수 · 처리 대기 중");
+      addLive(toPartner ? "🩷 우현피클 작업함에 접수됨 (처리 대기 중)" : "작업함에 접수됨 (처리 대기 중)", "task");
+      pushSessionLog(rule.room, toPartner ? "🩷 우현피클 작업 접수 · 처리 대기 중" : "작업함 접수 · 처리 대기 중", "planned");
+      pushToast(toPartner ? "🩷 우현피클에게 전달 · 처리 대기 중" : "작업함 접수 · 처리 대기 중");
       setTimeout(function () { loadTasks(); }, 3500);
       setTimeout(function () { loadTasks(); }, 12000);
     });

@@ -1812,3 +1812,139 @@ html[data-view="chat"] .backdrop{display:none!important}
 }
 .stage.legacy-render-host::after { display: none !important; }
 .stage.legacy-render-host #office { width: 1px !important; height: 1px !important; }
+
+/* =========================================================
+   지시 대상 토글 · 🩷 우현피클 작업함 (2026-12-02)
+   ========================================================= */
+
+.cmd-owner {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 2px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.cmd-owner::-webkit-scrollbar { display: none; }
+.cmd-owner-label {
+  flex: 0 0 auto;
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--muted-2);
+}
+.owner-pill {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, .04);
+  color: var(--muted);
+  font-family: var(--sans); font-size: 11.5px; font-weight: 700;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.owner-pill:hover { color: var(--text); border-color: #3b5876; }
+.owner-pill.is-on {
+  background: rgba(127, 212, 255, .16);
+  border-color: var(--accent);
+  color: #cdeeff;
+  box-shadow: 0 0 0 2px rgba(127, 212, 255, .10);
+}
+.owner-pill[data-owner="uwon"].is-on {
+  background: rgba(255, 158, 199, .16);
+  border-color: var(--rest);
+  color: #ffd3e6;
+  box-shadow: 0 0 0 2px rgba(255, 158, 199, .10);
+}
+.cmd-owner-hint {
+  flex: 0 0 auto; margin-left: auto;
+  font-size: 10px; color: var(--muted-2); white-space: nowrap;
+}
+html[data-theme="light"] .owner-pill { background: #fff; }
+html[data-layout="mobile"] .cmd-owner-hint { display: none; }
+
+.task-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.tf-pill {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .03);
+  color: var(--muted);
+  font: inherit; font-size: 10.5px; font-weight: 700;
+  cursor: pointer;
+}
+.tf-pill b { font-weight: 800; color: var(--muted-2); }
+.tf-pill.is-on { border-color: var(--accent); background: rgba(127, 212, 255, .14); color: #cdeeff; }
+.tf-pill.is-on b { color: #cdeeff; }
+.tf-pill[data-task-filter="uwon"].is-on { border-color: var(--rest); background: rgba(255, 158, 199, .14); color: #ffd3e6; }
+.tf-pill[data-task-filter="uwon"].is-on b { color: #ffd3e6; }
+html[data-theme="light"] .tf-pill { background: #fff; }
+
+.tr-owner {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 158, 199, .16);
+  color: #ffb7d5;
+  font-size: 9px; font-weight: 800;
+  vertical-align: 1px;
+}
+.task-row.is-partner { border-color: rgba(255, 158, 199, .26); }
+
+.uwon-thread { display: flex; flex-direction: column; gap: 12px; padding: 8px 0 4px; }
+.uwon-turn {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+.uwon-turn:hover, .uwon-turn:focus-visible {
+  background: rgba(255, 158, 199, .06);
+  border-color: rgba(255, 158, 199, .28);
+  outline: none;
+}
+.uwon-row { display: flex; align-items: flex-end; gap: 6px; }
+.uwon-row.me { justify-content: flex-end; }
+.uwon-bubble {
+  max-width: min(80%, 520px);
+  padding: 8px 11px;
+  font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.uwon-bubble.me {
+  border-radius: 13px 13px 3px 13px;
+  background: #f8df65; color: #302a12;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+}
+.uwon-bubble.partner {
+  border-radius: 3px 13px 13px 13px;
+  background: var(--card);
+  border: 1px solid rgba(255, 158, 199, .30);
+  color: var(--text);
+}
+.uwon-time { flex: 0 0 auto; font-family: var(--mono); font-size: 9px; color: var(--muted-2); }
+.uwon-face {
+  flex: 0 0 26px; width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border-radius: 9px;
+  background: rgba(255, 158, 199, .14);
+  border: 1px solid rgba(255, 158, 199, .40);
+  font-size: 13px;
+}
+.uwon-stack { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.uwon-name { display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 800; color: #ffb7d5; }
+.uwon-tag {
+  padding: 1px 5px; border-radius: 999px;
+  font-size: 8.5px; font-weight: 800;
+  background: rgba(255, 209, 102, .16); color: #ffd166;
+}
+.uwon-tag.done { background: rgba(91, 224, 138, .14); color: #6fdba0; }
+.uwon-tag.running { background: rgba(127, 212, 255, .16); color: #9fd7ff; }
+.uwon-tag.failed { background: rgba(255, 120, 120, .16); color: #ff9b9b; }
+.uwon-wait { color: var(--muted-2); font-style: italic; }
+.uwon-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 22px 10px; text-align: center; color: var(--muted);
+}
+.uwon-empty-icon { font-size: 28px; }
+.uwon-empty strong { color: var(--text); font-size: 12.5px; }
+.uwon-empty p { margin: 0; font-size: 11px; line-height: 1.55; }
+html[data-theme="light"] .uwon-bubble.me { background: #ffe08a; }
