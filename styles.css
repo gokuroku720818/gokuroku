@@ -1718,3 +1718,18 @@ html[data-layout="mobile"][data-view="dash"] .stage {
   aspect-ratio: auto;
 }
 html[data-layout="mobile"][data-view="map"] .stage { flex: 0 0 auto; }
+
+/* 비서실 연쇄 숙의 단톡방 & 최종 결재판 */
+.gc-meta-badges { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.gc-meta-badge { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 10px; }
+.gc-relay-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
+.gc-msg-card { padding: 9px 11px; border-radius: 4px 12px 12px 12px; background: rgba(255,255,255,.045); border-left: 3px solid var(--accent); }
+.gc-msg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 11px; }
+.gc-msg-head strong { color: var(--text); }
+.gc-msg-role { color: var(--muted); font-size: 10px; }
+.gc-msg-model { margin-left: auto; color: var(--muted-2); font: 600 9px var(--mono); }
+.gc-thinking-row { padding: 8px 10px; border: 1px dashed var(--line-2); border-radius: 9px; color: var(--muted); font-size: 11px; }
+.gc-verdict-card { margin-top: 9px; padding: 11px 12px; border: 1px solid rgba(111,227,192,.35); border-radius: 12px; background: linear-gradient(180deg, rgba(111,227,192,.08), rgba(127,212,255,.04)); }
+.gc-verdict-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 7px; font-size: 12px; font-weight: 800; color: var(--text); }
+.gc-verdict-crux, .gc-verdict-task { margin-top: 7px; padding: 7px 9px; border-radius: 7px; background: rgba(255,255,255,.04); font-size: 10.5px; color: var(--text); line-height: 1.5; }
+.gc-work-actions { flex-wrap: wrap; gap: 6px; }

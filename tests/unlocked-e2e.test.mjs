@@ -183,6 +183,35 @@ async function setupMockRoutes(page) {
   await page.route("https://ai-debate-room-lm4j.onrender.com/**", async route => {
     const req = route.request();
     const pathname = new URL(req.url()).pathname;
+    if (pathname.endsWith("/api/office/council")) {
+      const ndjson = [
+        JSON.stringify({
+          type: "context", category: "research", full_council: false, search_count: 1, obsidian_count: 0,
+          participants: [
+            { speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎", model: "gemini-3.8-flash" },
+            { speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.7-pro" },
+            { speaker: "groq", name: "그록", role: "허점 반박", emoji: "⚡", model: "openai/gpt-oss-120b (high)" }
+          ]
+        }),
+        JSON.stringify({ type: "thinking", speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎" }),
+        JSON.stringify({ type: "reply", speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎", model: "gemini-3.8-flash", text: "리서치 팩트 확인 완료" }),
+        JSON.stringify({ type: "reply", speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.7-pro", text: "제미나이 전략 초안 제안" }),
+        JSON.stringify({ type: "reply", speaker: "groq", name: "그록", role: "허점 반박", emoji: "⚡", model: "openai/gpt-oss-120b (high)", text: "그록 현실성 반박 제시" }),
+        JSON.stringify({
+          type: "verdict", speaker: "pickle", name: "피클", role: "비서실장 · 최종 결재", emoji: "🥒",
+          model: "gemini-3.8-pro", text: "피클 최종 결재 보고서 본문입니다.",
+          crux: "초기 실행 범위 확정", action_task: "블로그 1주차 초안 작성해줘"
+        }),
+        JSON.stringify({ type: "done", participants: 3, category: "research" })
+      ].join("\n") + "\n";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/x-ndjson; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: ndjson
+      });
+      return;
+    }
     if (pathname.endsWith("/api/office/group-chat")) {
       const ndjson = [
         JSON.stringify({ type: "context", search_count: 0, obsidian_count: 0, participants: [] }),
@@ -407,7 +436,7 @@ test("unified work endpoint failure shows an error instead of false success", as
   const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
-    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/work", async route => {
+    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/council", async route => {
       await route.fulfill({
         status: 503,
         contentType: "application/json; charset=utf-8",
@@ -432,31 +461,42 @@ test("unified work endpoint failure shows an error instead of false success", as
   }
 });
 
-test("all chat input is submitted once to the unified work endpoint", async () => {
+test("all chat input streams relay messages, final verdict, and dispatches action task", async () => {
   const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
     const requests = [];
-    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/work", async route => {
+    const sheetPosts = [];
+    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/council", async route => {
       requests.push(JSON.parse(route.request().postData() || "{}"));
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, speaker: "피클", agent: "리서치 비서", role: "자료 조사", category: "research", result: "피클이 직접 전달하는 최종 답변", reviewed: false })
-      });
+      await route.fallback();
     });
-    await page.fill("#cmd-input", "@브레인 형식으로 입력해도 업무 경로");
+    await page.route("https://script.google.com/**", async route => {
+      if (route.request().method() === "POST") {
+        sheetPosts.push(JSON.parse(route.request().postData() || "{}"));
+      }
+      await route.fallback();
+    });
+    await page.fill("#cmd-input", "@브레인 형식으로 입력해도 연쇄 숙의");
     await page.click("#cmd-send");
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].message, "@브레인 형식으로 입력해도 업무 경로");
+    assert.equal(requests[0].message, "@브레인 형식으로 입력해도 연쇄 숙의");
     const conversation = await page.locator("#panel-body").innerText();
     assert.match(conversation, /피클 비서/);
-    assert.match(conversation, /🥒 피클/);
-    assert.match(conversation, /피클이 직접 전달하는 최종 답변/);
-    assert.match(conversation, /담당: 리서치 비서/);
+    assert.match(conversation, /리서치 팩트 확인 완료/);
+    assert.match(conversation, /제미나이 전략 초안 제안/);
+    assert.match(conversation, /그록 현실성 반박 제시/);
+    assert.match(conversation, /피클 최종 결재/);
+    assert.match(conversation, /피클 최종 결재 보고서 본문입니다/);
+    assert.equal(await page.locator("#panel-body .gc-msg-card").count(), 3);
+    assert.equal(await page.locator("#panel-body .gc-verdict-card").count(), 1);
     assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
+
+    await page.click("#panel-body [data-work-dispatch]");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("작업함"));
+    assert.equal(sheetPosts.length, 1);
+    assert.equal(sheetPosts[0].task, "블로그 1주차 초안 작성해줘");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

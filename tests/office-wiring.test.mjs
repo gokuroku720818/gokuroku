@@ -163,10 +163,18 @@ test("상세 패널은 ESC로 닫히고 열기 전 포커스로 돌아간다 (5�
 test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시한다", () => {
   const ask = bodyOf(app, "function askWork(");
   assert.match(ask, /speaker:"피클"/);
+  assert.match(ask, /\/api\/office\/council/);
+  assert.match(ask, /\/api\/office\/work/);
   assert.match(ask, /data\.speaker\|\|"피클"/);
   const thread = bodyOf(app, "function groupChatThreadHTML(");
   assert.match(thread, /피클/);
   assert.match(thread, /t\.worker/);
+  assert.match(thread, /gc-msg-card/);
+  assert.match(thread, /gc-verdict-card/);
+  assert.match(thread, /피클 최종 결재/);
+  assert.match(thread, /data-work-dispatch/);
+  assert.match(thread, /data-work-deeper/);
+  assert.match(thread, /data-work-save/);
   const panel = bodyOf(app, "function groupChatHTML(");
   assert.match(panel, /피클 비서/);
   assert.match(panel, /피클에게 직접 지시하고 답변받기/);
