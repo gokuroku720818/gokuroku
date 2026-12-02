@@ -1785,7 +1785,7 @@ html[data-view="news"] #work-home{display:none!important}
 html[data-view="news"] #dash-news{display:block!important;flex:1 1 auto;min-height:0;overflow:auto}
 html[data-view="news"] .stage-wrap{display:block;overflow:auto}
 html[data-view="chat"] #work-home,html[data-view="chat"] #dash-news{display:none!important}
-html[data-view="chat"] .stage-wrap{display:none!important}
+html[data-view="chat"] .stage-wrap{display:block!important;min-height:0} html[data-view="chat"] .live{display:none!important}
 html[data-view="chat"] .panel{position:fixed;inset:112px 12px 12px;z-index:20;width:auto;max-width:none;border-radius:14px;transform:none!important;display:block!important;overflow:auto}
 html[data-view="chat"] .panel-inner{max-width:1100px;margin:auto}
 html[data-view="chat"] .backdrop{display:none!important}
