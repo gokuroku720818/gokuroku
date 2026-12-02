@@ -1,7 +1,7 @@
 /* =========================================================
    피클 비서실 · Pickle Office
    2D Canvas 픽셀 아트 탑다운 뷰 + BFS 길찾기 + 업무 지시 연동
-   데이터: ./data/status.json
+   데이터: ./data/status.enc.json (잠금 해제 후 브라우저에서 복호화)
    ========================================================= */
 (function () {
   "use strict";
@@ -13,6 +13,10 @@
   var ROWS = 24;
   var SCENE_W = COLS * TILE;   // 576
   var SCENE_H = ROWS * TILE;   // 384
+
+  /* 앱 이름은 이 한 곳에서만 정한다 — 탭 제목 · index.html · manifest.json · README가 같은 이름을 쓴다 (M2). */
+  var APP_NAME = "피클 비서실 · Pickle Office";
+  document.title = APP_NAME;
 
   var STATUS_URL = "data/status.enc.json";   /* 암호화된 현황 — 잠금 해제 후 브라우저에서 복호화 */
   /* 작업함(Google Sheets + Apps Script) — 공개 웹앱 주소만 씁니다. 개인정보·키 없음 */
@@ -7010,9 +7014,6 @@
     paintFreshness();
     var ag = data.agent || {};
     if (ag.state) elBadge.textContent = ag.state;
-    if (ag.name) {
-      document.title = "피클 비서실 · Pickle Office";
-    }
     paintDashboard();
     setupNewsBoard();
     if (sel) renderPanel();

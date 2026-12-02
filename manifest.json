@@ -1,7 +1,7 @@
 {
-  "name": "명왕 개인비서",
-  "short_name": "명왕 비서",
-  "description": "명왕 개인비서 — 개인 일정, 업무, 뉴스와 AI 비서 기능을 통합 관리하는 대시보드.",
+  "name": "피클 비서실 · Pickle Office",
+  "short_name": "피클 비서실",
+  "description": "피클 비서실 · Pickle Office — 개인 일정, 업무, 뉴스와 AI 비서 기능을 통합 관리하는 대시보드.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -39,10 +39,10 @@
   ],
   "shortcuts": [
     {
-      "name": "개인비서 열기",
-      "short_name": "개인비서",
+      "name": "피클 비서실 열기",
+      "short_name": "피클 비서실",
       "url": "./index.html",
-      "description": "명왕 개인비서 대시보드 열기"
+      "description": "피클 비서실 대시보드 열기"
     }
   ]
 }
