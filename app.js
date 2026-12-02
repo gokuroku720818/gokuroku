@@ -2999,6 +2999,9 @@
   var gcOwner = "jarvis";   /* jarvis | uwon | brain — 피클 대화 입력 대상 */
   var gcTab = "chat";       /* chat | board — 좁은 화면 서브 탭 */
   var pendingChat = [];     /* 전송 직후 시트 반영 전까지 보여 주는 말풍선 */
+  /* 대화 비우기 시각 — 이보다 이전 지시·답변은 피드에서 감춘다(작업함 보드에는 그대로 남는다) */
+  var gcClearedAt = 0;
+  try { gcClearedAt = Number(localStorage.getItem("jabis-office-gc-cleared-v1")) || 0; } catch (e) { gcClearedAt = 0; }
 
   /* 지시 대상: 기본은 자비스. 우현피클을 고르면 Task 앞에 [우현피클] 을 붙여 보낸다.
      자비스 워커는 이 접두사(또는 시트 I열 담당자)가 붙은 행을 건너뛰고, 우현피클이 처리한다. */
@@ -4673,9 +4676,9 @@
   /* 대화 피드 — 시트 작업(지시→답변)과 비서실 숙의를 시간순으로 합친다 */
   function gcFeedHTML() {
     var rows = [];
-    tasks.forEach(function (t) { rows.push({ ts: taskStampMs(t), seq: 1, html: gcTaskTurnHTML(t) }); });
+    tasks.forEach(function (t) { if (taskStampMs(t) > gcClearedAt) rows.push({ ts: taskStampMs(t), seq: 1, html: gcTaskTurnHTML(t) }); });
     pendingChat.forEach(function (p) { rows.push({ ts: p.at, seq: 2, html: gcPendingTurnHTML(p) }); });
-    workItems.forEach(function (it) { rows.push({ ts: workStampMs(it), seq: 3, html: gcWorkTurnHTML(it) }); });
+    workItems.forEach(function (it) { if (workStampMs(it) > gcClearedAt) rows.push({ ts: workStampMs(it), seq: 3, html: gcWorkTurnHTML(it) }); });
     if (!rows.length) return gcEmptyHTML();
     rows.sort(function (a, b) { return (a.ts - b.ts) || (a.seq - b.seq); });
     if (rows.length > 40) rows = rows.slice(-40);
@@ -5002,9 +5005,12 @@
     if (clearBtn) clearBtn.addEventListener("click", function () {
       if (workBusy) { pushToast("업무 처리 중에는 기록을 비울 수 없습니다"); return; }
       workItems = [];
+      pendingChat = [];
+      gcClearedAt = Date.now();
+      try { localStorage.setItem("jabis-office-gc-cleared-v1", String(gcClearedAt)); } catch (e) {}
       saveWorkItems();
       gcPaint();
-      pushToast("업무 기록을 비웠습니다.");
+      pushToast("대화를 비웠습니다 · 작업함 기록은 오른쪽 보드에 남아 있어요");
     });
     var saveCfgBtn = document.getElementById("b-cfg-save");
     if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
