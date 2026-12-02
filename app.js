@@ -3548,8 +3548,13 @@
     var tmObsidian = document.getElementById("tm-obsidian");
     if (tmObsidian) tmObsidian.addEventListener("click", function () { uploadTaskToObsidian(taskModalTask, tmObsidian); });
   }
+  /* 모달 ESC — 모달만 닫고 아래 상세 패널은 그대로 둔다. 이 이벤트를 소비했다는 표시로
+     preventDefault를 남겨야 뒤에 등록된 패널 ESC 핸들러가 같은 키를 다시 처리하지 않는다. */
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && taskModal && !taskModal.hidden) closeTaskDetail();
+    if (ev.key !== "Escape" || ev.isComposing) return;
+    if (!taskModal || taskModal.hidden) return;
+    ev.preventDefault();
+    closeTaskDetail();
   });
 
   /* ===================== 9. 패널 ===================== */
@@ -4046,7 +4051,10 @@
       closeToolsMenu();
     });
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape") closeToolsMenu();
+      if (ev.key !== "Escape" || ev.isComposing || ev.defaultPrevented) return;
+      if (toolsMenu.hidden) return;
+      ev.preventDefault();
+      closeToolsMenu();
     });
   }
 
@@ -4055,6 +4063,8 @@
      내용이 있는 입력 요소에 포커스가 있으면 닫지 않는다. */
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape" || ev.isComposing) return;
+    /* 앞선 핸들러(작업 모달·도구 메뉴)가 이 키를 이미 처리했으면 패널은 건드리지 않는다 */
+    if (ev.defaultPrevented) return;
     if (taskModal && !taskModal.hidden) return;
     if (toolsMenu && !toolsMenu.hidden) return;
     if (panel.hidden && !panel.classList.contains("open")) return;
@@ -7213,9 +7223,13 @@
       });
     }
 
+    /* 최초 방문에서 워커가 clients.claim()으로 제어권을 잡으면 controllerchange가 한 번 발생한다.
+       그때는 이미 새 코드로 그려진 화면이라 새로고침이 필요 없다(로그인 흐름이 끊겨 보임). */
+    var hadController = !!navigator.serviceWorker.controller;
     var reloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", function () {
       if (reloading) return;
+      if (!hadController) { hadController = true; return; }
       reloading = true;
       location.reload();
     });

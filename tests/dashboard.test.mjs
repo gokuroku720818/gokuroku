@@ -81,6 +81,22 @@ test("대시보드 스타일은 styles.css가 담당하고 인라인 중복 규�
   assert.doesNotMatch(html, /\.stage\{flex:0 0 190px/);
 });
 
+test("index.html에는 인라인 <style> 블록이 없고, 피클 대화 카드 규칙은 styles.css에 있다 (M8)", () => {
+  assert.doesNotMatch(html, /<style[\s>]/, "index.html의 인라인 스타일은 styles.css로 옮겼어야 합니다");
+  const styleLinks = html.match(/<link[^>]+stylesheet[^>]*>/g) || [];
+  assert.equal(styleLinks.length, 1, "외부 스타일시트는 styles.css 하나입니다");
+  assert.ok(html.indexOf(styleLinks[0]) < html.indexOf("<script src=\"app.js"),
+    "styles.css는 app.js보다 먼저 로드되어야 합니다");
+  /* 상단 상태 pill은 .gc-subbar 안에서만 쓰므로 비한정 .gc-workflow 규칙을 두지 않는다 */
+  assert.match(css, /\.gc-subbar \.gc-workflow\s*\{/);
+  assert.doesNotMatch(css, /(^|\n)\.gc-workflow\s*\{/, "비한정 .gc-workflow 규칙이 다시 생기면 pill 디자인을 덮어씁니다");
+  for (const rule of [".gc-quick", ".gc-work-card", ".gc-work-status", ".gc-work-result", ".gc-work-review", ".gc-pickle-worker"]) {
+    assert.match(css, new RegExp(rule.replace(".", "\\.") + "\\s*\\{"), `${rule} 규칙이 styles.css에 없습니다`);
+  }
+  assert.doesNotMatch(html + app, /gc-pickle-reply|gc-pickle-label|gc-work-hint/,
+    "화면에서 쓰지 않는 피클 대화 클래스가 남아 있습니다");
+});
+
 test("🤝 에이전트 채팅방은 3대장 릴레이 서브탭·파이프라인·스레드·지시를 배선한다", () => {
   const panel = bodyOf(app, "function groupChatHTML(");
   assert.match(panel, /data-gc-tab-btn="agents"/, "🤝 에이전트 채팅방 서브탭이 없습니다");

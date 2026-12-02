@@ -25,3 +25,15 @@ test("service worker only stores successful responses", async () => {
   assert.match(source, /if \(res && res\.ok\)/);
   assert.match(source, /res\.status === 200/);
 });
+
+/* L5 — sw.js의 activate가 clients.claim()을 부르면 첫 방문에도 controllerchange가 한 번 발생한다.
+   그때까지 이미 새 코드로 그려진 화면이므로 새로고침하지 않고, 제어권이 이미 있던 뒤의 교체만 새로고침한다. */
+test("first service worker claim does not reload the page, later swaps do", async () => {
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const start = app.indexOf("var hadController = !!navigator.serviceWorker.controller;");
+  assert.notEqual(start, -1, "controllerchange 핸들러에 최초 제어권 가드가 없습니다");
+  const handler = app.slice(start, start + 400);
+  assert.match(handler, /if \(!hadController\) \{ hadController = true; return; \}/,
+    "최초 claim에서도 새로고침합니다");
+  assert.match(handler, /location\.reload\(\);/, "이후 워커 교체에서는 새로고침해야 합니다");
+});

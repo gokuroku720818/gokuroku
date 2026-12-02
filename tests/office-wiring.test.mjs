@@ -158,6 +158,26 @@ test("상세 패널은 ESC로 닫히고 열기 전 포커스로 돌아간다 (5�
   assert.match(app, /if \(toolsMenu && !toolsMenu\.hidden\) return;/);
 });
 
+/* 문서 단위 keydown 리스너는 등록 순서대로 모두 실행된다. 모달이 먼저 닫혀 hidden이 되면
+   패널 핸들러의 '모달 열림' 검사가 통과해 같은 ESC로 패널까지 닫히던 버그의 회귀 검사. */
+test("작업 모달의 ESC는 모달만 닫고 뒤의 상세 패널은 남긴다 (모달 ESC 버그)", () => {
+  const modalStart = app.indexOf("if (!taskModal || taskModal.hidden) return;");
+  assert.notEqual(modalStart, -1, "작업 모달 ESC 핸들러를 찾지 못했습니다");
+  const modalBlock = app.slice(modalStart, app.indexOf("/* ===================== 9. 패널", modalStart));
+  assert.match(modalBlock, /ev\.preventDefault\(\)/, "모달 ESC가 이벤트를 소비 표시하지 않아 패널 핸들러까지 실행됩니다");
+  assert.match(modalBlock, /closeTaskDetail\(\)/);
+
+  const panelStart = app.indexOf("/* ESC — 작업 모달·도구 메뉴가 열려 있으면");
+  assert.notEqual(panelStart, -1, "패널 ESC 핸들러를 찾지 못했습니다");
+  const panelBlock = app.slice(panelStart, panelStart + 1200);
+  assert.match(panelBlock, /if \(ev\.defaultPrevented\) return;/, "이미 처리된 ESC를 패널 핸들러가 다시 처리합니다");
+  assert.match(panelBlock, /closePanel\(\)/);
+
+  const toolsStart = app.indexOf("if (ev.key !== \"Escape\" || ev.isComposing || ev.defaultPrevented) return;");
+  assert.notEqual(toolsStart, -1, "도구 메뉴 ESC 핸들러가 ESC를 소비 표시하지 않습니다");
+  assert.match(app.slice(toolsStart, toolsStart + 260), /closeToolsMenu\(\);/);
+});
+
 test("앱 이름은 app.js의 APP_NAME 한 곳에서 정하고 탭 제목이 잠금 전후로 같다 (M2)", () => {
   assert.match(app, /var APP_NAME = "피클 비서실 · Pickle Office";/);
   assert.match(app, /document\.title = APP_NAME;/, "시작할 때 문서 제목을 정하지 않습니다");
