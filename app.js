@@ -6635,7 +6635,31 @@
     dashRows("dash-watchlist", watch, function (x) { return x.name; }, function (x) { return x.value; });
     dashText("dash-market-summary", mk.summary || "요약 없음");
 
-    /* 열린 일 · 정기 자동화 */
+    /* 열린 일 · 정기 자동화 · 캘린더 */
+    var cal = (dash && dash.calendar) || {};
+    var calEvents = Array.isArray(cal.events) ? cal.events : [];
+    var calBox = document.getElementById("dash-cal-list");
+    if (calBox) {
+      calBox.innerHTML = "";
+      if (!calEvents.length) {
+        calBox.innerHTML = '<li class="dash-empty">연동된 일정이 없습니다</li>';
+      } else {
+        calEvents.slice(0, 12).forEach(function (ev) {
+          var li = document.createElement("li");
+          var src = ev.source || "naver";
+          var tone = src === "google" ? "ok" : src === "holiday" ? "warn" : "";
+          var label = src === "google" ? "구글" : src === "holiday" ? "공휴일" : "네이버";
+          li.innerHTML =
+            '<span class="dash-badge ' + tone + '">' + esc(label) + '</span>' +
+            '<span class="dash-todo-title">' + esc((ev.date ? ev.date.slice(5) + " " : "") + (ev.time && ev.time !== "종일" ? ev.time + " " : "") + (ev.title || "")) + '</span>' +
+            (ev.note ? '<span class="dash-due">' + esc(ev.note) + '</span>' : "");
+          calBox.appendChild(li);
+        });
+      }
+    }
+    dashText("dash-cal-tag", calEvents.length ? calEvents.length + "건" : "—");
+    dashText("dash-cal-note", cal.updatedAt ? ("네이버·구글 캘린더 연동 · 기준 " + cal.updatedAt) : "네이버 · 구글 캘린더 일정 연동");
+
     dashText("dash-tasks-tag", tasks.length ? tasks.length + "건" : "—");
     paintOpenTasks(tasks);
     dashText("dash-routines-tag", routines.length ? "가동 " + onCount + "/" + routines.length : "—");
