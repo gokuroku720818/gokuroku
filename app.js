@@ -4171,12 +4171,13 @@
 
   function noticeEngineName(notice) {
     var tail = String(notice || "").split(/[→>]/).pop() || notice || "";
-    var m = tail.match(/openrouter|nemotron|cohere|command-a|gemini|groq|제미나이|그록|코히어/i);
+    var m = tail.match(/openrouter|nemotron|cohere|command-a|cerebras|gemini|groq|제미나이|그록|코히어/i);
     if (!m) return "";
     var k = m[0].toLowerCase();
     if (k === "nemotron") return "OpenRouter nemotron";
     if (k === "openrouter") return "OpenRouter";
     if (k === "cohere" || k === "command-a" || k === "코히어") return "Cohere";
+    if (k === "cerebras") return "Cerebras";
     if (k === "gemini" || k === "제미나이") return "Gemini";
     if (k === "groq" || k === "그록") return "Groq";
     return m[0];
@@ -4344,18 +4345,43 @@
   }
 
   function groupChatThreadHTML() {
-    if (!workItems.length) return '<div class="gc-empty"><div class="gc-empty-icon">🥒</div><strong>피클에게 말씀해 주세요.</strong><p>명령이나 질문을 보내면 피클이 직접 답변합니다. 필요한 경우 내부에서 담당 비서 한 명에게 실행을 맡깁니다.</p><div class="gc-quick"><span>최신 자료 조사</span><span>코드·오류 수정</span><span>문서 작성</span><span>일정·계획 정리</span></div></div>';
+    if (!workItems.length) return '<div class="gc-empty"><div class="gc-empty-icon">🥒</div><strong>피클 비서실이 대기 중입니다.</strong><p>안건을 입력하면 담당 비서들이 서로 의견을 주고받으며 반박·보완한 뒤 피클이 최종 결론을 보고합니다. (<code>@전원</code>으로 8인 전체회의 소집)</p><div class="gc-quick"><span>최신 자료 조사</span><span>코드·오류 수정</span><span>문서·블로그 기획</span><span>일정·계획 정리</span></div></div>';
     var html = '<div class="gc-thread" id="gc-thread">';
     workItems.slice().reverse().forEach(function(t) {
-      html += '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '"><div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + '</span></div>';
-      html += '<div class="gc-pickle-reply"><div class="gc-pickle-label"><span>🥒 피클</span><span class="gc-work-status ' + esc(t.status || "done") + '">' + esc(t.status === "running" ? "확인 중" : t.status === "failed" ? "응답 실패" : "답변") + '</span></div>';
-      if (t.result) html += '<div class="gc-work-result">' + brainBodyHTML(t.result) + '</div>';
-      if (t.status === "running") html += '<div class="gc-work-result gc-pickle-wait">요청을 확인하고 있습니다. 잠시만 기다려 주세요.</div>';
+      var msgs = Array.isArray(t.messages) ? t.messages : [];
+      html += '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '"><div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + (t.round > 1 ? " · 🔥 심화 " + t.round : "") + '</span></div>';
+      if (t.worker || t.searchCount || t.obsidianCount) {
+        html += '<div class="gc-meta-badges">';
+        if (t.worker) html += '<span class="gc-meta-badge">👥 ' + esc(t.worker) + '</span>';
+        if (t.searchCount) html += '<span class="gc-meta-badge">📰 웹 ' + t.searchCount + '건</span>';
+        if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + t.obsidianCount + '건</span>';
+        html += '</div>';
+      }
+      if (msgs.length) {
+        html += '<div class="gc-relay-list">';
+        msgs.forEach(function(m) {
+          var meta = BRAIN_MEMBERS.find(function(x){ return x.id === m.speaker; }) || { color: "#8b9bb4", emoji: "🤖" };
+          var parsed = splitModelNotice(m.text || "");
+          var badge = modelLabelHTML(m.text || "", m.model || m.provider || "");
+          html += '<div class="gc-msg-card" style="border-left-color:' + meta.color + '"><div class="gc-msg-head"><strong>' + esc(m.emoji || meta.emoji) + ' ' + esc(m.name || m.speaker) + '</strong><span class="gc-msg-role">' + esc(m.role || "") + '</span><span class="gc-msg-model">' + badge + '</span></div><div class="gc-work-result">' + brainBodyHTML(parsed.text || m.text || "") + '</div></div>';
+        });
+        html += '</div>';
+      }
+      if (t.status === "running") html += '<div class="gc-thinking-row">' + esc(t.thinkingText || "비서실 팀이 의견을 조율 중입니다…") + '</div>';
       if (t.error) html += '<div class="gc-error">' + esc(t.error) + '</div>';
-      html += '<div class="gc-pickle-worker">담당: ' + esc(t.worker || t.agent || "총괄") + (t.role ? " · " + esc(t.role) : "") + '</div></div>';
+      if (t.result || t.status === "done") {
+        var vParsed = splitModelNotice(t.result || "");
+        html += '<div class="gc-verdict-card"><div class="gc-verdict-head"><span>🥒 피클 최종 결재</span><span class="gc-work-status ' + esc(t.status || "done") + '">' + esc(t.verdictModel || "최종 결론") + '</span></div>';
+        if (t.result) html += '<div class="gc-work-result">' + brainBodyHTML(vParsed.text || t.result) + '</div>';
+        html += '<div class="gc-pickle-worker">담당: ' + esc(t.worker || t.agent || "총괄") + (t.role ? " · " + esc(t.role) : "") + '</div>';
+        if (t.crux) html += '<div class="gc-verdict-crux"><strong>🎯 후속 쟁점:</strong> ' + esc(t.crux) + '</div>';
+        if (t.actionTask) html += '<div class="gc-verdict-task"><strong>📋 추천 실행안:</strong> ' + esc(t.actionTask) + '</div>';
+        html += '</div>';
+      }
       if (t.review) html += '<div class="gc-work-review"><strong>독립 검증</strong>' + brainBodyHTML(t.review) + '</div>';
-      if (t.searchCount || t.obsidianCount) html += '<div class="gc-work-sources">' + (t.searchCount ? "웹 자료 " + t.searchCount + "건" : "") + (t.searchCount && t.obsidianCount ? " · " : "") + (t.obsidianCount ? "개인 노트 " + t.obsidianCount + "건" : "") + '</div>';
-      if (t.status === "done" && t.result) html += '<div class="gc-work-actions"><button type="button" class="b-act" data-work-save="' + esc(t.id) + '">옵시디언에 보관</button></div>';
+      if (t.status === "done" && t.result) {
+        html += '<div class="gc-work-actions"><button type="button" class="b-act pickle" data-work-dispatch="' + esc(t.id) + '">📋 작업함 등록</button><button type="button" class="b-act" data-work-deeper="' + esc(t.id) + '"' + (workBusy ? " disabled" : "") + '>🔥 심화 재논의</button><button type="button" class="b-act" data-work-save="' + esc(t.id) + '">💾 옵시디언 보관</button></div>';
+      }
       html += '</section>';
     });
     return html + '</div>';
@@ -4364,9 +4390,9 @@
   function groupChatHTML() {
     var cfg = loadBrainCfg(), st = brainStatusSummary();
     return '<div class="p-head gc-head"><span class="p-avatar gc-room-avatar">🥒</span><div class="p-title"><h2>피클 비서</h2><p>피클에게 직접 지시하고 답변받기</p></div><div class="b-head-actions"><button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기">🧹</button><button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 설정">⚙️</button><button class="p-close" id="p-close" type="button">✕</button></div></div>' +
-      '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 피클이 직접 응대합니다</div><div class="gc-workflow"><span>피클</span><i>→</i><span>담당자 배정</span><i>→</i><span>실행</span><i>→</i><span>피클 보고</span></div>' +
+      '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 비서실 연쇄 숙의</div><div class="gc-workflow"><span>안건 접수</span><i>→</i><span>비서 릴레이 토론</span><i>→</i><span>🥒 피클 최종 결재</span></div>' +
       '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>' +
-      '<div class="gc-work-hint">피클에게 바로 말씀하세요. 필요한 경우 담당 비서 한 명이 실행하고 피클이 결과를 보고합니다.</div><div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
+      '<div class="gc-work-hint">피클에게 안건을 주시면 정예 비서 TF가 서로 반박·보완하고 피클이 최종 결재를 내립니다. (<code>@전원</code>으로 전체회의)</div><div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
   }
 
   function findTurnById(id) {
@@ -4445,6 +4471,16 @@
     }
   }
 
+  function bindWorkButtons(root) {
+    var box = root || panelBody || panel;
+    var saves = box.querySelectorAll("[data-work-save]");
+    for (var i = 0; i < saves.length; i++) (function (b) { b.addEventListener("click", function () { saveWorkToObsidian(b.getAttribute("data-work-save")); }); })(saves[i]);
+    var dispatches = box.querySelectorAll("[data-work-dispatch]");
+    for (var j = 0; j < dispatches.length; j++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-dispatch")); if (it) { var cmd = it.actionTask || it.question; issueCommand(cmd); pushToast("📋 작업함 등록 요청: " + cmd.slice(0, 32)); } }); })(dispatches[j]);
+    var deepers = box.querySelectorAll("[data-work-deeper]");
+    for (var k = 0; k < deepers.length; k++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-deeper")); if (it) askWork(it.crux ? it.question + " (심화 쟁점: " + it.crux + ")" : it.question, { round: (it.round || 1) + 1 }); }); })(deepers[k]);
+  }
+
   function refreshBrainPanel() {
     if (!sel || (sel.type !== "brain" && sel.type !== "groupchat")) return;
     var wrap = document.getElementById("b-thread-wrap");
@@ -4461,10 +4497,7 @@
     if (cfgBox) cfgBox.hidden = !brainCfgOpen;
     wrap.innerHTML = sel.type === "groupchat" ? groupChatThreadHTML() : brainThreadHTML();
     bindBrainActButtons(wrap);
-    var saveButtons = wrap.querySelectorAll("[data-work-save]");
-    for (var si = 0; si < saveButtons.length; si++) {
-      (function (btn) { btn.addEventListener("click", function () { saveWorkToObsidian(btn.getAttribute("data-work-save")); }); })(saveButtons[si]);
-    }
+    bindWorkButtons(wrap);
     if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
   }
 
@@ -4517,10 +4550,7 @@
     });
 
     bindBrainActButtons(panelBody);
-    var saveWorkButtons = (panelBody || panel).querySelectorAll("[data-work-save]");
-    for (var wi = 0; wi < saveWorkButtons.length; wi++) {
-      (function (btn) { btn.addEventListener("click", function () { saveWorkToObsidian(btn.getAttribute("data-work-save")); }); })(saveWorkButtons[wi]);
-    }
+    bindWorkButtons(panelBody || panel);
 
     var inner = panel.querySelector(".panel-inner");
     if (inner && brainTurns.length) {
@@ -4571,29 +4601,124 @@
     return out.slice(-12);
   }
 
-  function askWork(text) {
+  function animateCouncil(phase, evt) {
+    var slots = [{ c: 26, r: 16 }, { c: 28, r: 17 }, { c: 28, r: 19 }, { c: 26, r: 20 }, { c: 24, r: 18 }, { c: 24, r: 17 }];
+    if (phase === "gather" && evt && Array.isArray(evt.participants)) {
+      evt.participants.forEach(function (p, idx) {
+        var ch = charById(p.speaker);
+        if (!ch) return;
+        var spot = slots[idx % slots.length];
+        var go = function () { walkToTile(ch, spot, function () { ch.mode = "idle"; ch.dir = "down"; setBubble(ch, "💬 회의 합류", 8000); }); };
+        if (ch.mode === "sit" || ch.mode === "stand") leaveSeat(ch, go); else go();
+      });
+    } else if (phase === "thinking" && evt) {
+      var tch = charById(evt.speaker === "pickle" ? "jarvis" : evt.speaker);
+      if (tch) setBubble(tch, (evt.emoji || "💬") + " 생각 중…", 18000);
+    } else if (phase === "reply" && evt) {
+      var rch = charById(evt.speaker);
+      if (rch) { setBubble(rch, String(evt.text || "").replace(/\s+/g, " ").slice(0, 22), 7000); spawnFx(rch.x, rch.y - 22, "sparkle", 4, rch.pal.accent || "#7fd4ff"); }
+    } else if (phase === "verdict") {
+      var jch = charById("jarvis");
+      if (jch) { setBubble(jch, "✅ 최종 결재 완료!", 9000); spawnFx(jch.x, jch.y - 22, "bulb", 5, "#6fe3c0"); }
+    }
+  }
+
+  function askWork(text, opts) {
     var q = String(text || "").trim(); if (!q) return;
     if (workBusy) { pushToast("현재 업무를 처리 중입니다. 완료 후 다시 요청해 주세요."); return; }
-    var cfg = loadBrainCfg(), item = {id:"wk-"+Date.now()+"-"+Math.floor(Math.random()*1000),time:hhmm(),question:q,status:"running",agent:"피클",worker:"담당자 배정 중",emoji:"🥒",role:"총괄 비서",result:"",review:"",error:""};
+    opts = opts || {};
+    var cfg = loadBrainCfg(), item = {id:"wk-"+Date.now()+"-"+Math.floor(Math.random()*1000),time:hhmm(),question:q,round:opts.round||1,status:"running",agent:"피클",worker:"TF 소집 중",emoji:"🥒",role:"비서실 숙의",participants:[],messages:[],thinkingText:"비서실 담당 팀 소집 및 자료 확인 중…",result:"",verdictModel:"",crux:"",actionTask:"",review:"",searchCount:0,obsidianCount:0,error:""};
     workItems.push(item); workItems = workItems.slice(-30); saveWorkItems(); workBusy = true;
     if (sel && sel.type === "groupchat") refreshBrainPanel(); else openPanel({type:"groupchat",id:"groupchat"});
-    addLive("업무 접수 · " + q.slice(0,32), "user");
-    var headers = {"Content-Type":"application/json"}; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    addLive("안건 접수 · " + q.slice(0,32), "user");
+    var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
-    fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/work",{method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})})
-      .then(function(resp){return resp.json().catch(function(){return {};}).then(function(data){
-        if(!resp.ok||!data.ok){if(resp.status===401)brainCfgOpen=true;throw new Error(data.message||data.error||("HTTP "+resp.status));}
-        item.agent=data.speaker||"피클";item.worker=data.agent||"담당 비서";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
-        addLive("피클 답변 완료 · "+item.worker+" 담당","done");
-      });}).catch(function(err){item.status="failed";item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";addLive("업무 실패 · "+item.error,"error");})
-      .finally(function(){workBusy=false;saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":"업무 처리에 실패했습니다.");});
+    var payload = JSON.stringify({message:q,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
+
+    function onEvt(ev) {
+      if (!ev || !ev.type) return;
+      if (ev.type === "context") {
+        item.participants = ev.participants || [];
+        item.worker = item.participants.map(function(p){ return p.name || p.speaker; }).join(" · ") || "정예 TF";
+        item.searchCount = ev.search_count || 0; item.obsidianCount = ev.obsidian_count || 0;
+        item.thinkingText = "담당 팀(" + item.worker + ") 의견 교환 시작…";
+        animateCouncil("gather", ev);
+      } else if (ev.type === "thinking") {
+        item.thinkingText = (ev.emoji || "💬") + " " + (ev.name || ev.speaker) + " (" + (ev.role || "") + ") 검토 중…";
+        animateCouncil("thinking", ev);
+      } else if (ev.type === "reply") {
+        item.messages.push({speaker:ev.speaker,name:ev.name,role:ev.role,emoji:ev.emoji,provider:ev.provider,model:ev.model,text:ev.text||""});
+        animateCouncil("reply", ev); blip(740, 0.04);
+      } else if (ev.type === "member_error") {
+        item.messages.push({speaker:ev.speaker,name:ev.name,role:ev.role,emoji:ev.emoji,model:"오류",text:"⚠ " + (ev.message || "응답 실패")});
+      } else if (ev.type === "verdict") {
+        item.agent = ev.name || "피클"; item.verdictModel = ev.model || ev.provider || "최종 결론";
+        item.result = ev.text || ""; item.crux = ev.crux || ""; item.actionTask = ev.action_task || "";
+        item.thinkingText = ""; item.status = "done";
+        animateCouncil("verdict", ev); blip(920, 0.07);
+      } else if (ev.type === "done") {
+        item.thinkingText = "";
+        if (item.status === "running") item.status = item.result ? "done" : "failed";
+      } else if (ev.type === "error") {
+        item.status = "failed"; item.error = ev.message || "비서실 숙의 오류";
+      }
+      if (sel && sel.type === "groupchat") refreshBrainPanel();
+    }
+
+    function readNdjson(resp) {
+      if (resp.body && resp.body.getReader) {
+        var reader = resp.body.getReader(), dec = new TextDecoder("utf-8"), buf = "";
+        function pump() {
+          return reader.read().then(function(r) {
+            if (r.done) {
+              if (buf.trim()) try { onEvt(JSON.parse(buf.trim())); } catch (e) {}
+              if (item.status === "done") addLive("피클 최종 결재 완료 · " + item.worker, "done");
+              return;
+            }
+            buf += dec.decode(r.value, {stream:true});
+            var lines = buf.split("\n"); buf = lines.pop();
+            lines.forEach(function(ln){ if (ln.trim()) try { onEvt(JSON.parse(ln)); } catch (e) {} });
+            return pump();
+          });
+        }
+        return pump();
+      }
+      return resp.text().then(function(txt) {
+        txt.split("\n").forEach(function(ln){ if (ln.trim()) try { onEvt(JSON.parse(ln)); } catch (e) {} });
+        if (item.status === "done") addLive("피클 최종 결재 완료 · " + item.worker, "done");
+      });
+    }
+
+    function fallbackWork() {
+      return fetch(baseUrl+"/api/office/work",{method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})})
+        .then(function(resp){return resp.json().catch(function(){return {};}).then(function(data){
+          if(!resp.ok||!data.ok){if(resp.status===401)brainCfgOpen=true;throw new Error(data.message||data.error||("HTTP "+resp.status));}
+          item.agent=data.speaker||"피클";item.worker=data.agent||"담당 비서";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
+          addLive("피클 답변 완료 · "+item.worker+" 담당","done");
+        });});
+    }
+
+    fetch(baseUrl+"/api/office/council",{method:"POST",headers:headers,body:payload})
+      .then(function(resp){
+        if (resp.status === 404) return fallbackWork();
+        if (!resp.ok) return resp.json().catch(function(){return {};}).then(function(e){if(resp.status===401)brainCfgOpen=true;throw new Error(e.message||e.error||("HTTP "+resp.status));});
+        return readNdjson(resp);
+      })
+      .catch(function(err){item.status="failed";item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";addLive("업무 실패 · "+item.error,"error");})
+      .finally(function(){workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":"업무 처리에 실패했습니다.");});
   }
 
   function saveWorkToObsidian(id) {
     var item = findWorkItem(id); if (!item || !item.result) return;
     var cfg = loadBrainCfg(), headers = { "Content-Type": "application/json" }; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    var entries = ["[요청] " + item.question, "[참여 TF] " + (item.worker || item.agent)];
+    if (Array.isArray(item.messages)) item.messages.forEach(function(m){ entries.push("[" + (m.name || m.speaker) + " · " + (m.model || "") + "]\n" + (m.text || "")); });
+    entries.push("[피클 최종 결재]\n" + item.result);
+    if (item.crux) entries.push("[핵심 쟁점] " + item.crux);
+    if (item.actionTask) entries.push("[실행안] " + item.actionTask);
+    if (item.review) entries.push("[독립 검증]\n" + item.review);
     pushToast("옵시디언에 저장 중…");
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", { method:"POST", headers:headers, body:JSON.stringify({topic:item.question.slice(0,60),entries:["[요청] "+item.question,"[담당] "+item.agent+" · "+item.role,"[결과물]\n"+item.result,item.review?"[독립 검증]\n"+item.review:""].filter(Boolean)}) })
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", { method:"POST", headers:headers, body:JSON.stringify({topic:item.question.slice(0,60),entries:entries}) })
       .then(function(r){return r.json();}).then(function(j){if(j&&j.committed)pushToast("옵시디언 00_Inbox에 저장했습니다.");else if(j&&j.markdown){downloadMarkdownFile(j.filename||"pickle-work.md",j.markdown);pushToast("GitHub 저장은 안 되어 Markdown 파일로 내려받았습니다.");}else throw new Error("저장 실패");})
       .catch(function(){pushToast("저장에 실패했습니다. 서버 연결을 확인해 주세요.");});
   }
@@ -5992,6 +6117,10 @@
   function submitText(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
+    if (/^(커피\s*마시면서\s*쉬어?|잠깐\s*쉬어|휴식해)$/.test(text)) {
+      issueCommand(text);
+      return;
+    }
     askWork(text);
   }
 
