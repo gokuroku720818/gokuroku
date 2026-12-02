@@ -332,32 +332,27 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
   }
 });
 
-test("오피스 맵 버튼으로 픽셀 오피스를 펼치고 대시보드로 돌아온다", async () => {
+test("상단 내비게이션이 대시보드·피클 대화·뉴스를 독립 전환한다", async () => {
   const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
-    const miniHeight = (await page.locator("#office").boundingBox()).height;
-    assert.ok(miniHeight > 100 && miniHeight < 200, `기본 대시보드에서 오피스는 띠로 줄어 있어야 합니다 (${miniHeight}px)`);
+    await page.click('[data-screen="chat"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "chat");
+    await page.waitForSelector("#panel-body .gc-workflow, #panel-body .gc-quick, #panel-body .gc-msg-card");
+    assert.equal(await page.locator("#work-home").isVisible(), false);
+    assert.equal(await page.locator("#dash-news").isVisible(), false);
+    assert.equal(await page.locator("#panel").isVisible(), true);
 
-    await page.click("#home-map-btn");
-    await page.waitForFunction(() => document.documentElement.dataset.view === "map");
-    const mapState = await page.evaluate(() => ({
-      homeHidden: document.getElementById("work-home").hidden,
-      expanded: document.getElementById("stage").classList.contains("expanded")
-    }));
-    assert.equal(mapState.homeHidden, true);
-    assert.equal(mapState.expanded, true);
-    const mapHeight = (await page.locator("#office").boundingBox()).height;
-    assert.ok(mapHeight > miniHeight * 2, `오피스 맵은 대시보드보다 높아야 합니다 (${mapHeight}px)`);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    assert.equal(await page.locator("#dash-news").isVisible(), true);
+    assert.equal(await page.locator("#work-home").isVisible(), false);
+    assert.equal(await page.locator("#panel").isVisible(), false);
 
-    await page.click("#home-return-btn");
+    await page.click('[data-screen="dashboard"]');
     await page.waitForFunction(() => document.documentElement.dataset.view === "dash");
-    const backState = await page.evaluate(() => ({
-      homeHidden: document.getElementById("work-home").hidden,
-      expanded: document.getElementById("stage").classList.contains("expanded")
-    }));
-    assert.equal(backState.homeHidden, false);
-    assert.equal(backState.expanded, false);
+    assert.equal(await page.locator("#work-home").isVisible(), true);
+    assert.equal(await page.locator("#dash-news").isVisible(), false);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -387,7 +382,11 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       await unlockPage(page);
 
       const canvasBox = await page.locator("#office").boundingBox();
-      assert.ok(canvasBox && canvasBox.width > 100 && canvasBox.height > 100);
+      assert.ok(canvasBox && canvasBox.width <= 2 && canvasBox.height <= 2,
+        "내부 캔버스는 렌더러 호환용으로만 남고 화면에는 맵이 노출되지 않아야 합니다");
+      assert.ok(await page.locator("#stage").count() === 1);
+      assert.equal(await page.locator('[data-screen="chat"]').count(), 1);
+      assert.equal(await page.locator('[data-screen="news"]').count(), 1);
 
       await page.click("#selfdev-btn");
       await page.waitForSelector("#panel-body .sd-meet");
