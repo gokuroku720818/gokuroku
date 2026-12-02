@@ -4633,7 +4633,7 @@
     addLive("안건 접수 · " + q.slice(0,32), "user");
     var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
-    var payload = JSON.stringify({message:q,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
+    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;\n    var payload = JSON.stringify({message:apiQuestion,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
 
     function onEvt(ev) {
       if (!ev || !ev.type) return;
@@ -4755,7 +4755,7 @@
       loadingText: "제1원리 추론 + 검색·볼트 대조 중…"
     };
 
-    var historyPayload = buildHistoryForApi();
+    var historyPayload = buildHistoryForApi();\n    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
     brainTurns.push(turn);
     if (brainTurns.length > 20) brainTurns = brainTurns.slice(-20);
     brainBusy = true;
@@ -4815,7 +4815,7 @@
       method: "POST",
       headers: headers,
       body: JSON.stringify({
-        message: q,
+        message: apiQuestion,
         history: historyPayload,
         mode: mode,
         round: roundNum,
@@ -6468,7 +6468,7 @@
         var cats=Array.from(new Set(newsRows.map(function(x){return x.category;}).filter(Boolean))).sort(),select=document.getElementById("news-category"),prev=select.value;
         select.innerHTML='<option value="">전체 분야</option>';cats.forEach(function(name){var o=document.createElement("option");o.value=name;o.textContent=name;select.appendChild(o);});
         if(cats.indexOf(prev)>=0)select.value=prev;newsLoaded=true;renderNews();
-        stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});})
+        stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});renderWeeklyStats();restoreWeeklyResult();})
       .catch(function(){if(!newsLoaded)grid.innerHTML='<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>';stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
       .finally(function(){newsLoading=false;});
   }
@@ -6478,7 +6478,24 @@
     if(refresh)refresh.addEventListener("click",function(){loadNews(true);});loadNews(true);newsTimer=window.setInterval(function(){loadNews(true);},300000);
   }
 
-  function paintDashboard() {
+
+  function newsWeekKey(){var d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);d.setHours(0,0,0,0);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+  function newsRecent(days){return newsRows.filter(function(x){var t=newsDateValue(x.date);return !t||(Date.now()-t>=-86400000&&Date.now()-t<=days*86400000);}).slice(0,50);}
+  function newsContextForQuestion(q){q=String(q||"");if(!/(뉴스|시사|증시|주가|시장|경제|금리|환율|반도체|AI|인공지능|기업|산업|실적|하이닉스|삼성전자|나스닥|코스피|코스닥|전망|이슈|최근|요즘)/i.test(q))return "";
+    var tokens=q.toLowerCase().match(/[가-힣a-z0-9]{2,}/g)||[],ranked=newsRows.map(function(x){var h=[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase();return{x:x,s:tokens.reduce(function(n,t){return n+(h.indexOf(t)>=0?1:0);},0)};}).filter(function(z){return z.s>0;}).sort(function(a,b){return b.s-a.s||newsDateValue(b.x.date)-newsDateValue(a.x.date);});
+    var rows=(ranked.length?ranked.slice(0,10).map(function(z){return z.x;}):newsRecent(7).slice(0,8));if(!rows.length)return "";
+    return "\n\n[피클오피스 뉴스브리핑 참고자료]\n"+rows.map(function(x,i){return(i+1)+". ["+(x.date||"날짜 미상")+" · "+(x.category||"기타")+" · "+(x.importance||"중요도 미기재")+"] "+x.title+(x.summary?"\n요약: "+x.summary:"")+(x.changed?"\n변화: "+x.changed:"")+(x.why?"\n의미: "+x.why:"")+(x.check?"\n확인: "+x.check:"")+(x.url?"\n원문: "+x.url:"");}).join("\n")+"\n관련된 내용만 근거로 사용하고 시트 자료와 일반 지식을 구분하세요. 없는 사실·수치·인과관계는 만들지 말고 날짜와 불확실성을 밝혀주세요.";}
+  function renderWeeklyStats(){var el=document.getElementById("news-weekly-stats");if(!el)return;var rows=newsRecent(7),counts={};rows.forEach(function(x){var k=x.category||"기타";counts[k]=(counts[k]||0)+1;});el.innerHTML="";var total=document.createElement("span");total.className="news-stat-main";total.textContent=rows.length+"건 수집";el.appendChild(total);Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];}).slice(0,4).forEach(function(k){var s=document.createElement("span");s.className="news-stat-chip";s.textContent=k+" "+counts[k];el.appendChild(s);});}
+  function renderWeeklyResult(text,stamp){var box=document.getElementById("news-weekly-result");if(!box)return;box.innerHTML="";var body=document.createElement("div");body.className="news-weekly-body";body.textContent=text;box.appendChild(body);var foot=document.getElementById("news-weekly-foot");if(foot)foot.textContent="AI 분석 · "+stamp+" · 최근 7일 시트 데이터 기준";}
+  function restoreWeeklyResult(){try{var v=JSON.parse(localStorage.getItem("pickle-news-weekly-v1")||"null");if(v&&v.week===newsWeekKey()&&v.text)renderWeeklyResult(v.text,v.stamp);}catch(e){}}
+  function generateWeeklyNewsDigest(){var rows=newsRecent(7);if(!rows.length){pushToast("최근 7일 뉴스가 없습니다. 날짜 형식을 확인해 주세요.");return;}var btn=document.getElementById("news-weekly-generate"),box=document.getElementById("news-weekly-result");if(btn.disabled)return;btn.disabled=true;btn.textContent="분석 생성 중…";box.textContent="이번 주 뉴스의 공통 흐름과 상충하는 신호를 비교하고 있습니다…";
+    var prompt="[주간 뉴스 인텔리전스 보고서]\n최근 7일 뉴스만 근거로 한국어 보고서를 작성하세요. ① 한 줄 결론 ② 중요한 흐름 3~5개(관측 사실/중요성/영향 산업·시장) ③ 투자자·사업자 시사점 ④ 다음 주 확인할 지표·일정·반증 조건 ⑤ 자료 한계와 불확실성. 단기 재료와 구조적 변화를 구분하고 상관관계를 인과관계로 단정하지 마세요. 수치·날짜는 자료와 일치시키고 기사 제목을 근거로 표시하세요.\n\n"+rows.map(function(x,i){return(i+1)+". "+(x.date||"날짜 미상")+" | "+(x.category||"기타")+" | "+(x.importance||"미기재")+"\n"+x.title+(x.summary?"\n요약: "+x.summary:"")+(x.changed?"\n변화: "+x.changed:"")+(x.why?"\n의미: "+x.why:"")+(x.check?"\n확인: "+x.check:"")+(x.url?"\nURL: "+x.url:"");}).join("\n\n");
+    var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};if(cfg.pin)headers["X-Office-PIN"]=cfg.pin;var answer=[],buf="",finished=false;
+    function finish(err){if(finished)return;finished=true;btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
+    function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
+    fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/group-chat",{method:"POST",headers:headers,body:JSON.stringify({message:prompt,history:[],mode:"chat",round:1,use_search:false,use_obsidian:false,style:"analysis",stream:true})}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);if(r.body&&r.body.getReader){var reader=r.body.getReader(),dec=new TextDecoder();function pump(){return reader.read().then(function(v){if(v.done){buf+=dec.decode();buf.split("\n").forEach(line);finish();return;}buf+=dec.decode(v.value,{stream:true});var parts=buf.split("\n");buf=parts.pop();parts.forEach(line);return pump();});}return pump();}return r.text().then(function(t){t.split("\n").forEach(line);finish();});}).catch(function(e){finish("AI 분석 요청 실패: "+(e.message||"서버 연결 오류"));});
+  }
+\n  function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var blog = (dash && dash.blog) || {};
     var yt = (dash && dash.youtube) || {};
