@@ -142,7 +142,7 @@ async function startFixtureServer() {
   return { server, url: `http://127.0.0.1:${server.address().port}/` };
 }
 
-async function setupMockRoutes(page) {
+async function setupMockRoutes(page, extraTasks = []) {
   const tasks = [
     {
       Id: 101,
@@ -153,7 +153,8 @@ async function setupMockRoutes(page) {
       Result: "결과물 본문",
       CreatedAt: "2026-12-01 09:00:00",
       UpdatedAt: "2026-12-01 09:05:00"
-    }
+    },
+    ...extraTasks
   ];
   await page.route("https://script.google.com/**", async route => {
     const req = route.request();
@@ -277,13 +278,13 @@ after(async () => {
   if (sharedServer) await new Promise(resolve => sharedServer.close(resolve));
 });
 
-async function openContext(viewport = { width: 1280, height: 800 }) {
+async function openContext(viewport = { width: 1280, height: 800 }, extraTasks = []) {
   const context = await sharedBrowser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-  await setupMockRoutes(page);
+  await setupMockRoutes(page, extraTasks);
   await page.goto(sharedUrl, { waitUntil: "networkidle" });
   return { context, page, errors };
 }
@@ -801,6 +802,145 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     assert.match(await page.textContent("#tasks-foot"), /작업함 1건 · \d{2}:\d{2} 갱신$/);
     /* 500 응답은 이 테스트가 일부러 주입한 실패라 콘솔 오류에서 제외한다. */
     assert.deepEqual(errors.filter(message => !/status of 500/.test(message)), []);
+  } finally {
+    await context.close();
+  }
+});
+
+/* 🤝 피클 3대장 릴레이 — 서브봇 조사 → 우현피클 검토 → 자비스 마감 */
+const RELAY_FIXTURES = [
+  {
+    Id: 201,
+    Task: "[릴레이 2단계: 우현피클 검토] 광주 주말 나들이 코스 정리",
+    Room: "ceo",
+    Status: "pending",
+    Reply: "[1단계 서브봇 조사 완료] 무등산 둘레길과 국립아시아문화전당을 후보로 조사했습니다.",
+    Result: "[1단계 서브봇 조사 완료]\n" + "- 무등산 둘레길: 왕복 약 2시간, 주차장 혼잡\n".repeat(20),
+    CreatedAt: "2026-12-02 09:00:00",
+    UpdatedAt: "2026-12-02 09:04:00",
+    Assignee: "우현피클"
+  },
+  {
+    Id: 202,
+    Task: "[릴레이 3단계: 자비스 마감] 블로그 글 초안 마감",
+    Room: "ceo",
+    Status: "done",
+    Reply: "[1단계 서브봇 조사 완료] 키워드 3개를 조사했습니다.\n[2단계 우현피클 검토 완료] 문장을 다듬었습니다.",
+    Result: "[3단계 자비스 마감 완료] 최종 초안을 정리했습니다.",
+    CreatedAt: "2026-12-01 10:00:00",
+    UpdatedAt: "2026-12-01 10:30:00",
+    Assignee: "자비스"
+  },
+  {
+    Id: 203,
+    Task: "[서브봇] 주간 뉴스 클리핑",
+    Room: "ceo",
+    Status: "done",
+    Reply: "3건 정리",
+    Result: "",
+    CreatedAt: "2026-11-30 08:00:00",
+    UpdatedAt: "2026-11-30 08:10:00",
+    Assignee: "서브봇"
+  }
+];
+
+test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그리고 지시를 작업함 접두사로 보낸다", async () => {
+  const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);
+  const posts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("script.google.com")) posts.push(req.postData() || "");
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="agents"]');
+    assert.equal(await page.locator(".gc-subtabs").isVisible(), true, "데스크톱에서도 서브탭이 보여야 합니다");
+
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    assert.equal(await page.locator(".gc-agents-col").isVisible(), true);
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-board-col").isVisible(), false);
+
+    /* 가장 최근 pending 릴레이(201, 2단계)의 바통은 우현피클에게 있다 */
+    assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-hold/);
+    assert.doesNotMatch(await page.getAttribute('[data-pipe-agent="subbot"]', "class"), /is-hold/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /바통/);
+    assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/2");
+
+    /* 릴레이 2건 — 단계별 말풍선과 상태 알약 */
+    assert.equal(await page.locator(".gc-relay-thread").count(), 2);
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="201"] .gc-relay-pill').allTextContents(),
+      ["완료", "바통 보유 중", "대기 중"]
+    );
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="202"] .gc-relay-pill').allTextContents(),
+      ["완료", "완료", "완료"]
+    );
+    assert.match(await page.textContent('.gc-relay-thread[data-task="201"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
+    assert.equal(await page.locator('.gc-relay-thread[data-task="201"] details.gc-relay-more').count(), 1,
+      "긴 결과 본문은 접었다 펼 수 있어야 합니다");
+
+    /* 전체 에이전트 작업으로 바꾸면 담당자만 지정된 작업도 보인다 */
+    await page.click('[data-gc-agent-scope="all"]');
+    await page.waitForFunction(() => document.querySelectorAll(".gc-relay-thread").length === 3);
+    assert.equal((await page.textContent("#gc-agents-total")).trim(), "3건");
+
+    /* 기본값: 3대장 릴레이 시작 → [릴레이 1단계: 서브봇→우현피클→자비스] 접두사 */
+    await page.fill("#gc-agent-input", "광주 주말 코스 조사해줘");
+    await page.click("#gc-agents-send");
+    await page.waitForFunction(() => !!document.querySelector(".gc-relay-pending"));
+    await page.waitForTimeout(500);
+    assert.equal(posts.length, 1);
+    assert.match(posts[0], /"task":"\[릴레이 1단계: 서브봇→우현피클→자비스\] 광주 주말 코스 조사해줘"/);
+
+    /* 직접 대상: 🍊 서브봇 → [서브봇] 접두사 */
+    await page.click('[data-gc-relay-target="subbot"]');
+    await page.fill("#gc-agent-input", "직접 조사해줘");
+    await page.click("#gc-agents-send");
+    await page.waitForTimeout(500);
+    assert.equal(posts.length, 2);
+    assert.match(posts[1], /"task":"\[서브봇\] 직접 조사해줘"/);
+
+    /* 대화 탭으로 돌아오면 기존 2열 화면이 그대로다 */
+    await page.click('[data-gc-tab-btn="chat"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
+    assert.equal(await page.locator(".gc-agents-col").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("모바일에서도 🤝 에이전트 채팅방 전환·빈 상태 예시·가로 넘침이 깨끗하다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="agents"]');
+
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    assert.equal(await page.locator(".gc-agents-col").isVisible(), true);
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-board-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-agent-pipe").isVisible(), true);
+
+    /* 릴레이가 없으면 예시 3개를 눌러 입력창을 채울 수 있다 */
+    assert.equal(await page.locator("[data-gc-relay-example]").count(), 3);
+    await page.click('[data-gc-relay-example]');
+    assert.match(await page.inputValue("#gc-agent-input"), /광주 주말 나들이 코스/);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+
+    await page.click('[data-gc-tab-btn="chat"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
+    assert.equal(await page.locator(".gc-agents-col").isVisible(), false);
+    assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }

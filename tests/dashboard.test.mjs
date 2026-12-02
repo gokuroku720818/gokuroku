@@ -80,3 +80,54 @@ test("대시보드 스타일은 styles.css가 담당하고 인라인 중복 규�
   assert.doesNotMatch(html, /\.work-home-flow\{/);
   assert.doesNotMatch(html, /\.stage\{flex:0 0 190px/);
 });
+
+test("🤝 에이전트 채팅방은 3대장 릴레이 서브탭·파이프라인·스레드·지시를 배선한다", () => {
+  const panel = bodyOf(app, "function groupChatHTML(");
+  assert.match(panel, /data-gc-tab-btn="agents"/, "🤝 에이전트 채팅방 서브탭이 없습니다");
+  assert.match(panel, /gc-agents-count/, "서브탭 배지 자리가 없습니다");
+  assert.match(panel, /agentsHTML\(\)/, "에이전트 채팅방 본문을 그리지 않습니다");
+
+  const tab = bodyOf(app, "function setGcTab(");
+  assert.match(tab, /next === "agents"/, "setGcTab이 agents 탭을 받지 않습니다");
+  assert.match(tab, /gcPaint\(\)/, "에이전트 탭으로 바꿀 때 피드를 갱신하지 않습니다");
+
+  const paint = bodyOf(app, "function gcPaint(");
+  assert.match(paint, /relayPipelineHTML\(\)/, "파이프라인을 다시 그리지 않습니다");
+  assert.match(paint, /agentsFeedHTML\(\)/, "릴레이 피드를 다시 그리지 않습니다");
+  assert.match(paint, /relayBadgeText\(\)/, "서브탭 배지를 갱신하지 않습니다");
+
+  const stepsStart = app.indexOf("var RELAY_STEPS");
+  assert.notEqual(stepsStart, -1, "3대장 단계 정의가 없습니다");
+  const steps = app.slice(stepsStart, app.indexOf("];", stepsStart));
+  for (const name of ["명왕서브봇", "우현피클", "자비스"]) {
+    assert.match(steps, new RegExp(name), `${name} 단계가 3대장 정의에 없습니다`);
+  }
+  assert.match(steps, /1단계 조사/);
+  assert.match(steps, /2단계 검토/);
+  assert.match(steps, /3단계 마감/);
+  const pipe = bodyOf(app, "function relayPipelineHTML(");
+  assert.match(pipe, /data-pipe-agent/, "파이프라인 단계에 담당자 표식이 없습니다");
+  assert.match(pipe, /is-hold/, "바통 보유 단계를 강조하지 않습니다");
+
+  const thread = bodyOf(app, "function relayThreadHTML(");
+  assert.match(thread, /RELAY_STEPS\.forEach/, "에이전트 턴을 단계별로 그리지 않습니다");
+  assert.match(thread, /gc-relay-user-bubble/, "👤 지시 말풍선이 없습니다");
+
+  const turn = bodyOf(app, "function relayTurnHTML(");
+  assert.match(turn, /바통 보유 중/);
+  assert.match(turn, /대기 중/);
+  assert.match(turn, /완료/);
+  assert.match(turn, /gc-relay-more/, "결과 전문 펼치기가 없습니다");
+
+  const send = bodyOf(app, "function gcRelaySend(");
+  assert.match(send, /postTask\(/, "기존 작업함 제출 흐름을 쓰지 않습니다");
+  assert.match(send, /AGENT_ROOM_PREFIX\[target\]/, "릴레이 접두사를 붙이지 않습니다");
+
+  const detect = bodyOf(app, "function hasRelayMark(");
+  assert.match(detect, /릴레이/);
+  assert.match(detect, /단계/);
+
+  assert.match(css, /\.gc-agents-col/, "에이전트 채팅방 스타일이 없습니다");
+  assert.match(css, /\.gc-shell\[data-gc-tab="agents"\] \.gc-agents-col/);
+  assert.match(css, /\.gc-agent-pipe/, "파이프라인 스타일이 없습니다");
+});
