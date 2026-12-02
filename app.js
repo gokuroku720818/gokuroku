@@ -176,11 +176,29 @@
     var googleToken = "";
     try { googleToken = sessionStorage.getItem(OFFICE_SESSION_KEY) || ""; } catch (e) {}
     if (googleToken) {
+      var authCtrl = typeof AbortController === "function" ? new AbortController() : null;
+      var authTimer = setTimeout(function () { if (authCtrl) authCtrl.abort(); }, 12000);
       fetch(DEFAULT_BRAIN_API + "/api/office/status", {
-        cache: "no-store", headers: { "Authorization": "Bearer " + googleToken }
-      }).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || j.pin_valid !== true) throw new Error("unauthorized"); return j; }); })
-        .then(function (j) { done(true, j); })
-        .catch(function () { done(false, "unauthorized"); });
+        method: "GET", cache: "no-store", credentials: "omit",
+        headers: { "Authorization": "Bearer " + googleToken, "Accept": "application/json" },
+        signal: authCtrl ? authCtrl.signal : undefined
+      }).then(function (r) {
+        return r.text().then(function (raw) {
+          var j = null;
+          try { j = raw ? JSON.parse(raw) : null; } catch (e) {}
+          if (!r.ok) throw new Error("서버 응답 " + r.status + (j && j.error ? " (" + j.error + ")" : ""));
+          if (!j || j.pin_valid !== true) throw new Error("서버가 Google 세션을 승인하지 않았습니다.");
+          return j;
+        });
+      }).then(function (j) {
+        clearTimeout(authTimer);
+        done(true, j);
+      }).catch(function (err) {
+        clearTimeout(authTimer);
+        var msg = err && err.name === "AbortError" ? "인증 서버 응답 시간 초과" :
+          (err && err.message ? err.message : "인증 서버 연결 실패(CORS 또는 네트워크)");
+        done(false, "google-session: " + msg);
+      });
       return;
     }
     if (!TASKS_API) { done(false, "offline"); return; }
@@ -6916,8 +6934,11 @@
       try { delete document.documentElement.dataset.reauth; } catch (e) {}
       if (lockBtn) { lockBtn.disabled = false; lockBtn.textContent = "잠금 해제"; }
       if (ok) { officeStarted = true; startOffice(getPass()); }
-      else if (payload === "network" || payload === "timeout") showLock("서버에 연결하지 못했습니다. 비밀번호를 다시 눌러 확인해 주세요.");
-      else { dropPass(); showLock("저장된 비밀번호가 만료되었습니다. 다시 입력해 주세요."); }
+      else if (typeof payload === "string" && payload.indexOf("google-session: ") === 0) {
+        showLock("Google 로그인은 완료됐지만 비서실 세션 확인에 실패했습니다. " + payload.slice(16) + " — 새로고침 후 다시 시도해 주세요.");
+      }
+      else if (payload === "network" || payload === "timeout") showLock("서버에 연결하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+      else { dropPass(); showLock("저장된 인증 정보가 유효하지 않습니다. Google 계정으로 다시 로그인해 주세요."); }
     });
   } else {
     try { delete document.documentElement.dataset.reauth; } catch (e) {}
