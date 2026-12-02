@@ -82,6 +82,7 @@
   function dropPass() {
     try {
       sessionStorage.removeItem(PASS_KEY);
+      sessionStorage.removeItem(OFFICE_SESSION_KEY);
       sessionStorage.removeItem(BRAIN_PIN_KEY);
       sessionStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
@@ -2779,6 +2780,11 @@
   function loadStatus(pw) {
     var key = pw || getPass();
     if (!key) return Promise.resolve(null);
+    if (key === "google-session") {
+      statusLoad = { mode: "empty", reason: "google-auth", at: Date.now() };
+      data = null;
+      return Promise.resolve(null);
+    }
     statusLoad = { mode: "loading", reason: statusLoad.reason || "", at: Date.now() };
     var fromCache = false;
     return fetch(STATUS_URL + "?t=" + Date.now(), { cache: "no-store" })
