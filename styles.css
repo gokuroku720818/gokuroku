@@ -1767,3 +1767,11 @@ html[data-theme="light"] .news-card{background:linear-gradient(145deg,#fff,#f6f9
 @media(max-width:700px){.news-weekly-top{flex-direction:column}.news-weekly-btn{width:100%}}
 
 
+
+
+/* 작업함에서 피클 답변 미리보기 */
+.task-row .tr-body{min-width:0;display:flex;flex-direction:column;gap:3px}
+.tr-preview{display:block;color:var(--text-2,var(--muted));font-size:11px;line-height:1.45;white-space:normal;overflow-wrap:anywhere;margin-top:3px}
+.tr-preview.muted{color:var(--muted-2,var(--muted));font-style:italic}
+.task-row.has-answer{border-color:rgba(111,190,160,.24)}
+.task-row .tr-go{white-space:nowrap;font-size:10px}
