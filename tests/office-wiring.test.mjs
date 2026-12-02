@@ -111,12 +111,19 @@ test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 
   const helper = bodyOf(app, "function fetchTasksJson(");
   assert.match(helper, /\bfetch\(/);
   assert.match(helper, /AbortController/);
-  for (const fn of ["function verifyPass(", "function loadTasks(", "function postTask("]) {
+  for (const fn of ["function loadTasks(", "function postTask("]) {
     const body = bodyOf(app, fn);
     assert.doesNotMatch(body, /createElement\("script"\)/);
     assert.doesNotMatch(body, /mode:\s*"no-cors"/);
     assert.match(body, /fetchTasksJson\(/);
   }
+  /* verifyPass는 Google 세션을 백엔드에 확인하므로 작업함 API가 아니라
+     자체 fetch + AbortController로 /api/office/status를 부른다. */
+  const verify = bodyOf(app, "function verifyPass(");
+  assert.doesNotMatch(verify, /createElement\("script"\)/);
+  assert.doesNotMatch(verify, /mode:\s*"no-cors"/);
+  assert.match(verify, /\bfetch\(/);
+  assert.match(verify, /AbortController/);
 });
 
 test("브레인 PIN과 대화 기록은 sessionStorage에만 보관되고 잠금 시 함께 지워진다", () => {
