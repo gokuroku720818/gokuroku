@@ -6529,11 +6529,19 @@
     if(!rows.length){var valid=newsRows.filter(function(x){return newsDateValue(x.date)>0;}).length;var samples=newsRows.slice(0,5).map(function(x){return x.date||"(날짜 없음)";});var message=newsRows.length?"최근 7일 뉴스가 없습니다. 날짜 변환 성공 "+valid+"/"+newsRows.length+"건 · 날짜 예시: "+samples.join(", "):"뉴스 데이터가 아직 로드되지 않았습니다. 새로고침 후 다시 시도해 주세요.";var box=document.getElementById("news-weekly-result");if(box)box.textContent=message;pushToast(message);return;}
     var btn=document.getElementById("news-weekly-generate"),box=document.getElementById("news-weekly-result");if(btn.disabled)return;
     btn.disabled=true;btn.textContent="분석 생성 중…";box.textContent="최근 7일 뉴스 중 핵심 기사를 추려 분석하고 있습니다…";
-    // 긴 시트 전체를 보내지 않고 핵심 35건만 전달해 서버의 요청 크기/토큰 제한을 피한다.
-    rows=rows.slice(0,35);
+    // 백엔드 MAX_MESSAGE_CHARS=6500. 여유를 두고 최대 5,800자로 구성한다.
     function clip(v,n){return String(v||"").replace(/\s+/g," ").trim().slice(0,n);}
-    var prompt="[주간 뉴스 인텔리전스 보고서]\n최근 7일 뉴스만 근거로 한국어 보고서를 작성하세요. ① 한 줄 결론 ② 중요한 흐름 3~5개(관측 사실/중요성/영향 산업·시장) ③ 투자자·사업자 시사점 ④ 다음 주 확인할 지표·일정·반증 조건 ⑤ 자료 한계와 불확실성. 단기 재료와 구조적 변화를 구분하고 상관관계를 인과관계로 단정하지 마세요. 수치·날짜는 자료와 일치시키고 기사 제목을 근거로 표시하세요. 기사 간 중복은 통합하고 확인되지 않은 사실은 추정하지 마세요.\n\n"
-      +rows.map(function(x,i){return(i+1)+". "+clip(x.date,40)+" | "+clip(x.category,50)+" | "+clip(x.importance,30)+"\n"+clip(x.title,300)+(x.summary?"\n요약: "+clip(x.summary,700):"")+(x.changed?"\n변화: "+clip(x.changed,500):"")+(x.why?"\n의미: "+clip(x.why,500):"")+(x.check?"\n확인: "+clip(x.check,400):"")+(x.url?"\nURL: "+clip(x.url,300):"");}).join("\n\n");
+    var prompt="[주간 뉴스 인텔리전스 보고서]\n최근 7일 뉴스만 근거로 한국어 보고서를 작성하세요. ① 한 줄 결론 ② 핵심 흐름 3~5개 ③ 투자자·사업자 시사점 ④ 다음 주 확인 지표·일정 ⑤ 자료 한계. 사실과 추론을 구분하고 수치·날짜를 꾸며내지 마세요. 중복 기사는 통합하세요.\n\n";
+    var used=0;
+    for(var i=0;i<rows.length&&i<35;i++){
+      var x=rows[i],item=(i+1)+". "+clip(x.date,24)+" | "+clip(x.category,24)+" | "+clip(x.importance,12)+"\n"
+        +clip(x.title,180)+(x.summary?"\n요약: "+clip(x.summary,260):"")
+        +(x.changed?"\n변화: "+clip(x.changed,180):"")+(x.why?"\n의미: "+clip(x.why,180):"")
+        +(x.check?"\n확인: "+clip(x.check,120):"");
+      if(prompt.length+item.length+2>5800)break;
+      prompt+=(used?"\n\n":"")+item;used++;
+    }
+    if(!used){finish("분석할 뉴스 본문이 비어 있습니다.");return;}
     var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};if(cfg.pin)headers["X-Office-PIN"]=cfg.pin;
     var answer=[],buf="",finished=false;
     function finish(err){if(finished)return;finished=true;btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
