@@ -1312,8 +1312,6 @@
 
   function bubbleText(ch, tSec) {
     if (ch.bubble && nowMs() < ch.bubbleUntil) return ch.bubble.text;
-    /* 토론 중에는 발언자만 말풍선을 띄운다 (듣는 쪽은 조용히) */
-    if (ch.debating) return "";
     if (ch.mode !== "walk") {
       var active = activeTaskIn(ch.room);
       if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
@@ -1365,8 +1363,6 @@
 
   function routine(ch) {
     if (ch.mode === "walk") return;
-    /* 토론 중에는 제자리를 지킨다 */
-    if (ch.debating) { ch.nextThink = nowMs() + 5000; return; }
     /* 보고가 들어오는 동안은 비서실장이 자리를 지킨다 */
     if (ch.id === "jarvis" && pendingReports > 0) {
       ch.nextThink = nowMs() + 1500;
@@ -1380,8 +1376,6 @@
   }
 
   function routineFree(ch) {
-    /* 사내 토론 중에는 참여하지 않은 비서가 회의 자리로 돌아다니지 않게 한다 */
-    if (debate.active && !ch.debating) { goSeat(ch, "🔇 회의 중", 22000); return; }
     var r = Math.random();
     if (r < 0.55) { goSeat(ch); return; }
     if (r < 0.85) {
@@ -2275,7 +2269,6 @@
       for (var j = i + 1; j < chars.length; j++) {
         var a = chars[i], b = chars[j];
         if (a.mode === "walk" || b.mode === "walk") continue;
-        if (a.debating || b.debating) continue;   /* 토론 중 인사 금지 — 말풍선이 겹치지 않게 */
         if (now < (a.greetUntil || 0) || now < (b.greetUntil || 0)) continue;
         if (now < (a.nextGreet || 0) || now < (b.nextGreet || 0)) continue;
         var dx = b.x - a.x, dy = b.y - a.y;
@@ -2325,8 +2318,7 @@
 
   function drawChar(g, ch, tSec) {
     var blink = blinkOf(ch, tSec);
-    var speaking = !!(ch.debating && nowMs() < (ch.speakUntil || 0));
-    var greet = speaking ? 0 : greetPhase(ch);
+    var greet = greetPhase(ch);
     var hop = hopPhase(ch);
     if (ch.mode === "sit") {
       drawAvatar3D(g, ch.x, ch.y, ch.pal, {
@@ -2339,8 +2331,7 @@
     var frame = Math.floor(ch.walkPhase) % 4;
     drawAvatar3D(g, ch.x, ch.y, ch.pal, {
       pose: "stand", dir: ch.dir, frame: frame, walking: walking,
-      t: tSec, blink: blink, greet: greet, hop: hop,
-      talk: speaking ? 1 : 0, nod: speaking ? 1 : 0
+      t: tSec, blink: blink, greet: greet, hop: hop
     });
   }
 
@@ -2685,20 +2676,6 @@
     }
 
     var order = chars.slice().sort(function (a, b) { return a.y - b.y; });
-    /* 토론 중 — 회의 자리 바닥에 옅은 원을 그린다 */
-    if (debate.active && debate.venue) {
-      var dcx = debate.venue.center.c * TILE + TILE / 2;
-      var dcy = debate.venue.center.r * TILE + TILE / 2;
-      ctx.save();
-      ctx.globalAlpha = 0.42 + Math.sin(tSec * 2.4) * 0.08;
-      ctx.strokeStyle = "rgba(255,226,150,.9)";
-      ctx.lineWidth = 1 / s;
-      ctx.setLineDash([3 / s, 4 / s]);
-      ctx.beginPath();
-      ctx.ellipse(dcx, dcy + 3, 44, 21, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
     for (var i = 0; i < order.length; i++) {
       var ch = order[i];
       if (sel && sel.type === "agent" && sel.id === ch.id) {
@@ -2719,25 +2696,6 @@
         ctx.restore();
       }
 
-      /* 토론 — 발언자 위에 펄스 링, 듣는 쪽은 옅은 링 */
-      if (ch.debating) {
-        var dac = ch.pal.accent || ch.pal.hair;
-        var dspk = nowMs() < (ch.speakUntil || 0);
-        ctx.save();
-        ctx.strokeStyle = dac;
-        ctx.globalAlpha = dspk ? 0.55 + Math.sin(tSec * 7.5) * 0.22 : 0.18;
-        ctx.lineWidth = (dspk ? 1.7 : 0.9) / s;
-        ctx.beginPath();
-        ctx.ellipse(ch.x, ch.y - 0.5, dspk ? 12.5 : 10.6, dspk ? 5.4 : 4.3, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        if (dspk) {
-          ctx.globalAlpha = 0.16;
-          ctx.beginPath();
-          ctx.ellipse(ch.x, ch.y - 0.5, 16 + Math.sin(tSec * 4) * 2, 7, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
       drawChar(ctx, ch, tSec);
     }
     /* 반짝이·하트·펄스 */
@@ -3739,9 +3697,6 @@
     } else if (sel.type === "selfdev") {
       panelBody.innerHTML = selfdevHTML();
       bindSelfdevPanelEvents();
-    } else if (sel.type === "debate") {
-      panelBody.innerHTML = debateHTML();
-      bindDebatePanelEvents();
     } else {
       panelBody.innerHTML = roomHTML(sel.id);
     }
@@ -3763,7 +3718,7 @@
     var opener = document.activeElement;
     panelOpener = opener && opener !== document.body && opener !== document.documentElement ? opener : null;
     sel = target;
-    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "groupchat" || target.type === "debate" || target.type === "selfdev")));
+    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "groupchat" || target.type === "selfdev")));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -4083,11 +4038,6 @@
   function dispatchCommand(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
-    /* 업무 지시가 들어오면 진행 중인 사내 토론은 먼저 정리한다 */
-    if (debate.active) {
-      endDebate("업무 지시 접수");
-      addLive("🛑 업무 지시로 사내 토론 정리", "debate");
-    }
     var rule = matchRule(text);
     var agent = charById(rule.agent) || charById("jarvis");
     var jarvis = charById("jarvis");
@@ -7549,9 +7499,6 @@
         });
       }, 500);
 
-      /* 자동 토론 예약 금지 — 사용자가 말을 걸 때만 비서가 응답합니다. */
-      scheduleAutoDebate();
-
       setTimeout(function () {
         if (!sel && !isMobile) {
           openPanel({ type: "agent", id: "jarvis" });
@@ -7708,20 +7655,6 @@
       }
     },
     loadState: function () { return { mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }; },
-    debate: {
-      start: function (t) { return startDebate(t || "", { source: "manual" }); },
-      auto: function () { return startDebate("", { source: "auto" }); },
-      stop: function () { endDebate("수동 종료"); },
-      state: function () {
-        return {
-          active: debate.active, phase: debate.phase, topic: debate.topic,
-          venue: debate.venue ? debate.venue.id : null,
-          parts: debate.parts.map(function (c) { return c.id; }),
-          turns: debate.turns.map(function (t) { return { who: t.who, short: t.short }; }),
-          pendingApi: debate.pendingApi, crux: debate.crux, conclusion: debate.conclusion, apiNote: debate.apiNote
-        };
-      }
-    },
     stats: function () {
       return {
         fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, greetings: dbgSpawn.greet, pokes: dbgSpawn.poke,

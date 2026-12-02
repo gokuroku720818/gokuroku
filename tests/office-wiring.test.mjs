@@ -92,16 +92,6 @@ test("render는 매 프레임 getBoundingClientRect를 호출하지 않고 잠�
   assert.match(app, /function ensureLoop\(/);
 });
 
-test("외부 AI 합동토론 프롬프트는 백엔드 한도에 맞춰 5600자까지 전달한다", () => {
-  const extPrompt = bodyOf(app, "function externalFollowUpPrompt(");
-  assert.match(extPrompt, /\.slice\(0,\s*5600\)/);
-});
-
-test("토론 패널은 부분 갱신 함수로 입력 포커스를 유지한다", () => {
-  assert.match(app, /function refreshDebatePanel\(/);
-  assert.match(bodyOf(app, "function debateHTML("), /id="d-live-area"/);
-});
-
 test("브레인 패널은 부분 갱신 함수로 설정 입력 포커스를 유지한다", () => {
   assert.match(app, /function refreshBrainPanel\(/);
   assert.match(bodyOf(app, "function brainHTML("), /id="b-thread-wrap"/);
