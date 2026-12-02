@@ -166,7 +166,7 @@ test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시
   assert.match(ask, /\/api\/office\/council/);
   assert.match(ask, /\/api\/office\/work/);
   assert.match(ask, /data\.speaker\|\|"피클"/);
-  const thread = bodyOf(app, "function groupChatThreadHTML(");
+  const thread = bodyOf(app, "function gcWorkTurnHTML(");
   assert.match(thread, /피클/);
   assert.match(thread, /t\.worker/);
   assert.match(thread, /gc-msg-card/);
@@ -178,4 +178,11 @@ test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시
   const panel = bodyOf(app, "function groupChatHTML(");
   assert.match(panel, /피클 비서/);
   assert.match(panel, /피클에게 직접 지시하고 답변받기/);
+  /* 피클 대화 탭은 좌 대화 피드 · 우 작업함 보드의 통합 화면이다 */
+  assert.match(panel, /gc-split-layout/);
+  assert.match(panel, /gc-board-list/);
+  assert.match(panel, /data-gc-owner/);
+  assert.match(panel, /data-gc-tab-btn/);
+  assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(/);
+  assert.match(bodyOf(app, "function gcSendMessage("), /askWork\(/);
 });
