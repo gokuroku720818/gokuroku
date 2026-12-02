@@ -6426,11 +6426,19 @@
       for(var j=0;j<aliases.length;j++){var a=newsNorm(aliases[j]);if(pass?h.indexOf(a)>=0:h===a)return i;}}
     return -1;
   }
+  function newsLooksLikeDate(v){
+    if(v===null||v===undefined||String(v).trim()==="")return false;
+    if(typeof v==="number"||(typeof v==="string"&&/^\\d{5}(?:\\.\\d+)?$/.test(String(v).trim())))return Number(v)>20000&&Number(v)<80000;
+    var s=String(v).trim();
+    return /(?:19|20)\\d{2}\\s*[.\\-/년]\\s*\\d{1,2}\\s*[.\\-/월]\\s*\\d{1,2}/.test(s)
+      ||/^\\d{1,2}\\/\\d{1,2}\\/(?:19|20)\\d{2}/.test(s)
+      ||/^\\d{4}-\\d{2}-\\d{2}T/.test(s);
+  }
   function normalizeNewsRows(matrix){
     if(!matrix.length)return [];var headerAt=0,titleAliases=["제목","뉴스제목","기사제목","headline","title","뉴스","이슈"];
     for(var h=0;h<Math.min(matrix.length,8);h++)if(newsField(matrix[h],titleAliases)>=0){headerAt=h;break;}
     var headers=matrix[headerAt].map(function(v){return String(v||"").trim();});
-    var ix={date:newsField(headers,["날짜","일자","작성일","발행일","date","publishedat","timestamp"]),
+    var ix={date:newsField(headers,["날짜","일자","작성일","발행일","수집일","수집일시","등록일","등록일시","생성일","생성일시","게시일","게시일시","기준일","일시","타임스탬프","시간","date","datetime","createdat","createdtime","publishedat","publishedtime","timestamp"]),
       category:newsField(headers,["분야","카테고리","구분","분류","category","sector"]),
       importance:newsField(headers,["중요도","우선순위","등급","importance","priority","중요"]),
       title:newsField(headers,titleAliases),
@@ -6440,7 +6448,17 @@
       check:newsField(headers,["확인포인트","추가확인","체크포인트","확인할것","watch"]),
       url:newsField(headers,["원문","원문링크","링크","출처","url","link","source"])};
     if(ix.title<0)ix.title=headers.length>1?1:0;
-    if(ix.summary<0)for(var s=0;s<headers.length;s++)if(s!==ix.title&&s!==ix.date&&s!==ix.category&&s!==ix.url){ix.summary=s;break;}
+    // 날짜 헤더명이 예상과 다르거나 잘못된 열을 가리키면 실제 값 패턴으로 날짜 열을 자동 탐색
+    var dateHits=0;if(ix.date>=0)for(var r=headerAt+1;r<Math.min(matrix.length,headerAt+101);r++)if(newsLooksLikeDate(matrix[r][ix.date]))dateHits++;
+    if(ix.date<0||dateHits<3){
+      var bestCol=-1,bestHits=0;
+      for(var c=0;c<headers.length;c++){if(c===ix.title)continue;var hits=0;
+        for(var rr=headerAt+1;rr<Math.min(matrix.length,headerAt+101);rr++)if(newsLooksLikeDate(matrix[rr][c]))hits++;
+        if(hits>bestHits){bestHits=hits;bestCol=c;}
+      }
+      if(bestCol>=0&&bestHits>=3)ix.date=bestCol;
+    }
+    if(ix.summary<0)for(var ss=0;ss<headers.length;ss++)if(ss!==ix.title&&ss!==ix.date&&ss!==ix.category&&ss!==ix.url){ix.summary=ss;break;}
     var out=[];matrix.slice(headerAt+1).forEach(function(r){var get=function(k){return ix[k]>=0?String(r[ix[k]]||"").trim():"";};
       var title=get("title");if(title)out.push({date:get("date"),category:get("category"),importance:get("importance"),title:title,summary:get("summary"),changed:get("changed"),why:get("why"),check:get("check"),url:get("url")});});
     return out;
