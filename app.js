@@ -2965,6 +2965,11 @@
   var tasksLoaded = false;
   var tasksAt = 0;        /* 마지막 성공 시각 — 화면에는 이 시각만 '갱신'으로 표시한다 */
   var tasksFail = 0;      /* 연속 실패 횟수 — 2회부터 '연결 지연'으로 알린다 */
+  /* 작업함 읽기 경로 (M3) — "" 모름 · "post" 본문 · "query" 쿼리.
+     비밀번호를 URL에 싣지 않는 POST 읽기를 Apps Script가 지원하는지 목록 응답의
+     read_via 표시로 확인한다. 표시가 없으면 예전 GET ?pw= 경로를 그대로 쓴다. */
+  var tasksReadMode = "";
+  var tasksKeyMissing = false;   /* 현황 키(status_key)가 없어 작업함을 열 수 없을 때 */
   var seenTaskState = {};
   var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
   var gcFilter = "all";     /* all | jarvis | uwon | done — 피클 대화 화면 작업함 보드 필터 */
@@ -3095,39 +3100,87 @@
     return null;
   }
 
+  /* 현황 복호화 키(작업함 비밀번호)가 이번 탭에 있는지. Google 세션 표시값은 키가 아니다. */
+  function tasksHaveKey() {
+    var key = getTaskPass();
+    return !!key && key !== "google-session";
+  }
+
+  /* 목록 응답을 화면 상태에 반영한다 — GET·POST 어느 경로로 받아도 같은 처리를 쓴다. */
+  function applyTasksPayload(payload, done) {
+    tasks = payload.tasks;
+    tasksLoaded = true;
+    tasksFail = 0;
+    tasksAt = Date.now();
+    tasksKeyMissing = false;
+    var next = {};
+    tasks.forEach(function (t) {
+      next[t.Id] = t.Status;
+      var prev = seenTaskState[t.Id];
+      if (prev && prev !== t.Status && t.Status === "done") {
+        var doneMeta = taskOwnerMeta(t);
+        var donePrefix = taskKind(t) === "jarvis" ? "작업함 완료 · " : doneMeta.label + " 완료 · ";
+        var doneToast = taskKind(t) === "jarvis" ? "작업 완료 · " : doneMeta.label + " 답변 도착 · ";
+        addLive(donePrefix + taskTitle(t), "done");
+        pushToast(doneToast + taskTitle(t));
+      }
+    });
+    seenTaskState = next;
+    reconcileRelayPending();
+    reconcilePendingChat();
+    paintTasks();
+    if (done) done(true, payload);
+  }
+
+  function tasksFailed(done, payload) {
+    /* 실패해도 화면은 조용히 옛 시각을 유지한다. 연속 실패는 따로 세어 2회부터 알린다. */
+    tasksFail++;
+    paintTasks();
+    if (done) done(false, payload);
+  }
+
+  /* 예전 계약: 읽기는 GET 쿼리(?pw=). 스크립트가 POST 읽기를 지원하면 read_via로 알려 준다. */
+  function readTasksViaQuery(done) {
+    fetchTasksJson(TASKS_API + "?limit=" + TASK_LIMIT + "&pw=" + encodeURIComponent(getTaskPass()) + "&t=" + Date.now(), null, function (ok, payload) {
+      if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
+        if (payload.read_via === "post" && tasksReadMode !== "query") tasksReadMode = "post";
+        applyTasksPayload(payload, done);
+        return;
+      }
+      tasksFailed(done, payload);
+    });
+  }
+
+  /* 새 계약: 읽기도 POST 본문 — 비밀번호가 URL·Referer·액세스 로그에 남지 않는다 (M3). */
+  function readTasksViaPost(done) {
+    fetchTasksJson(TASKS_API, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "list", limit: TASK_LIMIT, pw: getTaskPass(), t: Date.now() })
+    }, function (ok, payload) {
+      if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
+        applyTasksPayload(payload, done);
+        return;
+      }
+      /* 스크립트가 아직 POST 읽기를 모르면 이번 세션은 쿼리 경로로 돌아간다(호환). */
+      tasksReadMode = "query";
+      readTasksViaQuery(done);
+    });
+  }
+
   /* CORS fetch로 읽는다 — 응답 상태를 직접 확인해 오류를 구분한다 */
   function loadTasks(done) {
     if (!TASKS_API) { if (done) done(false); return; }
-    fetchTasksJson(TASKS_API + "?limit=" + TASK_LIMIT + "&pw=" + encodeURIComponent(getTaskPass()) + "&t=" + Date.now(), null, function (ok, payload) {
-      if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
-        tasks = payload.tasks;
-        tasksLoaded = true;
-        tasksFail = 0;
-        tasksAt = Date.now();
-        var next = {};
-        tasks.forEach(function (t) {
-          next[t.Id] = t.Status;
-          var prev = seenTaskState[t.Id];
-          if (prev && prev !== t.Status && t.Status === "done") {
-            var doneMeta = taskOwnerMeta(t);
-            var donePrefix = taskKind(t) === "jarvis" ? "작업함 완료 · " : doneMeta.label + " 완료 · ";
-            var doneToast = taskKind(t) === "jarvis" ? "작업 완료 · " : doneMeta.label + " 답변 도착 · ";
-            addLive(donePrefix + taskTitle(t), "done");
-            pushToast(doneToast + taskTitle(t));
-          }
-        });
-        seenTaskState = next;
-        reconcileRelayPending();
-        reconcilePendingChat();
-        paintTasks();
-        if (done) done(true, payload);
-        return;
-      }
-      /* 실패해도 화면은 조용히 옛 시각을 유지한다. 연속 실패는 따로 세어 2회부터 알린다. */
-      tasksFail++;
+    if (!tasksHaveKey()) {
+      /* 현황 키가 없으면 작업함은 조용히 unauthorized가 된다 — 화면에 이유를 남긴다 (M3). */
+      tasksKeyMissing = true;
       paintTasks();
-      if (done) done(false, payload);
-    });
+      if (done) done(false, "no-key");
+      return;
+    }
+    tasksKeyMissing = false;
+    if (tasksReadMode === "post") readTasksViaPost(done);
+    else readTasksViaQuery(done);
   }
 
   /* 쓰기는 simple Content-Type CORS POST로 보내고 JSON 응답의 ok 여부를 검증한다 */
@@ -3334,6 +3387,7 @@
 
   /* 현재 시계가 아니라 실제 성공 시각을 쓴다. 실패 중에도 방금 갱신된 것처럼 보이지 않게 한다. */
   function tasksFootText() {
+    if (tasksKeyMissing) return "작업함 키 없음 · 현황 키(status_key)를 받지 못해 열 수 없습니다";
     var stamp = tasksStamp();
     if (!stamp) return tasksFail ? "작업함 연결 지연 · 다시 시도합니다" : "작업함 불러오는 중…";
     return "작업함 " + tasks.length + "건 · " + stamp + (tasksFail >= 2 ? " 기준 · 연결 지연" : " 갱신");
@@ -3344,7 +3398,7 @@
     if (foot) foot.textContent = tasksFootText();
     /* 지연 상태가 바뀔 때만 패널을 다시 그린다(1회 실패로 깜빡이지 않게). */
     var sig = tasks.map(function (t) { return t.Id + ":" + t.Status + ":" + (t.UpdatedAt || ""); }).join("|") +
-      "|f" + (tasksFail >= 2 ? 1 : 0);
+      "|f" + (tasksFail >= 2 ? 1 : 0) + "|k" + (tasksKeyMissing ? 1 : 0);
     if (sig === taskSig) return;
     taskSig = sig;
     if (!sel) return;
@@ -4442,6 +4496,45 @@
     } catch (e) {}
   }
 
+  /* ── 접속 PIN 입력란 (M5) ─────────────────────────────────────
+     PIN은 sessionStorage에만 두고 DOM에는 절대 값으로 그리지 않는다.
+     저장된 PIN이 있으면 placeholder로만 알리고, 입력란이 비어 있으면 기존 값을 유지한다.
+     (비밀번호 관리자가 저장을 제안하지 않도록 autocomplete도 끈다.) */
+  var PIN_SAVED_TEXT = "저장됨 · 바꾸려면 새 PIN 입력";
+  var PIN_EMPTY_TEXT = "PIN 입력 (없으면 비워두기)";
+
+  function pinFieldHTML(cfg) {
+    var hasPin = !!(cfg && cfg.pin);
+    return '<input id="b-pin" type="password" value="" autocomplete="new-password"' +
+      ' placeholder="' + (hasPin ? PIN_SAVED_TEXT : PIN_EMPTY_TEXT) + '"' +
+      ' data-pin-saved="' + (hasPin ? "1" : "0") + '" />' +
+      (hasPin ? '<button type="button" class="b-mini-btn" data-pin-clear="1">저장된 PIN 지우기</button>' : "");
+  }
+
+  /* 입력란이 비어 있으면 저장된 PIN을 그대로 쓰고, 새로 입력했으면 그것으로 교체한다. */
+  function readPinFromForm() {
+    var pinEl = document.getElementById("b-pin");
+    var typed = pinEl ? String(pinEl.value || "").trim() : "";
+    var nextPin = typed || loadBrainCfg().pin;
+    if (pinEl) {
+      pinEl.value = "";
+      pinEl.placeholder = nextPin ? PIN_SAVED_TEXT : PIN_EMPTY_TEXT;
+      pinEl.setAttribute("data-pin-saved", nextPin ? "1" : "0");
+    }
+    return nextPin;
+  }
+
+  /* 설정 상자가 다시 그려져도 동작하도록 문서 단위로 한 번 맡는다. */
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("[data-pin-clear]") : null;
+    if (!btn) return;
+    saveBrainCfg({ apiUrl: loadBrainCfg().apiUrl, pin: "" });
+    var pinEl = document.getElementById("b-pin");
+    if (pinEl) { pinEl.value = ""; pinEl.placeholder = PIN_EMPTY_TEXT; pinEl.setAttribute("data-pin-saved", "0"); }
+    if (btn.parentNode) btn.parentNode.removeChild(btn);
+    pushToast("저장된 PIN을 지웠습니다 · 필요하면 새 PIN을 입력해 저장하세요");
+  });
+
   /* URL 쿼리(?brain_api=...)가 있으면 서버 주소를 1회 저장 후 주소창에서 정리 */
   (function applyQueryBrainApi() {
     try {
@@ -4720,7 +4813,7 @@
 
     html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
     html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-lm4j.onrender.com" /></label>';
-    html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" placeholder="PIN 입력 (없으면 비워두기)" /></label>';
+    html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)' + pinFieldHTML(cfg) + '</label>';
     html += '<div class="b-cfg-row">';
     html += '<button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button>';
     html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
@@ -5265,7 +5358,7 @@
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
       '<span class="gc-workflow"><span>안건 접수</span><i>→</i><span>비서 릴레이 토론</span><i>→</i><span>🥒 피클 최종 결재</span></span></div>';
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN' + pinFieldHTML(cfg) + '</label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
     html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 화면 전환">' +
       '<button type="button" role="tab" class="gc-subtab' + (gcTab === "chat" ? " is-on" : "") + '" data-gc-tab-btn="chat" aria-selected="' + (gcTab === "chat" ? "true" : "false") + '">💬 피클 대화</button>' +
       '<button type="button" role="tab" class="gc-subtab' + (gcTab === "board" ? " is-on" : "") + '" data-gc-tab-btn="board" aria-selected="' + (gcTab === "board" ? "true" : "false") + '">📋 작업함 결과물 <b id="gc-board-count">' + tasks.length + '</b></button>' +
@@ -5655,9 +5748,8 @@
     var saveCfgBtn = document.getElementById("b-cfg-save");
     if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
       var urlEl = document.getElementById("b-api-url");
-      var pinEl = document.getElementById("b-pin");
       var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
-      var nextPin = pinEl ? pinEl.value.trim() : "";
+      var nextPin = readPinFromForm();
       saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
       pushToast("연결 테스트 중…");
       pingBrainStatus(function (ok, st) {
@@ -5875,9 +5967,8 @@
     var saveCfgBtn = document.getElementById("b-cfg-save");
     if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
       var urlEl = document.getElementById("b-api-url");
-      var pinEl = document.getElementById("b-pin");
       var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
-      var nextPin = pinEl ? pinEl.value.trim() : "";
+      var nextPin = readPinFromForm();
       saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
       pushToast("연결 테스트 중…");
       pingBrainStatus(function (ok, st) {

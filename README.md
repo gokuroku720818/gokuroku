@@ -111,7 +111,8 @@
 - 시트: `Pickle Office 작업함` · ID `1CoolLpr9HjT4eKZn55rQ9Q6LK-yn69hdsMMaGhWC7qA` · 탭 `Tasks`
 - 컬럼: `Id | Task | Room | Status | Reply | Result | CreatedAt | UpdatedAt` (`Status` = pending/running/done/failed)
 - 웹앱 주소는 `app.js`의 `TASKS_API` 상수 하나뿐입니다. 시트 권한·API 키는 페이지에 없습니다.
-- 웹앱은 **비밀번호 잠금**이 걸려 있습니다. 읽기는 `pw` 파라미터, 쓰기는 POST 본문 `pw`로 검사하고, 틀리면 `{"ok":false,"error":"unauthorized"}`를 돌려줍니다. 비밀번호 원문은 서버 코드에 없고 SHA-256 해시만 둡니다.
+- 웹앱은 **비밀번호 잠금**이 걸려 있습니다. 읽기는 `pw`(GET 쿼리 또는 POST 본문 `{"action":"list",…}`), 쓰기는 POST 본문 `pw`로 검사하고, 틀리면 `{"ok":false,"error":"unauthorized"}`를 돌려줍니다. 비밀번호 원문은 서버 코드에 없고 SHA-256 해시만 둡니다.
+- 읽기는 스크립트가 목록 응답에 `read_via:"post"`를 붙이면 그 세션부터 POST 본문으로 보내 비밀번호가 URL에 남지 않습니다. 표시가 없으면 예전 `GET ?pw=`로 폴백합니다(백엔드 호환). 활성화 방법은 `docs/security/tasks-api-post-read.md`.
 - 쓰기·읽기 모두 `credentials: "omit"`, `referrerPolicy: "no-referrer"` 기반 CORS `fetch` JSON(`AbortController` 12초 타임아웃)으로 실제 `{"ok":true}` 응답을 검증합니다. (읽기는 `simple` Content-Type / `GET`으로 프리플라이트 없이 동작)
 - `done`이 된 항목은 우측 패널 **최근 결과물**에 뜨고, 누르면 `Reply`·`Result` 전문이 모달로 열립니다. 모달 위의 `📋 전문 복사`는 제목·담당·답변·결과물을 한 번에 클립보드로, `💾 옵시디언 업로드`는 `00_Inbox/<날짜> <제목>.md`로 보관한 뒤 저장 경로 링크를 남깁니다(같은 작업은 보드 카드·릴레이 스레드에서도 바로 실행됩니다).
 - 진행 중(`pending`/`running`) 작업은 담당 방 비서의 말풍선에 `📥 대기 중` / `⚙ 처리 중`으로 표시됩니다.
@@ -185,7 +186,7 @@ python3 /workspace/scripts/update_pickle_office_status.py \
 - 같은 워크플로우의 `concurrency`는 현재 PR·main 모두 `cancel-in-progress: true`입니다. 연속 푸시가 오면 앞선 판정이 취소될 수 있어, main 푸시는 판정이 끝난 뒤 다음 커밋을 올리는 편이 안전합니다(개선안은 저장소 밖에 대기 중이며 `workflows` 권한이 없어 이 저장소에서 직접 바꾸지 못합니다).
 - 평문 status.json, .env, .config, 비밀키, 회의 원문/노트 경로는 커밋 가드에서 차단합니다. 시크릿 패턴 검사는 기본 탐지 규칙이며 전용 시크릿 스캐너를 대체하지 않습니다.
 - CI는 data/status.enc.json의 AES-GCM-256/PBKDF2-SHA256 봉투 구조와 salt·IV·암호문 길이도 검사합니다. 이는 구조 검사이며 비밀번호를 이용한 실제 복호화 검증은 아닙니다.
-- 브라우저 세션·브레인 PIN·대화 기록은 탭 `sessionStorage`에만 저장하고 기존 `localStorage` 잔여 값을 이전·삭제합니다. 복호화된 현황 데이터의 영구 localStorage 캐시도 제거했습니다. 단, Apps Script `doGet` 계약상 인증·작업함 조회는 `GET` 쿼리(`?pw=`)를 유지하므로 요청 URL에 비밀번호가 포함됩니다.
+- 브라우저 세션·브레인 PIN·대화 기록은 탭 `sessionStorage`에만 저장하고 기존 `localStorage` 잔여 값을 이전·삭제합니다. 복호화된 현황 데이터의 영구 localStorage 캐시도 제거했습니다. 접속 PIN은 DOM 값으로 그리지 않고 placeholder로만 알립니다(M5). 작업함 읽기는 스크립트가 알려 오면 `POST` 본문으로 보내 `?pw=`를 없애고, 그 전에는 예전 `GET` 경로를 유지합니다(M3).
 - 서비스 워커는 필수 캐시 설치 실패 시 후보 캐시를 삭제하고 설치를 실패 처리하며, 앱 전용 캐시만 정리하고, 정상 HTTP 응답만 캐시하며, 현황 암호문 오프라인/5xx 폴백 시 캐시 사본 또는 `503` 응답을 반환합니다.
 - main 직접 푸시/미검증 병합을 실제로 막으려면 GitHub Settings의 main 브랜치 보호에서 Pull Request와 필수 상태 검사(Static + browser safety checks)를 별도로 활성화해야 합니다.
 - 자가발전 스케줄러와 일회성 실행 스크립트는 이 저장소 외부에 있어 이번 저장소 변경 범위에 포함되지 않습니다.
