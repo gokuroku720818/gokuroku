@@ -6945,6 +6945,27 @@
     showLock("");
   }
 
+  /* Google 로그인은 페이지 새로고침 없이 현재 앱 인스턴스에 세션을 전달한다.
+     GIS 콜백에서 세션 저장 후 이 이벤트를 발생시키면 검증과 화면 전환을 즉시 수행한다. */
+  window.addEventListener("office-google-authenticated", function () {
+    var token = "";
+    try { token = sessionStorage.getItem(OFFICE_SESSION_KEY) || ""; } catch (e) {}
+    if (!token) { lockMessage("Google 세션을 브라우저에 저장하지 못했습니다."); return; }
+    lockMessage("Google 계정 확인 중…");
+    verifyPass("google-session", function (ok, payload) {
+      if (!ok) {
+        lockMessage(typeof payload === "string" && payload.indexOf("google-session: ") === 0
+          ? "로그인 확인 실패: " + payload.slice(16)
+          : "Google 세션을 확인하지 못했습니다. " + String(payload || ""));
+        return;
+      }
+      if (!officeStarted) {
+        officeStarted = true;
+        startOffice("google-session");
+      }
+    });
+  });
+
   /* ===================== 13. 서비스 워커 · 새 버전 알림 ===================== */
   /* sw.js는 예전부터 있었지만 등록 호출이 없어 실제로는 동작하지 않았다.
      새 버전은 스스로 활성화하지 않고, 배너에서 사용자가 누를 때만 넘긴다. */
