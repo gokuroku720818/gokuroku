@@ -6605,6 +6605,9 @@
       });
   }
 
+  var marketRefreshButton = $("dash-market-refresh");
+  if (marketRefreshButton) marketRefreshButton.addEventListener("click", refreshMarketQuotes);
+
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var blog = (dash && dash.blog) || {};
