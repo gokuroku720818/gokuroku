@@ -6936,6 +6936,35 @@
     measureStage();
   }
   var RESIZE_DEBOUNCE_MS = 150, resizeTimer = 0;
+  /* U-1·U-3 — 실제 레이아웃 높이를 재서 CSS 변수로 넘긴다.
+     --cmd-h: 하단 지시 바 높이(토스트가 바를 덮지 않게)
+     --chrome-h: 헤더·화면 내비게이션 아래 시작점(피클 대화 패널이 내비를 덮지 않게) */
+  function watchChrome() {
+    var root = document.documentElement;
+    var cmd = document.querySelector(".cmd");
+    var nav = document.querySelector(".office-nav");
+    function applyCmd() {
+      if (!cmd) return;
+      root.style.setProperty("--cmd-h", Math.round(cmd.getBoundingClientRect().height) + "px");
+    }
+    function applyChrome() {
+      if (!nav) return;
+      var rect = nav.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      root.style.setProperty("--chrome-h", Math.round(rect.bottom + 6) + "px");
+    }
+    function apply() { applyCmd(); applyChrome(); }
+    apply();
+    if (typeof ResizeObserver === "function") {
+      var ro = new ResizeObserver(apply);
+      if (cmd) ro.observe(cmd);
+      var hud = document.querySelector(".hud");
+      if (hud) ro.observe(hud);
+      if (nav) ro.observe(nav);
+    } else {
+      window.addEventListener("resize", apply);
+    }
+  }
   window.addEventListener("resize", function () {
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { resizeTimer = 0; applyLayout(); }, RESIZE_DEBOUNCE_MS);
@@ -7682,6 +7711,7 @@
 
   setupServiceWorker();
   applyLayout();
+  watchChrome();
   paintDashboard();
   measureStage();
   ensureLoop();
