@@ -4146,7 +4146,7 @@
   function pingBrainStatus(cb) {
     var cfg = loadBrainCfg();
     var headers = {};
-    officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    officeAuthHeaders(headers); officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/status", { headers: headers })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -4454,7 +4454,7 @@
     if (!turn) return;
     var cfg = loadBrainCfg();
     var headers = { "Content-Type": "application/json" };
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var entries = ["[오공 님] " + turn.question];
     if (Array.isArray(turn.replies) && turn.replies.length) turn.replies.forEach(function (r) { entries.push("[" + (r.name || r.speaker) + "] " + (r.text || "")); });
     else { if (turn.gemini) entries.push("[제미나이 Pro] " + turn.gemini); if (turn.groq) entries.push("[그록 120B] " + turn.groq + (turn.crux ? "\n핵심 쟁점: " + turn.crux : "")); }
@@ -4667,7 +4667,7 @@
     workItems.push(item); workItems = workItems.slice(-30); saveWorkItems(); workBusy = true;
     if (sel && sel.type === "groupchat") refreshBrainPanel(); else openPanel({type:"groupchat",id:"groupchat"});
     addLive("안건 접수 · " + q.slice(0,32), "user");
-    var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
     var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
     var payload = JSON.stringify({message:apiQuestion,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
@@ -4747,7 +4747,7 @@
 
   function saveWorkToObsidian(id) {
     var item = findWorkItem(id); if (!item || !item.result) return;
-    var cfg = loadBrainCfg(), headers = { "Content-Type": "application/json" }; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    var cfg = loadBrainCfg(), headers = { "Content-Type": "application/json" }; officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var entries = ["[요청] " + item.question, "[참여 TF] " + (item.worker || item.agent)];
     if (Array.isArray(item.messages)) item.messages.forEach(function(m){ entries.push("[" + (m.name || m.speaker) + " · " + (m.model || "") + "]\n" + (m.text || "")); });
     entries.push("[피클 최종 결재]\n" + item.result);
@@ -4812,7 +4812,7 @@
     }, 4500);
 
     var headers = { "Content-Type": "application/json" };
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
 
     function handleEvent(evt) {
       if (!evt || !evt.type) return;
@@ -5417,7 +5417,7 @@
   function requestBrainChat(prompt, handle, onSettled) {
     var cfg = loadBrainCfg();
     var headers = { "Content-Type": "application/json" };
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
 
     function feed(text) {
       text.split("\n").forEach(function (line) {
@@ -6578,7 +6578,7 @@
       prompt+=(used?"\n\n":"")+item;used++;
     }
     if(!used){finish("분석할 뉴스 본문이 비어 있습니다.");return;}
-    var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};officeAuthHeaders(headers);if(cfg.pin)headers["X-Office-PIN"]=cfg.pin;
+    var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};officeAuthHeaders(headers);officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var answer=[],buf="",finished=false;
     function finish(err){if(finished)return;finished=true;btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
     function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
@@ -6597,7 +6597,7 @@
     var btn = $("dash-market-refresh");
     if (btn) { btn.disabled = true; btn.textContent = "조회 중…"; }
     var cfg = loadBrainCfg(), headers = {};
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     fetch(cfg.apiUrl.replace(/\\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ("HTTP " + r.status)); return j; }); })
       .then(function (j) {
