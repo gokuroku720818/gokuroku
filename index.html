@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261202taskreply1" />
+<link rel="stylesheet" href="styles.css?v=20261202screens1" />
 <script>
   (function () {
     try {
@@ -100,6 +100,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
   </div>
 </header>
 
+<nav class="office-nav" aria-label="주요 화면"><button type="button" data-screen="dashboard" class="active">대시보드</button><button type="button" data-screen="chat">🥒 피클 대화</button><button type="button" data-screen="news">🗞️ 뉴스</button></nav>
 <main class="stage-wrap">
   <section class="work-home dash" id="work-home" aria-label="실전 관제 대시보드">
     <div class="dash-head">
@@ -110,7 +111,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
       </div>
       <div class="dash-actions">
         <button type="button" id="home-work-btn" class="dash-btn primary">피클과 대화하기 <span aria-hidden="true">→</span></button>
-        <button type="button" id="home-map-btn" class="dash-btn">🏢 오피스 맵</button>
+        <button type="button" id="home-news-btn" class="dash-btn">🗞️ 뉴스 분석</button>
       </div>
     </div>
 
@@ -196,7 +197,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
         <ul class="dash-routine" id="dash-routine-list"></ul>
         <div class="dash-quick">
           <button type="button" id="dash-tasks-btn">📋 작업함</button>
-          <button type="button" id="dash-map-btn">🏢 오피스 맵 보기</button>
+          <button type="button" id="dash-news-btn">🗞️ 뉴스 보기</button>
           <button type="button" id="dash-brain-btn">🧠 브레인 자문실</button>
         </div>
         <p class="dash-foot">보관한 업무 <strong id="work-home-count">0</strong>건 · <span id="dash-foot-note">비식별 정보만 표시합니다</span></p>
@@ -213,13 +214,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
         <p class="news-footnote">시트에 기록된 내용만 표시합니다. 새 뉴스는 5분마다 자동 확인합니다.</p>
       </section>
   </section>
-  <section class="stage" id="stage" aria-label="가상 오피스">
-    <canvas id="office" role="img" aria-label="2D 픽셀 오피스. 방이나 비서를 누르면 상세 정보가 열립니다."></canvas>
-    <div class="stage-top">
-      <span class="hint" id="stage-hint">방 · 비서를 눌러 보세요</span><button type="button" id="home-return-btn" class="hint">대시보드로</button>
-    </div>
-    <div class="boot" id="boot"><span>사무실 불 켜는 중…</span></div>
-  </section>
+
 
   <ol class="live" id="live-log" aria-live="polite"></ol>
   <div class="mstatus" id="mstatus"></div>
@@ -309,6 +304,6 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261202taskreply1"></script>
+<script src="app.js?v=20261202screens1"></script>
 </body>
 </html>
