@@ -6343,6 +6343,11 @@
   function submitText(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
+    /* 🩷 우현피클이 선택돼 있으면 비서실 채팅 대신 작업함으로 보낸다([우현피클] 접두사). */
+    if (taskOwner === "uwon") {
+      issueCommand(text);
+      return;
+    }
     if (/^(커피\s*마시면서\s*쉬어?|잠깐\s*쉬어|휴식해)$/.test(text)) {
       issueCommand(text);
       return;

@@ -6,7 +6,7 @@
 HTML5 Canvas에 네 개의 방과 여덟 명의 3D 비서가 살아 움직이고, 아래 입력창에 업무를 지시하면
 담당 비서가 대표실로 걸어와 보고를 받고 자기 자리로 돌아가 일합니다.
 
-- 사이트: <https://gokuroku720818.github.io/pickle-office/>
+- 사이트: <https://gokuroku720818.github.io/gokuroku/>
 - 모바일: 브라우저 메뉴의 **홈 화면에 추가**로 앱처럼 설치 (PWA)
 
 ## 명왕 개인비서 대시보드
