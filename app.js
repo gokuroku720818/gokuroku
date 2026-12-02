@@ -4633,7 +4633,8 @@
     addLive("안건 접수 · " + q.slice(0,32), "user");
     var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
-    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;\n    var payload = JSON.stringify({message:apiQuestion,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
+    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
+    var payload = JSON.stringify({message:apiQuestion,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
 
     function onEvt(ev) {
       if (!ev || !ev.type) return;
@@ -4755,7 +4756,8 @@
       loadingText: "제1원리 추론 + 검색·볼트 대조 중…"
     };
 
-    var historyPayload = buildHistoryForApi();\n    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
+    var historyPayload = buildHistoryForApi();
+    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
     brainTurns.push(turn);
     if (brainTurns.length > 20) brainTurns = brainTurns.slice(-20);
     brainBusy = true;
@@ -6475,12 +6477,13 @@
   function setupNewsBoard(){
     if(newsTimer)return;var category=document.getElementById("news-category"),search=document.getElementById("news-search"),refresh=document.getElementById("news-refresh");
     if(category)category.addEventListener("change",renderNews);if(search)search.addEventListener("input",renderNews);
+    var weekly=document.getElementById("news-weekly-generate");if(weekly)weekly.addEventListener("click",generateWeeklyNewsDigest);
     if(refresh)refresh.addEventListener("click",function(){loadNews(true);});loadNews(true);newsTimer=window.setInterval(function(){loadNews(true);},300000);
   }
 
 
   function newsWeekKey(){var d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);d.setHours(0,0,0,0);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
-  function newsRecent(days){return newsRows.filter(function(x){var t=newsDateValue(x.date);return !t||(Date.now()-t>=-86400000&&Date.now()-t<=days*86400000);}).slice(0,50);}
+  function newsRecent(days){return newsRows.filter(function(x){var t=newsDateValue(x.date);return !!t&&(Date.now()-t>=-86400000&&Date.now()-t<=days*86400000);}).slice(0,50);}
   function newsContextForQuestion(q){q=String(q||"");if(!/(뉴스|시사|증시|주가|시장|경제|금리|환율|반도체|AI|인공지능|기업|산업|실적|하이닉스|삼성전자|나스닥|코스피|코스닥|전망|이슈|최근|요즘)/i.test(q))return "";
     var tokens=q.toLowerCase().match(/[가-힣a-z0-9]{2,}/g)||[],ranked=newsRows.map(function(x){var h=[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase();return{x:x,s:tokens.reduce(function(n,t){return n+(h.indexOf(t)>=0?1:0);},0)};}).filter(function(z){return z.s>0;}).sort(function(a,b){return b.s-a.s||newsDateValue(b.x.date)-newsDateValue(a.x.date);});
     var rows=(ranked.length?ranked.slice(0,10).map(function(z){return z.x;}):newsRecent(7).slice(0,8));if(!rows.length)return "";
