@@ -13,7 +13,8 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261202screens3" />
+<link rel="stylesheet" href="styles.css?v=20261202screens4" />
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
     try {
@@ -289,13 +290,9 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
     </div>
     <h1 id="lock-title">자비스 비서실</h1>
     <p class="lock-sub">픽셀 오피스 · 잠김</p>
-    <form id="lock-form" autocomplete="off">
-      <label class="sr" for="lock-input">접속 비밀번호</label>
-      <input id="lock-input" type="password" placeholder="접속 비밀번호" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" />
-      <button id="lock-submit" type="submit">잠금 해제</button>
-    </form>
+    <div id="google-signin-btn" style="display:flex;justify-content:center;min-height:44px;margin:18px 0 8px"></div>
     <p class="lock-error" id="lock-error" role="alert" hidden></p>
-    <p class="lock-foot">비공개로 운영 중인 비서실입니다.</p>
+    <p class="lock-foot">허용된 Google 계정으로만 접속할 수 있습니다.</p>
   </div>
 </div>
 
@@ -314,66 +311,60 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261202unlockfix1"></script>
+<script src="app.js?v=20261202googleauth1"></script>
 <script>
-/* 잠금 버튼 독립 복구: 앱 초기화 오류와 무관하게 비밀번호 검증 후 앱 재시작 */
+/* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
-  var form = document.getElementById("lock-form");
-  var input = document.getElementById("lock-input");
-  var button = document.getElementById("lock-submit");
+  var CLIENT_ID = "346422263193-8jr9i4l8necp20mvottecivar8pdo23n.apps.googleusercontent.com";
+  var API = "https://ai-debate-room-lm4j.onrender.com";
+  var box = document.getElementById("google-signin-btn");
   var error = document.getElementById("lock-error");
-  if (!form || !input || !button || !error) return;
-  form.addEventListener("submit", async function (event) {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    var password = (input.value || "").trim();
-    if (!password) {
-      error.textContent = "비밀번호를 입력해 주세요.";
-      error.hidden = false;
-      input.focus();
+  function showError(message) {
+    if (!error) return;
+    error.textContent = message;
+    error.hidden = false;
+  }
+  function initialize() {
+    if (!window.google || !google.accounts || !google.accounts.id) {
+      setTimeout(initialize, 250);
       return;
     }
-    button.disabled = true;
-    button.textContent = "확인 중…";
-    error.hidden = true;
-    try {
-      var endpoint = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
-      var controller = typeof AbortController === "function" ? new AbortController() : null;
-      var timer;
-      var request = fetch(endpoint + "?limit=1&pw=" + encodeURIComponent(password) + "&t=" + Date.now(), {
-        method: "GET", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-        signal: controller ? controller.signal : undefined
-      });
-      var timeout = new Promise(function (_, reject) {
-        timer = setTimeout(function () {
-          if (controller) controller.abort();
-          reject(new Error("timeout"));
-        }, 12000);
-      });
-      var response;
-      try { response = await Promise.race([request, timeout]); }
-      finally { clearTimeout(timer); }
-      if (!response.ok) throw new Error("network");
-      var data = await response.json();
-      if (!data || data.ok !== true || !Array.isArray(data.tasks)) {
-        error.textContent = "비밀번호가 맞지 않습니다.";
-        error.hidden = false;
-        input.select();
-        return;
+    google.accounts.id.initialize({
+      client_id: CLIENT_ID,
+      callback: async function (response) {
+        if (!response || !response.credential) {
+          showError("Google 인증 응답을 받지 못했습니다.");
+          return;
+        }
+        if (box) box.style.opacity = "0.55";
+        try {
+          var res = await fetch(API + "/api/office/auth/google", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "omit",
+            body: JSON.stringify({ credential: response.credential })
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok || !data.token) {
+            throw new Error(data.message || (res.status === 403 ? "허용된 Google 계정이 아닙니다." : "Google 로그인에 실패했습니다."));
+          }
+          sessionStorage.setItem("jabis-office-google-session", data.token);
+          sessionStorage.setItem("jabis-office-pass", "google-session");
+          location.reload();
+        } catch (e) {
+          showError(e && e.message ? e.message : "인증 서버에 연결하지 못했습니다.");
+          if (box) box.style.opacity = "1";
+        }
       }
-      sessionStorage.setItem("jabis-office-pass", password);
-      location.reload();
-    } catch (e) {
-      error.textContent = e && e.message === "timeout"
-        ? "서버 응답이 12초 안에 오지 않았습니다. 작업함 서버(Apps Script) 연결을 확인해야 합니다."
-        : "서버 응답을 읽지 못했습니다. 네트워크 또는 Apps Script 권한·응답 형식을 확인해야 합니다.";
-      error.hidden = false;
-    } finally {
-      button.disabled = false;
-      button.textContent = "잠금 해제";
-    }
-  }, true);
+    });
+    google.accounts.id.renderButton(box, {
+      type: "standard", theme: "outline", size: "large",
+      text: "signin_with", shape: "rectangular", logo_alignment: "left",
+      width: 280
+    });
+  }
+  initialize();
 })();
-</script>
+</script>>
 </body>
 </html>
