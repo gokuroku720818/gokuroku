@@ -4786,9 +4786,12 @@
     if (!sel || sel.type !== "groupchat") return;
     var feedBox = document.getElementById("gc-feed");
     var near = feedBox ? (feedBox.scrollHeight - feedBox.scrollTop - feedBox.clientHeight < 140) : true;
+    var keepTop = feedBox ? feedBox.scrollTop : 0;
+    var boardBox = document.getElementById("gc-board-list");
+    var keepBoardTop = boardBox ? boardBox.scrollTop : 0;
     var thread = document.getElementById("b-thread-wrap");
     if (thread) { thread.innerHTML = gcFeedHTML(); bindTaskRows(thread); }
-    var board = document.getElementById("gc-board-list");
+    var board = boardBox;
     if (board) { board.innerHTML = gcBoardHTML(); bindTaskRows(board); }
     var filt = document.getElementById("gc-board-filters");
     if (filt) { filt.innerHTML = gcBoardFiltersHTML(); bindGcFilterButtons(filt); }
@@ -4799,7 +4802,9 @@
     if (cnt) cnt.textContent = tasks.length;
     var foot = document.getElementById("gc-board-foot");
     if (foot) foot.textContent = tasksFootText();
-    if (feedBox && near) feedBox.scrollTop = feedBox.scrollHeight;
+    /* 다시 그리기 전 위치를 되살린다 — 위로 올려 읽는 중이면 그 자리를 지킨다 */
+    if (board) board.scrollTop = keepBoardTop;
+    if (feedBox) feedBox.scrollTop = near ? feedBox.scrollHeight : keepTop;
   }
 
   function paintGcOwnerUI() {
