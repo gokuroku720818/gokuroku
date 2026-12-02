@@ -227,6 +227,21 @@ async function setupMockRoutes(page, extraTasks = []) {
       });
       return;
     }
+    if (pathname.endsWith("/api/office/save-obsidian")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true,
+          committed: true,
+          path: "00_Inbox/2026-12-03 모의 작업함 결과물.md",
+          filename: "모의 작업함 결과물.md",
+          html_url: "https://github.com/gokuroku720818/obsidian-vault/blob/main/00_Inbox/test.md"
+        })
+      });
+      return;
+    }
     if (pathname.endsWith("/api/office/market-quotes")) {
       await route.fulfill({
         status: 200,
@@ -940,6 +955,110 @@ test("모바일에서도 🤝 에이전트 채팅방 전환·빈 상태 예시·
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
     assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
     assert.equal(await page.locator(".gc-agents-col").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/* 📋 전문 복사 · 💾 옵시디언 업로드 — 작업함 결과물 (2026-12-03 사용자 요청) */
+async function grantClipboard(context) {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(sharedUrl).origin });
+}
+
+async function waitClipboard(page, pattern) {
+  await page.waitForFunction(
+    text => navigator.clipboard.readText().then(current => current.includes(text)),
+    pattern,
+    { timeout: 5000 }
+  );
+}
+
+test("작업함 결과물 모달의 📋 전문 복사·💾 옵시디언 업로드가 실제로 동작한다", async () => {
+  const { context, page, errors } = await openContext();
+  await grantClipboard(context);
+  const saves = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("/api/office/save-obsidian")) {
+      try { saves.push(JSON.parse(req.postData() || "{}")); } catch { saves.push({}); }
+    }
+  });
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    await page.click("#panel-body [data-task='101']");
+    await page.waitForSelector("#task-modal #tm-copy");
+    assert.equal((await page.textContent("#tm-copy")).trim(), "📋 전문 복사");
+    assert.equal((await page.textContent("#tm-obsidian")).trim(), "💾 옵시디언 업로드");
+    assert.equal(await page.isDisabled("#tm-copy"), false, "결과물이 있는데 복사 버튼이 꺼져 있습니다");
+    assert.equal(await page.isDisabled("#tm-obsidian"), false);
+
+    /* 📋 전문 복사 — 제목·담당·답변·결과물이 모두 클립보드에 들어간다 */
+    await page.click("#tm-copy");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("결과물 전문을 복사했어요"));
+    await waitClipboard(page, "결과물 본문");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied, /^# 🤖 자비스 · 모의 작업함 테스트 항목/, "복사 본문에 제목이 없습니다");
+    assert.match(copied, /#101/);
+    assert.match(copied, /## 피클 답변\n테스트 확인 완료/);
+    assert.match(copied, /## 결과물\n결과물 본문/);
+
+    /* 💾 옵시디언 업로드 — 기존 보관 흐름으로 결과물 전문을 보낸다 */
+    await page.click("#tm-obsidian");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("옵시디언 보관 완료"));
+    assert.equal(saves.length, 1, "옵시디언 보관 요청이 한 번 나가지 않았습니다");
+    const payload = saves[0];
+    assert.match(payload.topic, /모의 작업함 테스트 항목/);
+    assert.ok(payload.entries.some(e => /^\[지시\] 모의 작업함 테스트 항목/.test(e)), "지시 내용이 빠졌습니다");
+    assert.ok(payload.entries.some(e => /^\[담당\] 자비스/.test(e)), "담당자가 빠졌습니다");
+    assert.ok(payload.entries.some(e => e.includes("[피클 답변]") && e.includes("테스트 확인 완료")));
+    assert.ok(payload.entries.some(e => e.includes("[결과물]") && e.includes("결과물 본문")));
+    await page.waitForFunction(() => /00_Inbox/.test(document.getElementById("tm-saved").textContent));
+    assert.match(await page.textContent("#tm-saved"), /00_Inbox\/2026-12-03 모의 작업함 결과물\.md/);
+    assert.equal(await page.locator("#tm-saved a").count(), 1, "저장한 노트 링크가 없습니다");
+
+    /* 다시 열어도 저장 경로가 남아 있다 */
+    await page.click("#tm-close");
+    await page.waitForFunction(() => document.getElementById("task-modal").hidden);
+    await page.click("#panel-body [data-task='101']");
+    await page.waitForFunction(() => /00_Inbox/.test(document.getElementById("tm-saved").textContent));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한다", async () => {
+  const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);
+  await grantClipboard(context);
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('#gc-board-list .gc-task-card[data-task="101"] .gc-tc-copy');
+
+    await page.click('#gc-board-list .gc-task-card[data-task="101"] .gc-tc-copy');
+    await waitClipboard(page, "결과물 본문");
+    assert.equal(await page.evaluate(() => document.getElementById("task-modal").hidden), true,
+      "카드의 복사 버튼이 상세 모달까지 열었습니다");
+
+    /* 🤝 에이전트 채팅방 — 결과가 쌓인 릴레이 스레드 머리에 📋·💾가 있다 */
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    assert.equal(await page.locator('.gc-relay-thread[data-task="202"] .gc-relay-act').count(), 2,
+      "릴레이 스레드에 복사·업로드 버튼이 없습니다");
+    const saves = [];
+    page.on("request", req => {
+      if (req.method() === "POST" && req.url().includes("/api/office/save-obsidian")) {
+        try { saves.push(JSON.parse(req.postData() || "{}")); } catch { saves.push({}); }
+      }
+    });
+    await page.click('.gc-relay-thread[data-task="202"] [data-task-copy]');
+    await waitClipboard(page, "최종 초안을 정리했습니다");
+    await page.click('.gc-relay-thread[data-task="202"] [data-task-save]');
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("옵시디언 보관 완료"));
+    assert.equal(saves.length, 1);
+    assert.ok(saves[0].entries.some(e => e.includes("[결과물]") && e.includes("최종 초안을 정리했습니다")));
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
