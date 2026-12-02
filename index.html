@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261202restore1" />
+<link rel="stylesheet" href="styles.css?v=20261202pharmacy1" />
 <script>
   (function () {
     try {
@@ -202,6 +202,23 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
         <p class="dash-foot">보관한 업무 <strong id="work-home-count">0</strong>건 · <span id="dash-foot-note">비식별 정보만 표시합니다</span></p>
       </section>
     </div>
+      <section class="dash-card pharmacy-room" id="dash-pharmacy" aria-labelledby="dash-pharmacy-title">
+        <header class="dash-card-head">
+          <div><h2 id="dash-pharmacy-title">💊 약품 주문실</h2><p class="pharmacy-subtitle">광고 없이 약품 검색어를 준비하고 거래 몰로 바로 이동</p></div>
+          <span class="dash-tag">약국 전용</span>
+        </header>
+        <div class="pharmacy-search-row">
+          <label class="sr" for="pharmacy-search">약품명 또는 성분명</label>
+          <input id="pharmacy-search" class="pharmacy-search" type="search" placeholder="약품명 · 성분명 · 제조사 입력" autocomplete="off">
+          <button type="button" class="pharmacy-clear" id="pharmacy-clear" aria-label="검색어 지우기">지우기</button>
+        </div>
+        <div class="pharmacy-vendors">
+          <button type="button" class="pharmacy-vendor" data-pharmacy-url="https://www.hmpmall.co.kr/"><strong>HMP몰</strong><span>검색어 복사 후 몰 열기 ↗</span></button>
+          <button type="button" class="pharmacy-vendor" data-pharmacy-url="https://www.baropharm.com/"><strong>바로팜</strong><span>검색어 복사 후 몰 열기 ↗</span></button>
+          <button type="button" class="pharmacy-vendor" data-pharmacy-url="https://www.ondamall.co.kr/"><strong>온다몰</strong><span>검색어 복사 후 몰 열기 ↗</span></button>
+        </div>
+        <p class="pharmacy-footnote" id="pharmacy-feedback" aria-live="polite">몰을 선택하면 검색어를 복사하고 해당 사이트를 새 탭으로 엽니다. 상품 규격·가격·수량과 최종 주문은 각 몰에서 직접 확인하세요.</p>
+      </section>
       <section class="dash-card news-board" id="dash-news" aria-labelledby="dash-news-title">
         <header class="dash-card-head news-head"><div><h2 id="dash-news-title">🗞️ AI · 기업 · 시장 뉴스브리핑</h2><p class="news-subtitle">Google Sheets 원본 자동 동기화</p></div>
           <div class="news-controls"><span class="dash-tag" id="news-updated">불러오는 중</span><button type="button" class="news-refresh" id="news-refresh">⟳ 새로고침</button></div>
@@ -309,6 +326,6 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261202restore1"></script>
+<script src="app.js?v=20261202pharmacy1"></script>
 </body>
 </html>
