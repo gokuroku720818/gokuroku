@@ -1,11 +1,11 @@
 /* 명왕 개인비서 — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v102";
+var CACHE = CACHE_PREFIX + "v103";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261203gc3",
-  "./app.js?v=20261203gc3",
+  "./styles.css?v=20261203gc4",
+  "./app.js?v=20261203gc4",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",

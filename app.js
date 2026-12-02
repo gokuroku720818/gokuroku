@@ -4634,6 +4634,9 @@
       if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + t.obsidianCount + '건</span>';
       html += '</div>';
     }
+    if (t.obsidianPath) {
+      html += '<div class="gc-meta-badges"><a class="gc-meta-badge gc-obsidian-saved" href="' + esc(t.obsidianUrl || "#") + '" target="_blank" rel="noopener noreferrer">💾 ' + esc(t.obsidianPath) + '</a></div>';
+    }
     if (msgs.length) {
       html += '<div class="gc-relay-list">';
       msgs.forEach(function (m) {
@@ -4790,7 +4793,9 @@
     var boardBox = document.getElementById("gc-board-list");
     var keepBoardTop = boardBox ? boardBox.scrollTop : 0;
     var thread = document.getElementById("b-thread-wrap");
-    if (thread) { thread.innerHTML = gcFeedHTML(); bindTaskRows(thread); }
+    /* 피드에는 작업(숙의) 카드의 📋·🔥·💾 버튼도 함께 그려진다.
+       다시 그린 뒤 bindWorkButtons를 빠뜨리면 버튼이 눌러도 아무 반응이 없다. */
+    if (thread) { thread.innerHTML = gcFeedHTML(); bindTaskRows(thread); bindWorkButtons(thread); }
     var board = boardBox;
     if (board) { board.innerHTML = gcBoardHTML(); bindTaskRows(board); }
     var filt = document.getElementById("gc-board-filters");
@@ -5071,39 +5076,93 @@
     } catch (e) {}
   }
 
-  function saveRoundToObsidian(turn) {
-    if (!turn) return;
+  /* 옵시디언 보관 공통 요청 — 인증 헤더·HTTP 상태·세션 만료를 한 곳에서 다룬다.
+     Render 무료 인스턴스는 콜드 스타트가 50초를 넘기므로 75초까지 기다린다. */
+  function postObsidianSave(payload) {
     var cfg = loadBrainCfg();
-    var headers = { "Content-Type": "application/json" };
+    var headers = { "Content-Type": "application/json", "Accept": "application/json" };
     officeAuthHeaders(headers);
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, 75000);
+    var req = {
+      method: "POST",
+      headers: headers,
+      cache: "no-store",
+      credentials: "omit",
+      body: JSON.stringify(payload)
+    };
+    if (ctrl) req.signal = ctrl.signal;
+    return fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", req)
+      .then(function (resp) {
+        return resp.text().then(function (raw) {
+          var body = null;
+          try { body = raw ? JSON.parse(raw) : null; } catch (e) {}
+          return { status: resp.status, ok: resp.ok, body: body };
+        });
+      })
+      .then(function (res) {
+        clearTimeout(timer);
+        if (res.status === 401) {
+          handleOfficeSessionExpired();
+          return { expired: true, committed: false };
+        }
+        if (!res.ok || !res.body || res.body.ok === false) {
+          var why = (res.body && (res.body.message || res.body.error)) || ("서버 응답 " + res.status);
+          throw new Error(String(why));
+        }
+        return res.body;
+      }, function (err) {
+        clearTimeout(timer);
+        if (err && err.name === "AbortError") throw new Error("서버 응답 시간 초과 — 잠시 뒤 다시 시도해 주세요");
+        throw new Error((err && err.message) || "네트워크 오류");
+      });
+  }
+
+  /* 서버 응답을 사용자에게 정확히 알린다 — 실제 저장 경로를 보여 주고, 커밋이 막히면 이유를 숨기지 않는다. */
+  function afterObsidianSave(j, opts) {
+    opts = opts || {};
+    if (!j || j.expired) return false;
+    if (j.committed) {
+      pushToast("✅ 옵시디언 보관 완료 · " + (j.path || "00_Inbox"));
+      addLive("옵시디언 보관 완료 · " + (j.path || "00_Inbox"), "done");
+      blip(880, 0.08);
+      if (opts.onCommitted) opts.onCommitted(j);
+      return true;
+    }
+    if (j.markdown) downloadMarkdownFile(j.filename || "brain-note.md", j.markdown);
+    if (j.commit_error) {
+      pushToast("⚠ GitHub 커밋 실패 · " + String(j.commit_error).slice(0, 100) + " (Markdown으로 내려받음)");
+      addLive("옵시디언 커밋 실패 · " + String(j.commit_error).slice(0, 80), "error");
+    } else {
+      pushToast("💾 저장소 토큰이 없어 Markdown 파일로 내려받았습니다");
+    }
+    return false;
+  }
+
+  /* Google 세션이 만료되면 조용히 .md로 빠지지 않고 다시 로그인하게 한다. */
+  function handleOfficeSessionExpired() {
+    try { sessionStorage.removeItem(OFFICE_SESSION_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(PASS_KEY); } catch (e) {}
+    pushToast("🔐 로그인 세션이 만료됐습니다. 다시 로그인해 주세요");
+    addLive("로그인 세션 만료 · 다시 로그인해 주세요", "error");
+    setTimeout(function () { location.reload(); }, 1400);
+  }
+
+  function saveRoundToObsidian(turn, btn) {
+    if (!turn) { return; }
+    if (btn && btn.getAttribute("data-busy") === "1") return;
+    if (btn) { btn.setAttribute("data-busy", "1"); btn.disabled = true; }
     var entries = ["[오공 님] " + turn.question];
     if (Array.isArray(turn.replies) && turn.replies.length) turn.replies.forEach(function (r) { entries.push("[" + (r.name || r.speaker) + "] " + (r.text || "")); });
     else { if (turn.gemini) entries.push("[제미나이 Pro] " + turn.gemini); if (turn.groq) entries.push("[그록 120B] " + turn.groq + (turn.crux ? "\n핵심 쟁점: " + turn.crux : "")); }
 
-    pushToast("💾 옵시디언 저장 중…");
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", {
-      method: "POST",
-      headers: headers,
-      body: JSON.stringify({ topic: turn.question.slice(0, 60), entries: entries })
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (j && j.committed) {
-          pushToast("✅ 옵시디언 00_Inbox 저장 완료!");
-          addLive("옵시디언 저장 완료 · " + (j.path || "00_Inbox"), "done");
-          blip(880, 0.08);
-        } else if (j && j.markdown) {
-          downloadMarkdownFile(j.filename || "brain-note.md", j.markdown);
-          pushToast("💾 .md 파일로 내려받았습니다" + (j.commit_error ? " (원격 커밋 보류)" : ""));
-        } else {
-          throw new Error("save failed");
-        }
+    pushToast("💾 옵시디언 00_Inbox에 보관 중…");
+    postObsidianSave({ topic: turn.question.slice(0, 60), entries: entries })
+      .then(function (j) { afterObsidianSave(j); })
+      .catch(function (err) {
+        pushToast("❌ 옵시디언 보관 실패 · " + String((err && err.message) || "네트워크 오류").slice(0, 120));
       })
-      .catch(function () {
-        var md = "# " + turn.question + "\n\n" + entries.join("\n\n---\n\n") + "\n";
-        downloadMarkdownFile("brain-note.md", md);
-        pushToast("💾 로컬 .md 파일로 내려받았습니다");
-      });
+      .finally(function () { if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; } });
   }
 
   function bindBrainActButtons(root) {
@@ -5121,7 +5180,7 @@
             issueCommand(taskCmd);
             pushToast("📋 피클에게 업무 지시 완료: " + taskCmd.slice(0, 36));
           } else if (act === "obsidian") {
-            saveRoundToObsidian(t);
+            saveRoundToObsidian(t, btn);
           }
         });
       })(acts[i]);
@@ -5131,7 +5190,7 @@
   function bindWorkButtons(root) {
     var box = root || panelBody || panel;
     var saves = box.querySelectorAll("[data-work-save]");
-    for (var i = 0; i < saves.length; i++) (function (b) { b.addEventListener("click", function () { saveWorkToObsidian(b.getAttribute("data-work-save")); }); })(saves[i]);
+    for (var i = 0; i < saves.length; i++) (function (b) { b.addEventListener("click", function () { saveWorkToObsidian(b.getAttribute("data-work-save"), b); }); })(saves[i]);
     var dispatches = box.querySelectorAll("[data-work-dispatch]");
     for (var j = 0; j < dispatches.length; j++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-dispatch")); if (it) { var cmd = it.actionTask || it.question; issueCommand(cmd); pushToast("📋 작업함 등록 요청: " + cmd.slice(0, 32)); } }); })(dispatches[j]);
     var deepers = box.querySelectorAll("[data-work-deeper]");
@@ -5368,19 +5427,37 @@
       .finally(function(){workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":"업무 처리에 실패했습니다.");});
   }
 
-  function saveWorkToObsidian(id) {
-    var item = findWorkItem(id); if (!item || !item.result) return;
-    var cfg = loadBrainCfg(), headers = { "Content-Type": "application/json" }; officeAuthHeaders(headers);
+  function saveWorkToObsidian(id, btn) {
+    var item = findWorkItem(id);
+    if (!item) { pushToast("보관할 업무를 찾지 못했습니다. 작업함을 새로고침해 주세요"); return; }
+    if (!item.result) { pushToast("아직 저장할 결재 내용이 없습니다"); return; }
+    if (btn && btn.getAttribute("data-busy") === "1") return;
+    if (btn) { btn.setAttribute("data-busy", "1"); btn.disabled = true; }
     var entries = ["[요청] " + item.question, "[참여 TF] " + (item.worker || item.agent)];
     if (Array.isArray(item.messages)) item.messages.forEach(function(m){ entries.push("[" + (m.name || m.speaker) + " · " + (m.model || "") + "]\n" + (m.text || "")); });
     entries.push("[피클 최종 결재]\n" + item.result);
     if (item.crux) entries.push("[핵심 쟁점] " + item.crux);
     if (item.actionTask) entries.push("[실행안] " + item.actionTask);
     if (item.review) entries.push("[독립 검증]\n" + item.review);
-    pushToast("옵시디언에 저장 중…");
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/save-obsidian", { method:"POST", headers:headers, body:JSON.stringify({topic:item.question.slice(0,60),entries:entries}) })
-      .then(function(r){return r.json();}).then(function(j){if(j&&j.committed)pushToast("옵시디언 00_Inbox에 저장했습니다.");else if(j&&j.markdown){downloadMarkdownFile(j.filename||"pickle-work.md",j.markdown);pushToast("GitHub 저장은 안 되어 Markdown 파일로 내려받았습니다.");}else throw new Error("저장 실패");})
-      .catch(function(){pushToast("저장에 실패했습니다. 서버 연결을 확인해 주세요.");});
+    pushToast("💾 옵시디언 00_Inbox에 보관 중…");
+    postObsidianSave({ topic: item.question.slice(0, 60), entries: entries })
+      .then(function (j) {
+        afterObsidianSave(j, {
+          onCommitted: function (res) {
+            item.obsidianPath = res.path || "";
+            item.obsidianUrl = res.html_url || "";
+            item.obsidianAt = Date.now();
+            saveWorkItems();
+            if (sel && sel.type === "groupchat") refreshBrainPanel();
+          }
+        });
+      })
+      .catch(function (err) {
+        var msg = String((err && err.message) || "네트워크 오류");
+        pushToast("❌ 옵시디언 보관 실패 · " + msg.slice(0, 120));
+        addLive("옵시디언 보관 실패 · " + msg.slice(0, 80), "error");
+      })
+      .finally(function () { if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; } });
   }
 
   function askBrainDuo(text, opts) {

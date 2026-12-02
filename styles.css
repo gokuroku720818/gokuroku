@@ -1722,6 +1722,8 @@ html[data-layout="mobile"][data-view="map"] .stage { flex: 0 0 auto; }
 /* 비서실 연쇄 숙의 단톡방 & 최종 결재판 */
 .gc-meta-badges { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .gc-meta-badge { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 10px; }
+a.gc-meta-badge { text-decoration: none; }
+a.gc-obsidian-saved { border-color: rgba(111,227,192,.45); color: #6fe3c0; }
 .gc-relay-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
 .gc-msg-card { padding: 9px 11px; border-radius: 4px 12px 12px 12px; background: rgba(255,255,255,.045); border-left: 3px solid var(--accent); }
 .gc-msg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 11px; }
