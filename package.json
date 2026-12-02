@@ -2,7 +2,7 @@
   "name": "pickle-office",
   "private": true,
   "version": "1.0.0",
-  "description": "자비스 비서실 — 오피스 맵 & 실시간 현황판",
+  "description": "피클 비서실 · Pickle Office — 대시보드 & 비서 채팅",
   "scripts": {
     "test": "node --test --test-concurrency=1 tests/*.test.mjs"
   },

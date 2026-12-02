@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+const manifestSource = await readFile(new URL("../manifest.json", import.meta.url), "utf8");
 
 /* 중괄호 짝을 세어 함수 본문만 잘라 낸다. 모놀리식 app.js에서 배선이 빠지지 않았는지 보는 검사다.
    동작 자체는 잠금 해제 뒤에만 일어나 브라우저 자동 검증이 불가하므로, 계약(호출 관계)을 고정한다. */
@@ -155,6 +156,17 @@ test("상세 패널은 ESC로 닫히고 열기 전 포커스로 돌아간다 (5�
   assert.match(app, /if \(draft\.trim\(\)\) return;/, "입력 중인 초안을 ESC가 지웁니다");
   assert.match(app, /if \(taskModal && !taskModal\.hidden\) return;/);
   assert.match(app, /if \(toolsMenu && !toolsMenu\.hidden\) return;/);
+});
+
+test("앱 이름은 app.js의 APP_NAME 한 곳에서 정하고 탭 제목이 잠금 전후로 같다 (M2)", () => {
+  assert.match(app, /var APP_NAME = "피클 비서실 · Pickle Office";/);
+  assert.match(app, /document\.title = APP_NAME;/, "시작할 때 문서 제목을 정하지 않습니다");
+  assert.doesNotMatch(app, /document\.title = "/, "문서 제목을 다른 곳에서 다시 덮어씁니다");
+  assert.equal((html.match(/<title>([^<]*)<\/title>/) || [])[1], "피클 비서실 · Pickle Office");
+  assert.doesNotMatch(html, /명왕 개인비서|자비스 비서실/, "index.html에 옛 앱 이름이 남아 있습니다");
+  const manifest = JSON.parse(manifestSource);
+  assert.equal(manifest.name, "피클 비서실 · Pickle Office");
+  assert.equal(manifest.short_name, "피클 비서실");
 });
 
 test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시한다", () => {
