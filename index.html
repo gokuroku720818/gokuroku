@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261202council1" />
+<link rel="stylesheet" href="styles.css?v=20261202news1" />
 <script>
   (function () {
     try {
@@ -202,6 +202,15 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
         <p class="dash-foot">보관한 업무 <strong id="work-home-count">0</strong>건 · <span id="dash-foot-note">비식별 정보만 표시합니다</span></p>
       </section>
     </div>
+      <section class="dash-card news-board" id="dash-news" aria-labelledby="dash-news-title">
+        <header class="dash-card-head news-head"><div><h2 id="dash-news-title">🗞️ AI · 기업 · 시장 뉴스브리핑</h2><p class="news-subtitle">Google Sheets 원본 자동 동기화</p></div>
+          <div class="news-controls"><span class="dash-tag" id="news-updated">불러오는 중</span><button type="button" class="news-refresh" id="news-refresh">⟳ 새로고침</button></div>
+        </header>
+        <div class="news-toolbar"><label class="sr" for="news-category">분야 필터</label><select id="news-category" class="news-select"><option value="">전체 분야</option></select>
+          <label class="sr" for="news-search">뉴스 검색</label><input id="news-search" class="news-search" type="search" placeholder="제목·요약 검색" autocomplete="off"><span class="news-count" id="news-count">—</span></div>
+        <div class="news-grid" id="news-grid" aria-live="polite"><div class="news-state">뉴스 시트를 확인하고 있습니다…</div></div>
+        <p class="news-footnote">시트에 기록된 내용만 표시합니다. 새 뉴스는 5분마다 자동 확인합니다.</p>
+      </section>
   </section>
   <section class="stage" id="stage" aria-label="가상 오피스">
     <canvas id="office" role="img" aria-label="2D 픽셀 오피스. 방이나 비서를 누르면 상세 정보가 열립니다."></canvas>
@@ -299,6 +308,6 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261202council1"></script>
+<script src="app.js?v=20261202news1"></script>
 </body>
 </html>
