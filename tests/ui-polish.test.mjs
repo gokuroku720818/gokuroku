@@ -38,6 +38,9 @@ test("모바일 칩·필터는 줄바꿈으로 모두 보이고 입력창은 44p
   assert.match(css, /\.gc-input-row textarea \{[^}]*min-height: 44px;/);
   assert.match(css, /html\[data-layout="mobile"\] \.tool \{ width: 30px; height: 30px;/);
   assert.match(css, /html\[data-layout="mobile"\] \.b-icon-btn,[\s\S]{0,80}width: 32px; height: 32px;/);
+  /* 320px에서 단계 이름과 지시 대상 pill이 찌그러지지 않는지 */
+  assert.match(css, /html\[data-layout="mobile"\] \.gc-pipe-step \{ flex: 0 0 auto; min-width: 96px; \}/);
+  assert.match(css, /html\[data-layout="mobile"\] \.gc-targets \{ flex-wrap: wrap;/);
 });
 
 test("쓰이지 않는 옛 CSS는 남기지 않는다 (L-4)", () => {
