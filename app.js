@@ -6445,7 +6445,19 @@
       var title=get("title");if(title)out.push({date:get("date"),category:get("category"),importance:get("importance"),title:title,summary:get("summary"),changed:get("changed"),why:get("why"),check:get("check"),url:get("url")});});
     return out;
   }
-  function newsDateValue(v){var t=Date.parse(String(v||"").replace(/[年月]/g,"-").replace(/일/g,""));return isNaN(t)?0:t;}
+  function newsDateValue(v){
+    if(v===null||v===undefined||v==="")return 0;
+    if(v instanceof Date)return isNaN(v.getTime())?0:v.getTime();
+    if(typeof v==="number"||(typeof v==="string"&&/^\\d{5}(?:\\.\\d+)?$/.test(v.trim()))){
+      var serial=Number(v);if(serial>20000&&serial<80000)return new Date(Date.UTC(1899,11,30)+serial*86400000).getTime();
+    }
+    var s=String(v).trim().replace(/^["']|["']$/g,"");
+    var m=s.match(/^(\\d{4})\\s*[.\\-/년]\\s*(\\d{1,2})\\s*[.\\-/월]\\s*(\\d{1,2})\\s*(?:일)?(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?/);
+    if(m){var d=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]||0),Number(m[5]||0),Number(m[6]||0));return d.getFullYear()===Number(m[1])&&d.getMonth()===Number(m[2])-1&&d.getDate()===Number(m[3])?d.getTime():0;}
+    var us=s.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?/);
+    if(us){var u=new Date(Number(us[3]),Number(us[1])-1,Number(us[2]),Number(us[4]||0),Number(us[5]||0),Number(us[6]||0));return u.getFullYear()===Number(us[3])&&u.getMonth()===Number(us[1])-1&&u.getDate()===Number(us[2])?u.getTime():0;}
+    var parsed=Date.parse(s);return isNaN(parsed)?0:parsed;
+  }
   function renderNews(){
     var grid=document.getElementById("news-grid"),category=document.getElementById("news-category"),search=document.getElementById("news-search");if(!grid||!category||!search)return;
     var selected=category.value,q=search.value.trim().toLowerCase();
@@ -6474,36 +6486,7 @@
       .catch(function(){if(!newsLoaded)grid.innerHTML='<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>';stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
       .finally(function(){newsLoading=false;});
   }
-  function setupPharmacyOrderRoom(){
-    var root=document.getElementById("dash-pharmacy");
-    if(!root||root.dataset.ready==="1")return;
-    root.dataset.ready="1";
-    var input=document.getElementById("pharmacy-search");
-    var feedback=document.getElementById("pharmacy-feedback");
-    var clear=document.getElementById("pharmacy-clear");
-    if(clear&&input)clear.addEventListener("click",function(){input.value="";input.focus();if(feedback)feedback.textContent="검색어를 입력한 뒤 거래 몰을 선택하세요.";});
-    root.querySelectorAll("[data-pharmacy-url]").forEach(function(btn){
-      btn.addEventListener("click",function(){
-        var url=btn.getAttribute("data-pharmacy-url");
-        var name=(btn.querySelector("strong")||{}).textContent||"거래 몰";
-        var query=input?input.value.trim():"";
-        var opened=window.open(url,"_blank");if(opened)opened.opener=null;
-        if(query&&navigator.clipboard&&navigator.clipboard.writeText){
-          navigator.clipboard.writeText(query).then(function(){
-            if(feedback)feedback.textContent=name+"을 새 탭으로 열었습니다. 검색어 ‘"+query+"’를 복사했습니다. 몰 검색창에 붙여넣어 주세요.";
-          }).catch(function(){
-            if(feedback)feedback.textContent=name+"을 새 탭으로 열었습니다. 검색어 복사 권한이 없어 직접 입력해 주세요: "+query;
-          });
-        }else if(feedback){
-          feedback.textContent=(opened?"":"팝업이 차단되었을 수 있습니다. ")+name+"을 열었습니다."+(query?" 검색어를 몰 검색창에 직접 입력해 주세요: "+query:"");
-        }
-        if(!opened)pushToast("새 탭이 차단되었습니다. 브라우저 팝업 허용을 확인해 주세요.");
-      });
-    });
-  }
-
   function setupNewsBoard(){
-    setupPharmacyOrderRoom();
     if(newsTimer)return;var category=document.getElementById("news-category"),search=document.getElementById("news-search"),refresh=document.getElementById("news-refresh");
     if(category)category.addEventListener("change",renderNews);if(search)search.addEventListener("input",renderNews);
     var weekly=document.getElementById("news-weekly-generate");if(weekly)weekly.addEventListener("click",generateWeeklyNewsDigest);
@@ -6512,7 +6495,10 @@
 
 
   function newsWeekKey(){var d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);d.setHours(0,0,0,0);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
-  function newsRecent(days){return newsRows.filter(function(x){var t=newsDateValue(x.date);return !!t&&(Date.now()-t>=-86400000&&Date.now()-t<=days*86400000);}).slice(0,50);}
+  function newsRecent(days){
+    var now=new Date(),end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(days-1)).getTime();
+    return newsRows.filter(function(x){var t=newsDateValue(x.date);return !!t&&t>=start&&t<end;}).sort(function(a,b){return newsDateValue(b.date)-newsDateValue(a.date);}).slice(0,100);
+  }
   function newsContextForQuestion(q){q=String(q||"");if(!/(뉴스|시사|증시|주가|시장|경제|금리|환율|반도체|AI|인공지능|기업|산업|실적|하이닉스|삼성전자|나스닥|코스피|코스닥|전망|이슈|최근|요즘)/i.test(q))return "";
     var tokens=q.toLowerCase().match(/[가-힣a-z0-9]{2,}/g)||[],ranked=newsRows.map(function(x){var h=[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase();return{x:x,s:tokens.reduce(function(n,t){return n+(h.indexOf(t)>=0?1:0);},0)};}).filter(function(z){return z.s>0;}).sort(function(a,b){return b.s-a.s||newsDateValue(b.x.date)-newsDateValue(a.x.date);});
     var rows=(ranked.length?ranked.slice(0,10).map(function(z){return z.x;}):newsRecent(7).slice(0,8));if(!rows.length)return "";
@@ -6520,7 +6506,7 @@
   function renderWeeklyStats(){var el=document.getElementById("news-weekly-stats");if(!el)return;var rows=newsRecent(7),counts={};rows.forEach(function(x){var k=x.category||"기타";counts[k]=(counts[k]||0)+1;});el.innerHTML="";var total=document.createElement("span");total.className="news-stat-main";total.textContent=rows.length+"건 수집";el.appendChild(total);Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];}).slice(0,4).forEach(function(k){var s=document.createElement("span");s.className="news-stat-chip";s.textContent=k+" "+counts[k];el.appendChild(s);});}
   function renderWeeklyResult(text,stamp){var box=document.getElementById("news-weekly-result");if(!box)return;box.innerHTML="";var body=document.createElement("div");body.className="news-weekly-body";body.textContent=text;box.appendChild(body);var foot=document.getElementById("news-weekly-foot");if(foot)foot.textContent="AI 분석 · "+stamp+" · 최근 7일 시트 데이터 기준";}
   function restoreWeeklyResult(){try{var v=JSON.parse(localStorage.getItem("pickle-news-weekly-v1")||"null");if(v&&v.week===newsWeekKey()&&v.text)renderWeeklyResult(v.text,v.stamp);}catch(e){}}
-  function generateWeeklyNewsDigest(){var rows=newsRecent(7);if(!rows.length){pushToast("최근 7일 뉴스가 없습니다. 날짜 형식을 확인해 주세요.");return;}var btn=document.getElementById("news-weekly-generate"),box=document.getElementById("news-weekly-result");if(btn.disabled)return;btn.disabled=true;btn.textContent="분석 생성 중…";box.textContent="이번 주 뉴스의 공통 흐름과 상충하는 신호를 비교하고 있습니다…";
+  function generateWeeklyNewsDigest(){var rows=newsRecent(7);if(!rows.length){var valid=newsRows.filter(function(x){return newsDateValue(x.date)>0;}).length;var samples=newsRows.slice(0,5).map(function(x){return x.date||"(날짜 없음)";});var message=newsRows.length?"최근 7일 뉴스가 없습니다. 날짜 변환 성공 "+valid+"/"+newsRows.length+"건 · 날짜 예시: "+samples.join(", "):"뉴스 데이터가 아직 로드되지 않았습니다. 새로고침 후 다시 시도해 주세요.";var box=document.getElementById("news-weekly-result");if(box)box.textContent=message;pushToast(message);return;}var btn=document.getElementById("news-weekly-generate"),box=document.getElementById("news-weekly-result");if(btn.disabled)return;btn.disabled=true;btn.textContent="분석 생성 중…";box.textContent="이번 주 뉴스의 공통 흐름과 상충하는 신호를 비교하고 있습니다…";
     var prompt="[주간 뉴스 인텔리전스 보고서]\n최근 7일 뉴스만 근거로 한국어 보고서를 작성하세요. ① 한 줄 결론 ② 중요한 흐름 3~5개(관측 사실/중요성/영향 산업·시장) ③ 투자자·사업자 시사점 ④ 다음 주 확인할 지표·일정·반증 조건 ⑤ 자료 한계와 불확실성. 단기 재료와 구조적 변화를 구분하고 상관관계를 인과관계로 단정하지 마세요. 수치·날짜는 자료와 일치시키고 기사 제목을 근거로 표시하세요.\n\n"+rows.map(function(x,i){return(i+1)+". "+(x.date||"날짜 미상")+" | "+(x.category||"기타")+" | "+(x.importance||"미기재")+"\n"+x.title+(x.summary?"\n요약: "+x.summary:"")+(x.changed?"\n변화: "+x.changed:"")+(x.why?"\n의미: "+x.why:"")+(x.check?"\n확인: "+x.check:"")+(x.url?"\nURL: "+x.url:"");}).join("\n\n");
     var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};if(cfg.pin)headers["X-Office-PIN"]=cfg.pin;var answer=[],buf="",finished=false;
     function finish(err){if(finished)return;finished=true;btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
