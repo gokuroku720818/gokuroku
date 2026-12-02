@@ -6428,11 +6428,11 @@
   }
   function newsLooksLikeDate(v){
     if(v===null||v===undefined||String(v).trim()==="")return false;
-    if(typeof v==="number"||(typeof v==="string"&&/^\\d{5}(?:\\.\\d+)?$/.test(String(v).trim())))return Number(v)>20000&&Number(v)<80000;
+    if(typeof v==="number"||(typeof v==="string"&&/^\d{5}(?:\.\d+)?$/.test(String(v).trim())))return Number(v)>20000&&Number(v)<80000;
     var s=String(v).trim();
-    return /(?:19|20)\\d{2}\\s*[.\\-/년]\\s*\\d{1,2}\\s*[.\\-/월]\\s*\\d{1,2}/.test(s)
-      ||/^\\d{1,2}\\/\\d{1,2}\\/(?:19|20)\\d{2}/.test(s)
-      ||/^\\d{4}-\\d{2}-\\d{2}T/.test(s);
+    return /(?:19|20)\d{2}\s*[.\/\-년]\s*\d{1,2}\s*[.\/\-월]\s*\d{1,2}/.test(s)
+      ||/^\d{1,2}\/\d{1,2}\/(?:19|20)\d{2}/.test(s)
+      ||/^\d{4}-\d{2}-\d{2}T/.test(s);
   }
   function normalizeNewsRows(matrix){
     if(!matrix.length)return [];var headerAt=0,titleAliases=["제목","뉴스제목","기사제목","headline","title","뉴스","이슈"];
