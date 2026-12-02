@@ -3674,6 +3674,7 @@
   var panelBody = $("panel-body");
   var backdrop = $("backdrop");
   var panelOpener = null;   /* 패널을 열기 전 포커스 — 닫을 때 여기로 돌려준다 */
+  var userClosedPanel = false;   /* 사용자가 직접 닫은 적 있는지 — 자동 열림 가드(M7) */
 
   function statusOf(id) {
     var ch = charById(id);
@@ -4038,6 +4039,7 @@
   function renderPanel() {
     if (!sel) {
       panelBody.innerHTML = '<p class="p-empty">방이나 비서를 누르면 상세 정보가 여기에 표시됩니다.</p>';
+      panelBody.classList.remove("b-panel");
       return;
     }
     if (sel.type === "agent") {
@@ -4090,6 +4092,9 @@
   function closePanel() {
     var closed = sel;
     var wasOpen = !panel.hidden || panel.classList.contains("open");
+    /* 사용자가 한 번이라도 직접 닫았으면 시작 직후 자동 열림을 취소한다.
+       잠금 해제 뒤 늦게 도는 자동 열림 타이머가 방금 닫은 패널을 되살리던 경합을 막는다. */
+    userClosedPanel = true;
     panel.classList.remove("open");
     panel.classList.remove("brain-wide");
     if (isMobile) {
@@ -7498,7 +7503,7 @@
       }, 500);
 
       setTimeout(function () {
-        if (!sel && !isMobile) {
+        if (!sel && !isMobile && !userClosedPanel) {
           openPanel({ type: "agent", id: "jarvis" });
         }
       }, 900);

@@ -242,6 +242,22 @@ test("시세 서버가 응답하지 않아도 새로고침 버튼은 한도 안�
   }
 });
 
+test("시작 직후 자동 열림이 사용자가 닫은 패널을 되살리지 않는다 (M7)", async () => {
+  const { context, page, errors } = await openPage({ width: 1280, height: 800 });
+  try {
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='301']");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true);
+    await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true,
+      "자동 열림이 방금 닫은 패널을 되살렸습니다");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("에이전트 방 이름은 아바타 이모지를 한 번만 쓰고 받침에 맞는 조사를 쓴다 (M6)", async () => {
   const { context, page, errors } = await openPage({ width: 1280, height: 800 });
   try {
