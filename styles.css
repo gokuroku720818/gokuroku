@@ -1,5 +1,5 @@
 /* =========================================================
-   자비스 비서실 · 픽셀 오피스
+   피클 비서실 · Pickle Office — 픽셀 오피스
    ========================================================= */
 
 :root {
@@ -1228,10 +1228,10 @@ html[data-theme="light"] .sd-notes pre { background: #e6eef8; }
 .gc-typing span:nth-child(2) { animation-delay:.15s; }
 .gc-typing span:nth-child(3) { animation-delay:.3s; }
 .gc-error { align-self:flex-start; margin-left:37px; color:#ff9a9a; font-size:10px; }
-.gc-empty { min-height:210px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:var(--muted); gap:7px; }
+.gc-empty { min-height:210px; padding:36px 16px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:var(--muted); gap:7px; }
 .gc-empty-icon { font-size:32px; }
 .gc-empty strong { color:var(--text); font-size:13px; }
-.gc-empty p { margin:0; font-size:11px; }
+.gc-empty p { max-width:360px; margin:8px auto 0; color:var(--muted); font-size:12px; line-height:1.6; }
 @media (max-width:560px) {
   .gc-user-bubble { max-width:84%; }
   .gc-agent-row { max-width:98%; }
@@ -1516,7 +1516,7 @@ a.gc-obsidian-saved { border-color: rgba(111,227,192,.45); color: #6fe3c0; }
 .gc-verdict-card { margin-top: 9px; padding: 11px 12px; border: 1px solid rgba(111,227,192,.35); border-radius: 12px; background: linear-gradient(180deg, rgba(111,227,192,.08), rgba(127,212,255,.04)); }
 .gc-verdict-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 7px; font-size: 12px; font-weight: 800; color: var(--text); }
 .gc-verdict-crux, .gc-verdict-task { margin-top: 7px; padding: 7px 9px; border-radius: 7px; background: rgba(255,255,255,.04); font-size: 10.5px; color: var(--text); line-height: 1.5; }
-.gc-work-actions { flex-wrap: wrap; gap: 6px; }
+.gc-work-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 9px; }
 
 
 /* Google Sheets 뉴스브리핑 */
@@ -2031,3 +2031,31 @@ html[data-theme="light"] .tr-owner-relay { background: #fdf2da; color: #7a5310; 
 
 html[data-layout="mobile"] .gc-relay-strip { margin-left: 0; }
 html[data-layout="mobile"] .gc-relay-step { font-size: 9px; }
+
+/* =========================================================
+   피클 대화 · 작업함 카드 — index.html 인라인 <style>에서 옮겨 온 규칙 (M8)
+   .gc-workflow 는 .gc-subbar 안의 상태 pill 에서만 쓰므로 그 자리로 한정한다.
+   화면에서 쓰지 않게 된 .gc-pickle-reply · .gc-pickle-label · .gc-pickle-wait ·
+   .gc-work-hint · .gc-work-meta · .gc-work-agent · .gc-work-sources 는 옮기지 않고 지운다.
+   ========================================================= */
+
+/* 모바일은 하단 상태 목록에 전용 진입점이 있으므로 상단 도구바 폭을 보존한다 */
+html[data-layout="mobile"] #group-chat-btn { display: none; }
+
+.gc-quick { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:13px; }
+.gc-quick span { padding:5px 8px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:10px; }
+.gc-pickle-worker { margin-top:9px; color:var(--muted-2); font-size:10px; }
+.gc-work-card { padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.gc-work-status { margin-left:auto; padding:3px 7px; border-radius:999px; background:rgba(80,170,120,.12); color:#62c994; font-weight:700; }
+.gc-work-status.running { background:rgba(220,170,70,.12); color:#e5b95d; }
+.gc-work-status.failed { background:rgba(220,80,80,.12); color:#ed8585; }
+.gc-work-result { padding:12px; border-radius:9px; background:var(--panel,rgba(0,0,0,.12)); color:var(--text); font-size:12px; line-height:1.65; overflow-wrap:anywhere; }
+.gc-work-result p { margin:0 0 7px; }
+.gc-work-result p:last-child { margin-bottom:0; }
+.gc-work-review { margin-top:9px; padding:10px 12px; border-left:3px solid #d6a65c; border-radius:6px; background:rgba(214,166,92,.08); color:var(--text); font-size:11px; line-height:1.6; }
+.gc-work-review strong { display:block; margin-bottom:5px; color:#d6a65c; }
+
+@media (max-width: 600px) {
+  .gc-subbar .gc-workflow { gap: 4px; font-size: 9px; }
+  .gc-work-card { padding: 9px; }
+}

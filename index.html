@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261203gc13" />
+<link rel="stylesheet" href="styles.css?v=20261203gc14" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -37,11 +37,6 @@
   })();
 </script>
 
-<style>
-/* 모바일은 하단 상태 목록에 전용 진입점이 있으므로 상단 도구바 폭을 보존한다 */
-html[data-layout="mobile"] #group-chat-btn { display: none; }
-/* 실전 관제 대시보드 스타일은 styles.css 가 담당한다. 여기에는 피클 대화·작업함 전용 규칙만 둔다. */ .gc-workflow{display:flex;align-items:center;justify-content:center;gap:7px;margin:10px 0 6px;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--muted);font-size:10px}.gc-workflow span{color:var(--text);font-weight:700}.gc-workflow i{color:var(--muted-2);font-style:normal}.gc-work-hint{margin:7px 2px 12px;color:var(--muted);font-size:11px;line-height:1.55}.gc-quick{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:13px}.gc-quick span{padding:5px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:10px}.gc-pickle-reply{margin:12px 0 0 14px;padding:12px;border:1px solid rgba(120,170,220,.2);border-radius:12px;background:var(--card-2)}.gc-pickle-label{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;color:var(--text);font-size:12px;font-weight:800}.gc-pickle-worker{margin-top:9px;color:var(--muted-2);font-size:10px}.gc-pickle-wait{color:var(--muted)}.gc-work-card{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.gc-work-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 0 8px;color:var(--muted);font-size:10px}.gc-work-agent{color:var(--text);font-weight:800}.gc-work-status{margin-left:auto;padding:3px 7px;border-radius:999px;background:rgba(80,170,120,.12);color:#62c994;font-weight:700}.gc-work-status.running{background:rgba(220,170,70,.12);color:#e5b95d}.gc-work-status.failed{background:rgba(220,80,80,.12);color:#ed8585}.gc-work-result{padding:12px;border-radius:9px;background:var(--panel,rgba(0,0,0,.12));color:var(--text);font-size:12px;line-height:1.65;overflow-wrap:anywhere}.gc-work-result p{margin:0 0 7px}.gc-work-result p:last-child{margin-bottom:0}.gc-work-review{margin-top:9px;padding:10px 12px;border-left:3px solid #d6a65c;border-radius:6px;background:rgba(214,166,92,.08);color:var(--text);font-size:11px;line-height:1.6}.gc-work-review strong{display:block;margin-bottom:5px;color:#d6a65c}.gc-work-sources{margin-top:8px;color:var(--muted-2);font-size:10px}.gc-work-actions{display:flex;justify-content:flex-end;margin-top:9px}.gc-empty{padding:36px 16px;text-align:center}.gc-empty p{max-width:360px;margin:8px auto 0;color:var(--muted);font-size:12px;line-height:1.6}@media(max-width:600px){.gc-workflow{gap:4px;font-size:9px}.gc-work-card{padding:9px}}
-</style>
 </head>
 <body>
 
@@ -328,7 +323,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261203gc13"></script>
+<script src="app.js?v=20261203gc14"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

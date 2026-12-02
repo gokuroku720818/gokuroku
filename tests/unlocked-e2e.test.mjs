@@ -1029,6 +1029,40 @@ test("작업함 결과물 모달의 📋 전문 복사·💾 옵시디언 업로
   }
 });
 
+/* 모달 ESC 회귀 — 작업 모달이 열린 상태에서 ESC는 모달만 닫고, 아래 상세 패널은 남는다.
+   예전에는 모달이 먼저 닫혀 hidden이 된 뒤 패널 핸들러가 같은 키를 다시 처리해 목록까지 사라졌다. */
+test("작업 모달 ESC는 모달만 닫고 상세 패널은 그대로 둔다", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    const lockedTitle = await page.title();
+    await unlockPage(page);
+    assert.equal(await page.title(), lockedTitle, "잠금 해제로 탭 제목이 바뀌었습니다");
+    assert.equal(lockedTitle, "피클 비서실 · Pickle Office");
+
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), false);
+
+    await page.click("#panel-body [data-task='101']");
+    await page.waitForFunction(() => document.getElementById("task-modal").hidden === false);
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.getElementById("task-modal").hidden === true);
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), false,
+      "모달을 닫는 ESC가 뒤의 상세 패널까지 닫았습니다");
+    assert.equal(await page.locator("#panel-body [data-task='101']").count(), 1,
+      "모달을 닫은 뒤 작업 목록이 사라졌습니다");
+    assert.equal(await page.title(), lockedTitle);
+
+    /* 패널이 열린 상태에서 한 번 더 누르면 이번에는 패널이 닫힌다 */
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.getElementById("panel").hidden === true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한다", async () => {
   const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);
   await grantClipboard(context);
