@@ -122,9 +122,18 @@ async function mockRoutes(page, options = {}) {
     else await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" }, body: json });
   });
   await page.route("https://ai-debate-room-lm4j.onrender.com/**", route => {
-    if (options.hangMarket && new URL(route.request().url()).pathname.endsWith("/api/office/market-quotes")) {
+    const pathname = new URL(route.request().url()).pathname;
+    if (options.hangMarket && pathname.endsWith("/api/office/market-quotes")) {
       /* 응답도 없고 끊지도 않는 서버 — 타임아웃이 없으면 버튼이 영구 잠긴다(M-3) */
       return new Promise(() => {});
+    }
+    if (pathname.endsWith("/api/office/group-chat")) {
+      const ndjson = [
+        JSON.stringify({ type: "context", search_count: 1, obsidian_count: 0, participants: [] }),
+        JSON.stringify({ type: "reply", speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.8-pro", text: "**한 줄 결론**: 이번 주는 발행 리듬을 유지하세요." }),
+        JSON.stringify({ type: "done", participants: 1 })
+      ].join("\n") + "\n";
+      return route.fulfill({ status: 200, contentType: "application/x-ndjson; charset=utf-8", headers: { "access-control-allow-origin": "*" }, body: ndjson });
     }
     return route.fulfill({
       status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" },
@@ -252,6 +261,35 @@ test("시작 직후 자동 열림이 사용자가 닫은 패널을 되살리지 
     await page.waitForTimeout(1500);
     assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true,
       "자동 열림이 방금 닫은 패널을 되살렸습니다");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("브레인 자문실은 입력창으로 질문을 보낸다 (M4·M7)", async () => {
+  const { context, page, errors } = await openPage({ width: 1280, height: 800 });
+  try {
+    await page.click("#dash-brain-btn");
+    await page.waitForSelector("#b-form #b-input");
+    assert.equal(await page.locator("#b-send").count(), 1, "브레인 패널에 전송 버튼이 없습니다");
+    assert.ok(await page.locator("[data-b-chip]").count() >= 1, "예시 질문 칩이 없습니다");
+
+    await page.fill("#b-input", "이번 주 블로그 발행 계획 점검해줘");
+    await page.click("#b-send");
+    await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-turn").length >= 1, null, { timeout: 8000 });
+    const thread = await page.textContent("#b-thread");
+    assert.match(thread, /이번 주 블로그 발행 계획 점검해줘/);
+    assert.match(thread, /발행 리듬을 유지/);
+    assert.equal(await page.inputValue("#b-input"), "", "보낸 뒤 입력창이 비워지지 않습니다");
+
+    /* 🧹는 한 번 더 눌러야 실행한다(M7) */
+    await page.click("#b-clear-btn");
+    assert.match(await page.textContent("#toast"), /한 번 더 누르면/);
+    assert.equal(await page.locator("#b-thread .b-turn").count(), 1, "한 번 눌렀는데 기록이 지워졌습니다");
+    await page.click("#b-clear-btn");
+    await page.waitForFunction(() => /비웠습니다/.test(document.getElementById("toast").textContent));
+    await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-turn").length === 0);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

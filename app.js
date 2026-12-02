@@ -4061,6 +4061,8 @@
       panelBody.innerHTML = roomHTML(sel.id);
     }
     bindTaskRows(panelBody);
+    /* 브레인 자문실만 대화 영역을 스크롤시키고 입력바를 아래에 고정한다(M-4) */
+    panelBody.classList.toggle("b-panel", sel.type === "brain");
     var close = document.getElementById("p-close");
     if (close) close.addEventListener("click", function () { closePanel(); });
     if (isMobile && sel.type !== "brain" && sel.type !== "groupchat") panel.scrollTop = 0;
@@ -4883,7 +4885,20 @@
     html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
     html += "</div></div>";
     html += '<div id="b-thread-wrap">' + brainThreadHTML() + "</div>";
-    html += '<p class="p-foot">일반 대화는 비서 채팅방, 업무 지시는 피클 작업함으로 연결됩니다. 비서들은 먼저 말을 걸거나 자동 토론을 시작하지 않습니다.</p>';
+    /* M-4 — 이 패널에 입력창이 없어 어떤 질문도 보낼 수 없는 막다른 화면이었다.
+       askBrainDuo와 같은 스트림을 쓰는 입력바를 붙여 브레인 자문실을 완성한다. */
+    html += '<div class="gc-composer b-composer">';
+    html += '<form class="gc-input-row" id="b-form" autocomplete="off">';
+    html += '<label class="sr" for="b-input">비서들에게 물어볼 안건</label>';
+    html += '<textarea id="b-input" rows="1" maxlength="1000" placeholder="비서들에게 물어볼 안건을 적어 주세요. 예: 이번 주 블로그 발행 계획 점검해줘"></textarea>';
+    html += '<button type="submit" id="b-send"' + (brainBusy ? " disabled" : "") + ">질문</button></form>";
+    html += '<div class="gc-chips" role="group" aria-label="예시 질문">';
+    BRAIN_CHIPS.forEach(function (c) {
+      html += '<button type="button" class="gc-chip" data-b-chip="' + esc(c) + '">' + esc(c) + "</button>";
+    });
+    html += "</div>";
+    html += '<p class="gc-hint">검색·볼트 대조까지 포함해 20초 안팎 걸립니다 · 비서들은 먼저 말을 걸지 않습니다</p></div>';
+    html += '<p class="p-foot">일반 대화는 비서 채팅방, 업무 지시는 피클 작업함으로 연결됩니다.</p>';
     return html;
   }
 
@@ -5106,6 +5121,8 @@
   };
   function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
+  /* 🧠 브레인 자문실 예시 질문 — 입력창을 비워 둔 채 막히지 않게 한다(M-4) */
+  var BRAIN_CHIPS = ["이번 주 블로그 발행 계획 점검해줘", "SK하이닉스 보유 관점 정리해줘", "이번 주 약국 운영에서 놓친 게 있을까?", "주말 가족 일정 우선순위 짜줘"];
 
   /* ── 🤝 피클 3대장 릴레이 채팅방 ───────────────────────────────
      작업함 시트의 한 행을 🍊 서브봇 → 🩷 우현피클 → 🤖 자비스의
@@ -6205,10 +6222,43 @@
     wrap.innerHTML = brainThreadHTML();
     bindBrainActButtons(wrap);
     bindWorkButtons(wrap);
+    var brainSend = document.getElementById("b-send");
+    if (brainSend) brainSend.disabled = !!brainBusy;
     if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
   }
 
   function bindBrainPanelEvents() {
+    /* 🧠 브레인 자문실 입력바 — Enter 전송, Shift+Enter 줄바꿈, 예시 칩 (M-4) */
+    var bForm = document.getElementById("b-form");
+    var bInput = document.getElementById("b-input");
+    if (bForm && bInput) {
+      bForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var v = bInput.value;
+        if (!v.trim()) { bInput.focus(); return; }
+        bInput.value = "";
+        gcAutoGrow(bInput);
+        askBrainDuo(v);
+        blip(820, 0.05);
+      });
+      bInput.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+          ev.preventDefault();
+          if (bInput.value.trim()) bForm.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
+      });
+      bInput.addEventListener("input", function () { gcAutoGrow(bInput); });
+    }
+    var bChips = document.querySelectorAll("[data-b-chip]");
+    for (var bc = 0; bc < bChips.length; bc++) {
+      (function (b) {
+        b.addEventListener("click", function () {
+          askBrainDuo(b.getAttribute("data-b-chip"));
+          blip(820, 0.05);
+        });
+      })(bChips[bc]);
+    }
+
     var cfgBtn = document.getElementById("b-cfg-btn");
     if (cfgBtn) cfgBtn.addEventListener("click", function () {
       brainCfgOpen = !brainCfgOpen;
