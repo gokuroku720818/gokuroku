@@ -147,3 +147,46 @@ test("🤝 에이전트 채팅방은 3대장 릴레이 서브탭·파이프라�
   assert.match(css, /\.gc-shell\[data-gc-tab="agents"\] \.gc-agents-col/);
   assert.match(css, /\.gc-agent-pipe/, "파이프라인 스타일이 없습니다");
 });
+
+test("📚 옵시디언 검색방은 서브탭·전용 피드·mode:obsidian 호출·참고 노트 칩을 배선한다", () => {
+  const panel = bodyOf(app, "function groupChatHTML(");
+  assert.match(panel, /data-gc-tab-btn="obsidian"/, "📚 옵시디언 검색 서브탭이 없습니다");
+  assert.match(panel, /obsidianHTML\(\)/, "옵시디언 검색방 본문을 그리지 않습니다");
+
+  const tab = bodyOf(app, "function setGcTab(");
+  assert.match(tab, /next === "obsidian"/, "setGcTab이 obsidian 탭을 받지 않습니다");
+  assert.match(tab, /paintObsidianFeed\(\)/, "옵시디언 탭으로 바꿀 때 피드를 갱신하지 않습니다");
+
+  const paint = bodyOf(app, "function gcPaint(");
+  assert.match(paint, /paintObsidianFeed\(\)/, "다시 그릴 때 옵시디언 피드를 갱신하지 않습니다");
+
+  /* 전용 기록 — 일반 피드·작업함과 섞이지 않는 로컬 키를 쓴다 */
+  assert.match(app, /var OBS_KEY = "jabis-office-obsidian-v1"/);
+  assert.match(bodyOf(app, "function saveObsTurns("), /localStorage\.setItem\(OBS_KEY/);
+
+  /* 전송은 기존 group-chat 스트림 파서를 재사용하고 mode:"obsidian"으로 부른다 */
+  const send = bodyOf(app, "function askObsidian(");
+  assert.match(send, /streamGroupChat\(/, "NDJSON 스트림 파서를 재사용하지 않습니다");
+  assert.match(send, /mode: "obsidian"/);
+  assert.match(send, /stream: true/);
+  assert.match(bodyOf(app, "function streamGroupChat("), /\/api\/office\/group-chat/);
+  assert.match(bodyOf(app, "function streamGroupChat("), /officeAuthHeaders\(headers\)/,
+    "기존 group-chat과 같은 세션 헤더를 싣지 않습니다");
+
+  /* context의 notes(경로·[[위키링크]])와 reply 본문을 그린다 */
+  const turn = bodyOf(app, "function obsTurnHTML(");
+  assert.match(turn, /obsNoteChipHTML/, "참고 노트 칩을 그리지 않습니다");
+  assert.match(bodyOf(app, "function obsNoteChipHTML("), /data-obs-copy/);
+  assert.match(turn, /brainBodyHTML\(/, "답변 본문 렌더러를 재사용하지 않습니다");
+  assert.match(bodyOf(app, "function obsNoteChipHTML("), /reference/);
+  assert.match(bodyOf(app, "function obsNoteChipHTML("), /path/);
+
+  const form = bodyOf(app, "function obsidianHTML(");
+  assert.match(form, /id="gc-obs-form"/, "질문 입력창이 없습니다");
+  assert.match(form, /id="gc-obs-feed"/, "전용 피드가 없습니다");
+  assert.match(form, /data-obs-chip/, "빠른 질문 칩이 없습니다");
+
+  assert.match(css, /\.gc-obsidian-col/, "옵시디언 검색방 스타일이 없습니다");
+  assert.match(css, /\.gc-shell\[data-gc-tab="obsidian"\] \.gc-obsidian-col/);
+  assert.match(css, /\.gc-obs-note/, "참고 노트 칩 스타일이 없습니다");
+});

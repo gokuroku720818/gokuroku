@@ -226,6 +226,32 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       return;
     }
     if (pathname.endsWith("/api/office/group-chat")) {
+      /* 📚 옵시디언 검색방(mode:"obsidian") — 검색 결과 context → 단일 답변 reply → done */
+      let chatBody = {};
+      try { chatBody = JSON.parse(req.postData() || "{}"); } catch {}
+      if (chatBody.mode === "obsidian") {
+        const notes = [
+          { path: "10_Projects/광주 여행 코스.md", title: "광주 여행 코스", reference: "[[광주 여행 코스]]", score: 42 },
+          { path: "00_Inbox/주말 계획.md", title: "주말 계획", reference: "[[주말 계획]]", score: 31 }
+        ];
+        const ndjson = [
+          JSON.stringify({ type: "context", mode: "obsidian", search_count: 0, obsidian_count: notes.length, notes }),
+          JSON.stringify({
+            type: "reply", speaker: "obsidian", name: "옵시디언", role: "볼트 검색", emoji: "📚",
+            provider: "gemini", model: "gemini-4-hydrogen",
+            text: "무등산 코스 노트를 찾았습니다.\n주말 오전 출발을 추천합니다.\n참고 노트: [[광주 여행 코스]]",
+            notes
+          }),
+          JSON.stringify({ type: "done", mode: "obsidian", participants: 1 })
+        ].join("\n") + "\n";
+        await route.fulfill({
+          status: 200,
+          contentType: "application/x-ndjson; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: ndjson
+        });
+        return;
+      }
       const ndjson = [
         JSON.stringify({ type: "context", search_count: 0, obsidian_count: 0, participants: [] }),
         ...["jarvis","research","comms","care","gemini","groq","claude","chatgpt"].map(speaker => JSON.stringify({ type: "reply", speaker, name: speaker, role: "test", emoji: "🤖", text: speaker + " 응답", model: "test-model" })),
@@ -1086,6 +1112,98 @@ test("모바일에서도 🤝 에이전트 채팅방 전환·빈 상태 예시·
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
     assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
     assert.equal(await page.locator(".gc-agents-col").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/* 📚 옵시디언 검색방 — 볼트 고속 검색 (2026-12-03) */
+test("📚 옵시디언 검색방이 mode:obsidian NDJSON으로 답하고 참고 노트 칩을 그린다", async () => {
+  const { context, page, errors } = await openContext();
+  const chatPosts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("/api/office/group-chat")) {
+      try { chatPosts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    }
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="obsidian"]');
+    await page.click('[data-gc-tab-btn="obsidian"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "obsidian");
+    assert.equal(await page.locator(".gc-obsidian-col").isVisible(), true, "옵시디언 방이 보여야 합니다");
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-board-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-agents-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-obs-empty").count(), 1, "빈 방 안내가 있어야 합니다");
+
+    /* 빠른 질문 칩 → 그대로 전송 */
+    await page.click("[data-obs-chip]");
+    await page.waitForFunction(() => document.querySelectorAll(".gc-obs-turn").length === 1);
+    await page.waitForSelector(".gc-obs-card");
+    assert.equal(chatPosts.length, 1);
+    assert.equal(chatPosts[0].mode, "obsidian", "mode:obsidian으로 보내야 합니다");
+    assert.equal(chatPosts[0].stream, true);
+    assert.match(chatPosts[0].message, /메모 요약/);
+
+    /* 답변·모델·참고 노트 칩([[위키링크]] + 경로 title) */
+    const card = await page.textContent(".gc-obs-card");
+    assert.match(card, /무등산 코스 노트를 찾았습니다/);
+    assert.match(card, /gemini-4-hydrogen/);
+    assert.deepEqual(await page.locator(".gc-obs-note").allTextContents(),
+      ["📄 [[광주 여행 코스]]", "📄 [[주말 계획]]"]);
+    assert.equal(await page.getAttribute(".gc-obs-note", "title"), "10_Projects/광주 여행 코스.md");
+    assert.equal(await page.locator(".gc-obs-loading").count(), 0, "답이 오면 로딩 줄이 사라져야 합니다");
+    assert.equal((await page.textContent("#gc-obs-count")).trim(), "1");
+
+    /* 직접 질문 — Enter 전송, 입력창 비움, 이전 질문이 맥락(history)으로 실린다 */
+    await page.fill("#gc-obs-input", "그 노트 더 자세히 알려줘");
+    await page.press("#gc-obs-input", "Enter");
+    await page.waitForFunction(() => document.querySelectorAll(".gc-obs-turn").length === 2);
+    await page.waitForFunction(() => document.querySelectorAll(".gc-obs-card").length === 2);
+    assert.equal(await page.inputValue("#gc-obs-input"), "");
+    assert.equal(chatPosts.length, 2);
+    assert.ok(Array.isArray(chatPosts[1].history) && chatPosts[1].history.length >= 2, "이전 대화 맥락을 보내야 합니다");
+
+    /* 전용 로컬 기록 — 일반 피드·작업함과 섞이지 않는다 */
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-office-obsidian-v1") || "[]"));
+    assert.equal(stored.length, 2);
+    assert.match(stored[1].question, /그 노트 더 자세히/);
+    assert.equal(await page.locator("#b-thread-wrap .gc-obs-turn").count(), 0);
+
+    /* 일반 대화 탭은 그대로다 */
+    await page.click('[data-gc-tab-btn="chat"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
+    assert.equal(await page.locator(".gc-obsidian-col").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("모바일에서도 📚 옵시디언 검색 탭 전환·빈 안내·가로 넘침이 깨끗하다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="obsidian"]');
+    await page.click('[data-gc-tab-btn="obsidian"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "obsidian");
+    assert.equal(await page.locator(".gc-obsidian-col").isVisible(), true);
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
+    assert.equal(await page.locator(".gc-board-col").isVisible(), false);
+    assert.equal(await page.locator("#gc-obs-form").isVisible(), true);
+    assert.equal(await page.locator("[data-obs-chip]").count(), 4);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+
+    await page.click('[data-gc-tab-btn="chat"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
+    assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
