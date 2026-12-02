@@ -1,6 +1,6 @@
 /* 자비스 비서실 — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v74";
+var CACHE = CACHE_PREFIX + "v75";
 var ASSETS = [
   "./",
   "./index.html",
@@ -95,7 +95,7 @@ self.addEventListener("fetch", function (event) {
         });
       }
 
-      return fetch(req).then(function (res) {
+      return fetch(req.url, { cache: "no-store" }).then(function (res) {
         /* 네트워크가 5xx/4xx를 반환해도 마지막 정상 암호문을 우선 표시한다. */
         if (!res || !res.ok) return cachedOrUnavailable(res);
         return cache.put(key, res.clone()).catch(function () {}).then(function () { return res; });

@@ -6413,9 +6413,10 @@
     var tasks = (dash && Array.isArray(dash.openTasks)) ? dash.openTasks : [];
     var routines = (dash && Array.isArray(dash.routines)) ? dash.routines : [];
 
+    var dashUpdated = (dash && dash.updatedAt) || (data && data.generatedAt ? String(data.generatedAt).slice(0, 16).replace("T", " ") : "");
     dashText("dash-updated", !data
       ? "현황 자료를 기다리는 중입니다"
-      : (dash && dash.updatedAt ? "현황 기준 " + dash.updatedAt : "현황 기준 시각 없음"));
+      : (dashUpdated ? "현황 기준 " + dashUpdated : "현황 기준 시각 없음"));
 
     /* KPI 1 — 블로그 오늘 조회수 */
     dashText("dash-blog-views", blog.todayViews === 0 || blog.todayViews ? dashCount(blog.todayViews, "회") : "—");
@@ -6456,7 +6457,13 @@
       if (!rankings.length) rankBox.innerHTML = '<li class="dash-empty">순위 자료 없음</li>';
       rankings.forEach(function (row) {
         var li = document.createElement("li");
-        li.textContent = String(row);
+        if (row && typeof row === "object") {
+          var kw = row.keyword || row.name || row.title || "";
+          var rk = row.rank || row.position || "";
+          li.textContent = kw ? (rk ? kw + " · " + rk : kw) : JSON.stringify(row);
+        } else {
+          li.textContent = String(row);
+        }
         rankBox.appendChild(li);
       });
     }
@@ -6474,7 +6481,7 @@
     paintOpenTasks(tasks);
     dashText("dash-routines-tag", routines.length ? "가동 " + onCount + "/" + routines.length : "—");
     paintRoutines(routines);
-    dashText("dash-foot-note", "비식별 정보만 표시 · " + (dash && dash.updatedAt ? "기준 " + dash.updatedAt : "갱신 시각 없음"));
+    dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
   }
 
   function paintData() {
