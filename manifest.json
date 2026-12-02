@@ -1,7 +1,7 @@
 {
-  "name": "자비스 비서실 — 픽셀 오피스",
-  "short_name": "비서실",
-  "description": "오공 님의 비서실 — 2D 픽셀 아트 가상 오피스에서 여덟 명의 비서·자문진이 일하는 모습을 보고 업무를 지시하는 게임형 현황판.",
+  "name": "명왕 개인비서",
+  "short_name": "명왕 비서",
+  "description": "명왕 개인비서 — 개인 일정, 업무, 뉴스와 AI 비서 기능을 통합 관리하는 대시보드.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -39,10 +39,10 @@
   ],
   "shortcuts": [
     {
-      "name": "사무실 열기",
-      "short_name": "사무실",
+      "name": "개인비서 열기",
+      "short_name": "개인비서",
       "url": "./index.html",
-      "description": "픽셀 오피스에서 비서들의 작업 상황 보기"
+      "description": "명왕 개인비서 대시보드 열기"
     }
   ]
 }
