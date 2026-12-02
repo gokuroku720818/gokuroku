@@ -3280,6 +3280,7 @@
 
   function bindTaskRows(root) {
     if (!root) return;
+    bindTaskResultActions(root);
     var openers = root.querySelectorAll("[data-task-open]");
     for (var o = 0; o < openers.length; o++) {
       (function (el) {
@@ -3349,10 +3350,159 @@
   }
 
   var taskModal = $("task-modal");
+  var taskModalTask = null;
+  var taskSavedPaths = {};
+
+  function findTaskById(id) {
+    for (var i = 0; i < tasks.length; i++) if (String(tasks[i].Id) === String(id)) return tasks[i];
+    return null;
+  }
+
+  /* 결과물 전문 — 모달 복사와 옵시디언 업로드가 같은 본문을 쓴다.
+     결과물(Result)이 없으면 피클 답변(Reply)을 본문으로 삼는다. */
+  function taskResultDoc(t) {
+    var meta = taskOwnerMeta(t);
+    var reply = taskReplyText(t), result = taskResultText(t);
+    var lines = [
+      "# " + meta.label + " · " + taskTitle(t),
+      "- 담당: " + meta.name,
+      "- 방: " + roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
+        (t.UpdatedAt ? " · 갱신 " + fmtTaskTime(t.UpdatedAt, true) : ""),
+      "- 상태: " + statusLabel(t.Status) + " · #" + t.Id
+    ];
+    if (reply) lines.push("", "## 피클 답변", reply);
+    if (result) lines.push("", "## 결과물", result);
+    return { title: taskTitle(t), body: result || reply, text: lines.join("\n") };
+  }
+
+  /* navigator.clipboard는 보안 컨텍스트·권한이 없으면 실패한다.
+     실패하면 textarea + execCommand("copy")로 한 번 더 시도한다. */
+  function copyTextToClipboard(text) {
+    function withTextarea() {
+      return new Promise(function (resolve, reject) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        try {
+          ta.select();
+          ta.setSelectionRange(0, text.length);
+          if (document.execCommand("copy")) resolve();
+          else reject(new Error("브라우저가 복사를 허용하지 않았습니다"));
+        } catch (err) { reject(err); }
+        finally { document.body.removeChild(ta); }
+      });
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(withTextarea);
+    }
+    return withTextarea();
+  }
+
+  function copyTaskResult(t, btn) {
+    if (!t) return;
+    var doc = taskResultDoc(t);
+    if (!doc.body) { pushToast("아직 복사할 결과물이 없습니다"); return; }
+    if (btn && btn.getAttribute("data-busy") === "1") return;
+    if (btn) btn.setAttribute("data-busy", "1");
+    copyTextToClipboard(doc.text)
+      .then(function () {
+        pushToast("📋 결과물 전문을 복사했어요");
+        addLive("결과물 전문 복사 · " + doc.title.slice(0, 32), "done");
+        blip(880, 0.06);
+      })
+      .catch(function (err) {
+        pushToast("❌ 복사하지 못했습니다 · " + String((err && err.message) || "브라우저 권한").slice(0, 90));
+      })
+      .finally(function () { if (btn) btn.removeAttribute("data-busy"); });
+  }
+
+  /* 작업함 한 건을 옵시디언 00_Inbox로 — 브레인 결재와 같은 보관 흐름을 쓴다. */
+  function uploadTaskToObsidian(t, btn) {
+    if (!t) return;
+    var doc = taskResultDoc(t);
+    if (!doc.body) { pushToast("아직 옵시디언에 올릴 결과물이 없습니다"); return; }
+    if (btn && btn.getAttribute("data-busy") === "1") return;
+    if (btn) { btn.setAttribute("data-busy", "1"); btn.disabled = true; }
+    var meta = taskOwnerMeta(t);
+    var entries = ["[지시] " + taskTitle(t), "[담당] " + meta.name + " · " + roomName(t.Room) + " · #" + t.Id];
+    var reply = taskReplyText(t), result = taskResultText(t);
+    if (reply) entries.push("[피클 답변]\n" + reply);
+    if (result) entries.push("[결과물]\n" + result);
+    pushToast("💾 옵시디언 00_Inbox에 업로드 중…");
+    postObsidianSave({ topic: taskTitle(t).slice(0, 60), entries: entries })
+      .then(function (j) {
+        afterObsidianSave(j, {
+          onCommitted: function (res) {
+            taskSavedPaths[t.Id] = { path: res.path || "", url: res.html_url || "", at: Date.now() };
+            if (taskModalTask && String(taskModalTask.Id) === String(t.Id)) paintTaskResultActions(taskModalTask);
+          }
+        });
+      })
+      .catch(function (err) {
+        var msg = String((err && err.message) || "네트워크 오류");
+        pushToast("❌ 옵시디언 업로드 실패 · " + msg.slice(0, 120));
+        addLive("옵시디언 업로드 실패 · " + msg.slice(0, 80), "error");
+      })
+      .finally(function () { if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; } });
+  }
+
+  /* 모달 버튼 — 결과물이 없으면 비활성, 저장한 노트가 있으면 경로를 남긴다. */
+  function paintTaskResultActions(t) {
+    var has = !!(t && taskResultDoc(t).body);
+    var copyBtn = document.getElementById("tm-copy");
+    var obsBtn = document.getElementById("tm-obsidian");
+    if (copyBtn) copyBtn.disabled = !has;
+    if (obsBtn) obsBtn.disabled = !has;
+    var saved = document.getElementById("tm-saved");
+    if (!saved) return;
+    var rec = t && taskSavedPaths[t.Id];
+    saved.textContent = "";
+    saved.hidden = !rec;
+    if (!rec) return;
+    saved.appendChild(document.createTextNode("💾 옵시디언 저장됨 · "));
+    if (rec.url) {
+      var a = document.createElement("a");
+      a.href = rec.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = rec.path || "노트 열기";
+      saved.appendChild(a);
+    } else {
+      saved.appendChild(document.createTextNode(rec.path || "00_Inbox"));
+    }
+  }
+
+  /* 보드 카드·릴레이 스레드의 📋·💾 버튼 — 다시 그린 뒤에도 살아 있게 여기서 다시 붙인다. */
+  function bindTaskResultActions(root) {
+    if (!root) return;
+    var copiers = root.querySelectorAll("[data-task-copy]");
+    for (var i = 0; i < copiers.length; i++) {
+      (function (b) {
+        b.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          copyTaskResult(findTaskById(b.getAttribute("data-task-copy")), b);
+        });
+      })(copiers[i]);
+    }
+    var savers = root.querySelectorAll("[data-task-save]");
+    for (var j = 0; j < savers.length; j++) {
+      (function (b) {
+        b.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          uploadTaskToObsidian(findTaskById(b.getAttribute("data-task-save")), b);
+        });
+      })(savers[j]);
+    }
+  }
 
   function openTaskDetail(id) {
-    var t = null;
-    for (var i = 0; i < tasks.length; i++) if (Number(tasks[i].Id) === Number(id)) t = tasks[i];
+    var t = findTaskById(id);
     if (!t || !taskModal) return;
     var st = document.getElementById("tm-status");
     st.textContent = statusLabel(t.Status);
@@ -3368,6 +3518,8 @@
     var reply=taskReplyText(t),result=taskResultText(t);
     document.getElementById("tm-reply").textContent = reply || (t.Status === "done" ? "피클 답변이 작업함 시트에 저장되지 않았습니다. 자동화 측에서 Reply/Answer 필드 저장 여부를 확인해야 합니다." : "아직 답변이 없습니다.");
     document.getElementById("tm-result").textContent = result || (t.Status === "done" ? "별도 결과물 없음" : "처리가 끝나면 여기에 결과물 전문이 표시됩니다.");
+    taskModalTask = t;
+    paintTaskResultActions(t);
     taskModal.hidden = false;
     taskModal.classList.add("open");
     var closeBtn = document.getElementById("tm-close");
@@ -3376,6 +3528,7 @@
 
   function closeTaskDetail() {
     if (!taskModal) return;
+    taskModalTask = null;
     taskModal.classList.remove("open");
     taskModal.hidden = true;
   }
@@ -3386,6 +3539,10 @@
     });
     var tmClose = document.getElementById("tm-close");
     if (tmClose) tmClose.addEventListener("click", closeTaskDetail);
+    var tmCopy = document.getElementById("tm-copy");
+    if (tmCopy) tmCopy.addEventListener("click", function () { copyTaskResult(taskModalTask, tmCopy); });
+    var tmObsidian = document.getElementById("tm-obsidian");
+    if (tmObsidian) tmObsidian.addEventListener("click", function () { uploadTaskToObsidian(taskModalTask, tmObsidian); });
   }
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && taskModal && !taskModal.hidden) closeTaskDetail();
@@ -4728,6 +4885,7 @@
       ? '<p class="gc-tc-reply">' + esc(preview.length > 160 ? preview.slice(0, 160) + "…" : preview) + '</p>'
       : '<p class="gc-tc-reply muted">' + (t.Status === "done" ? "답변 본문이 시트에 저장되지 않았습니다." : (kind === "jarvis" ? "답변 대기 중" : meta.label + " 답변 대기 중")) + '</p>';
     html += '<div class="gc-tc-foot"><span class="gc-tc-id">#' + esc(t.Id) + " · " + esc(roomName(t.Room)) + '</span>';
+    if (result) html += '<button type="button" class="gc-tc-copy" data-task-copy="' + esc(t.Id) + '" title="결과물 전문 복사" aria-label="결과물 전문 복사">📋 복사</button>';
     html += result ? '<button type="button" class="gc-tc-open" data-task-open="' + esc(t.Id) + '">📄 결과물 전문</button>' : '<span class="gc-tc-hint">답변 보기 ›</span>';
     return html + '</div></article>';
   }
@@ -4928,9 +5086,14 @@
   function relayThreadHTML(t) {
     var parts = relayStageParts(t);
     var html = '<section class="gc-relay-thread ' + esc(t.Status || "pending") + '" data-task="' + esc(t.Id) + '">';
+    var headActs = (taskResultText(t) || taskReplyText(t))
+      ? '<span class="gc-relay-acts">' +
+        '<button type="button" class="gc-relay-act" data-task-copy="' + esc(t.Id) + '" title="결과물 전문 복사" aria-label="결과물 전문 복사">📋</button>' +
+        '<button type="button" class="gc-relay-act" data-task-save="' + esc(t.Id) + '" title="옵시디언 업로드" aria-label="옵시디언 업로드">💾</button></span>'
+      : "";
     html += '<div class="gc-relay-thread-head"><span class="gc-relay-id">#' + esc(t.Id) + '</span>' +
       '<span class="gc-relay-status ' + esc(t.Status || "pending") + '">' + esc(statusLabel(t.Status)) + '</span>' +
-      '<span class="gc-relay-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span></div>';
+      '<span class="gc-relay-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span>' + headActs + '</div>';
     html += '<div class="gc-relay-user"><span class="gc-relay-face" aria-hidden="true">👤</span>' +
       '<div class="gc-relay-user-bubble"><span class="gc-relay-user-tag">지시</span>' + esc(relayDisplayTitle(t)) + '</div></div>';
     RELAY_STEPS.forEach(function (a) { html += relayTurnHTML(t, a, parts); });
@@ -5018,6 +5181,7 @@
 
   function bindAgentFeed(root) {
     if (!root) return;
+    bindTaskResultActions(root);
     var exs = root.querySelectorAll("[data-gc-relay-example]");
     for (var i = 0; i < exs.length; i++) {
       (function (b) {

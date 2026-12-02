@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261203gc11" />
+<link rel="stylesheet" href="styles.css?v=20261203gc12" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -276,8 +276,15 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
       <p class="tm-text" id="tm-reply"></p>
     </section>
     <section class="tm-sec">
-      <h3>결과물</h3>
+      <div class="tm-sec-head">
+        <h3>결과물</h3>
+        <div class="tm-acts" role="group" aria-label="결과물 작업">
+          <button type="button" class="tm-act" id="tm-copy">📋 전문 복사</button>
+          <button type="button" class="tm-act" id="tm-obsidian">💾 옵시디언 업로드</button>
+        </div>
+      </div>
       <pre class="tm-result" id="tm-result"></pre>
+      <p class="tm-saved" id="tm-saved" hidden></p>
     </section>
   </div>
 </div>
@@ -321,7 +328,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261203gc11"></script>
+<script src="app.js?v=20261203gc12"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

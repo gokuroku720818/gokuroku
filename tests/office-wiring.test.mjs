@@ -297,3 +297,48 @@ test("대시보드 지시 대상 토글도 서브봇·3대장 릴레이를 고�
   const issue = bodyOf(app, "function issueCommand(");
   assert.match(issue, /gcTaskPrefix\(kind\)/);
 });
+
+test("작업함 결과물 모달은 📋 전문 복사·💾 옵시디언 업로드 버튼을 제공한다", () => {
+  /* 사용자 요청(2026-12-03): 작업함 결과물을 그대로 복사하거나 옵시디언에 올린다. */
+  assert.match(html, /id="tm-copy"[^>]*>📋 전문 복사</, "결과물 전문 복사 버튼이 없습니다");
+  assert.match(html, /id="tm-obsidian"[^>]*>💾 옵시디언 업로드</, "옵시디언 업로드 버튼이 없습니다");
+
+  const doc = bodyOf(app, "function taskResultDoc(");
+  assert.match(doc, /taskReplyText\(t\)/);
+  assert.match(doc, /taskResultText\(t\)/);
+  assert.match(doc, /taskTitle\(t\)/, "복사 본문에 제목을 넣지 않습니다");
+
+  /* 클립보드는 권한·보안 컨텍스트에 따라 실패하므로 textarea 폴백이 있어야 한다. */
+  const clipboard = bodyOf(app, "function copyTextToClipboard(");
+  assert.match(clipboard, /navigator\.clipboard[\s\S]*writeText/);
+  assert.match(clipboard, /execCommand\("copy"\)/);
+  assert.match(clipboard, /createElement\("textarea"\)/);
+
+  const copy = bodyOf(app, "function copyTaskResult(");
+  assert.match(copy, /copyTextToClipboard\(/);
+  assert.match(copy, /결과물 전문을 복사했어요/);
+  assert.match(copy, /아직 복사할 결과물이 없습니다/);
+
+  const upload = bodyOf(app, "function uploadTaskToObsidian(");
+  assert.match(upload, /postObsidianSave\(/);
+  assert.match(upload, /afterObsidianSave\(/);
+  assert.match(upload, /taskSavedPaths\[t\.Id\]/, "저장 경로를 작업 건에 남기지 않습니다");
+  assert.match(upload, /\[결과물\]/);
+  assert.match(upload, /\[담당\]/);
+
+  const open = bodyOf(app, "function openTaskDetail(");
+  assert.match(open, /paintTaskResultActions\(t\)/, "모달을 열 때 버튼 상태를 맞추지 않습니다");
+  const paint = bodyOf(app, "function paintTaskResultActions(");
+  assert.match(paint, /disabled = !has/, "결과물이 없어도 버튼이 눌립니다");
+
+  /* 보드 카드·릴레이 스레드는 다시 그려지므로 그릴 때마다 핸들러를 다시 붙인다. */
+  const binder = bodyOf(app, "function bindTaskResultActions(");
+  assert.match(binder, /data-task-copy/);
+  assert.match(binder, /data-task-save/);
+  assert.match(binder, /copyTaskResult\(/);
+  assert.match(binder, /uploadTaskToObsidian\(/);
+  assert.match(bodyOf(app, "function bindTaskRows("), /bindTaskResultActions\(root\)/);
+  assert.match(bodyOf(app, "function bindAgentFeed("), /bindTaskResultActions\(root\)/);
+  assert.match(bodyOf(app, "function gcBoardCardHTML("), /data-task-copy/, "보드 카드에 복사 버튼이 없습니다");
+  assert.match(bodyOf(app, "function relayThreadHTML("), /data-task-save/, "릴레이 스레드에 업로드 버튼이 없습니다");
+});
