@@ -212,6 +212,24 @@
     }
   }
 
+  /* 요청별 대기 한도(M-3) — 한도가 없으면 응답이 끊긴 뒤 버튼·패널이 영구 대기에 걸린다. */
+  var STATUS_TIMEOUT_MS = 15000;
+  var BRAIN_TIMEOUT_MS = 12000;
+  var MARKET_TIMEOUT_MS = 12000;
+  var WEEKLY_TIMEOUT_MS = 90000;
+
+  /* 공용 타임아웃 fetch — 응답 헤더가 오지 않으면 AbortController로 끊는다(M-3).
+     버튼 잠금·패널 대기가 영원히 남지 않게 하는 것이 목적이다. */
+  function fetchWithTimeout(url, options, ms) {
+    var opts = {};
+    var source = options || {};
+    for (var k in source) if (Object.prototype.hasOwnProperty.call(source, k)) opts[k] = source[k];
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    if (ctrl) opts.signal = ctrl.signal;
+    var timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, ms || 12000);
+    return fetch(url, opts).then(function (r) { clearTimeout(timer); return r; }, function (err) { clearTimeout(timer); throw err; });
+  }
+
   /* Google 로그인 세션을 백엔드에 확인받는다. 허용된 계정이 아니면 잠금은 풀리지 않는다. */
   function verifyPass(done) {
     var googleToken = "";
@@ -2803,7 +2821,7 @@
     }
     statusLoad = { mode: "loading", reason: statusLoad.reason || "", at: Date.now() };
     var fromCache = false;
-    return fetch(STATUS_URL + "?t=" + Date.now(), { cache: "no-store" })
+    return fetchWithTimeout(STATUS_URL + "?t=" + Date.now(), { cache: "no-store" }, STATUS_TIMEOUT_MS)
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         /* 서비스 워커가 네트워크 대신 보관한 암호문을 넘겼다면 '실시간'이 아니다. */
@@ -4629,7 +4647,7 @@
     var cfg = loadBrainCfg();
     var headers = {};
     officeAuthHeaders(headers);
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/status", { headers: headers })
+    fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/status", { headers: headers }, BRAIN_TIMEOUT_MS)
       .then(function (r) { return r.json(); })
       .then(function (j) {
         brainStatus = {
@@ -4644,10 +4662,12 @@
         if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
         if (cb) cb(true, brainStatus);
       })
-      .catch(function () {
+      .catch(function (err) {
         brainStatus.checked = true;
         brainStatus.ok = false;
-        brainStatus.msg = "서버 깨우는 중이거나 오프라인";
+        brainStatus.msg = (err && err.name === "AbortError")
+          ? "서버 응답이 없습니다 · 잠시 뒤 다시 시도해 주세요"
+          : "서버 깨우는 중이거나 오프라인";
         if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
         if (cb) cb(false, brainStatus);
       });
@@ -7161,14 +7181,17 @@
     if(!used){finish("분석할 뉴스 본문이 비어 있습니다.");return;}
     var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};officeAuthHeaders(headers);
     var answer=[],buf="",finished=false;
-    function finish(err){if(finished)return;finished=true;btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
+    /* 주간분석 버튼이 영구 잠김에 걸리지 않도록 전체 대기 한도를 둔다(M-3). */
+    var weeklyCtrl=typeof AbortController==="function"?new AbortController():null;
+    var weeklyTimer=setTimeout(function(){if(weeklyCtrl){try{weeklyCtrl.abort();}catch(e){}}finish("분석 시간이 초과됐습니다(" + Math.round(WEEKLY_TIMEOUT_MS/1000) + "초). 잠시 뒤 다시 시도해 주세요.");},WEEKLY_TIMEOUT_MS);
+    function finish(err){if(finished)return;finished=true;clearTimeout(weeklyTimer);btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
     function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
-    fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/group-chat",{method:"POST",headers:headers,body:JSON.stringify({message:prompt,history:[],mode:"chat",round:1,use_search:false,use_obsidian:false,style:"analysis",stream:true})})
+    fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/group-chat",{method:"POST",headers:headers,signal:weeklyCtrl?weeklyCtrl.signal:undefined,body:JSON.stringify({message:prompt,history:[],mode:"chat",round:1,use_search:false,use_obsidian:false,style:"analysis",stream:true})})
       .then(function(r){
         if(!r.ok)return r.text().then(function(t){var detail=t;try{var j=JSON.parse(t);detail=j.message||j.detail||j.error||t;}catch(e){}throw new Error("HTTP "+r.status+(detail?" · "+String(detail).slice(0,900):""));});
         if(r.body&&r.body.getReader){var reader=r.body.getReader(),dec=new TextDecoder();function pump(){return reader.read().then(function(v){if(v.done){buf+=dec.decode();buf.split("\n").forEach(line);finish();return;}buf+=dec.decode(v.value,{stream:true});var parts=buf.split("\n");buf=parts.pop();parts.forEach(line);return pump();});}return pump();}
         return r.text().then(function(t){t.split("\n").forEach(line);finish();});
-      }).catch(function(e){finish("AI 분석 요청 실패: "+(e.message||"서버 연결 오류"));});
+      }).catch(function(e){if(finished)return;finish((e&&e.name==="AbortError")?"분석 시간이 초과됐습니다(" + Math.round(WEEKLY_TIMEOUT_MS/1000) + "초). 잠시 뒤 다시 시도해 주세요.":"AI 분석 요청 실패: "+(e.message||"서버 연결 오류"));});
   }
 
   var marketRefreshBusy = false;
@@ -7179,7 +7202,7 @@
     if (btn) { btn.disabled = true; btn.textContent = "조회 중…"; }
     var cfg = loadBrainCfg(), headers = {};
     officeAuthHeaders(headers);
-    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" })
+    fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" }, MARKET_TIMEOUT_MS)
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ("HTTP " + r.status)); return j; }); })
       .then(function (j) {
         var indices = Array.isArray(j.indices) ? j.indices : [];
@@ -7204,8 +7227,9 @@
         pushToast("증시 시세를 갱신했습니다.");
       })
       .catch(function (err) {
-        pushToast("증시 조회 실패: " + (err && err.message ? err.message : "연결 오류"));
-        dashText("dash-market-summary", "시세 조회 실패 · " + (err && err.message ? err.message : "서버 연결을 확인해 주세요"));
+        var timedOut = !!(err && err.name === "AbortError");
+        pushToast(timedOut ? "증시 조회가 응답하지 않습니다 · 잠시 뒤 다시 시도해 주세요" : "증시 조회 실패: " + (err && err.message ? err.message : "연결 오류"));
+        dashText("dash-market-summary", timedOut ? "시세 조회 시간 초과 · 잠시 뒤 다시 시도해 주세요" : "시세 조회 실패 · " + (err && err.message ? err.message : "서버 연결을 확인해 주세요"));
       })
       .finally(function () {
         marketRefreshBusy = false;
