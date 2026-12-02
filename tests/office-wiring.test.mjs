@@ -102,7 +102,7 @@ test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 
   const helper = bodyOf(app, "function fetchTasksJson(");
   assert.match(helper, /\bfetch\(/);
   assert.match(helper, /AbortController/);
-  for (const fn of ["function loadTasks(", "function postTask("]) {
+  for (const fn of ["function readTasksViaQuery(", "function readTasksViaPost(", "function postTask("]) {
     const body = bodyOf(app, fn);
     assert.doesNotMatch(body, /createElement\("script"\)/);
     assert.doesNotMatch(body, /mode:\s*"no-cors"/);
@@ -137,8 +137,10 @@ test("작업함 갱신 문구는 실제 성공 시각을 쓰고 연속 실패를
   const paint = bodyOf(app, "function paintTasks(");
   assert.doesNotMatch(paint, /kst\(\)/, "paintTasks가 현재 시계로 갱신 시각을 덮어씁니다");
   const load = bodyOf(app, "function loadTasks(");
-  assert.match(load, /tasksFail = 0;/, "성공 시 실패 카운터를 초기화하지 않습니다");
-  assert.match(load, /tasksFail\+\+;/, "실패를 세지 않습니다");
+  assert.match(bodyOf(app, "function applyTasksPayload("), /tasksFail = 0;/, "성공 시 실패 카운터를 초기화하지 않습니다");
+  assert.match(load, /readTasksVia(Query|Post)\(done\)/);
+  assert.match(bodyOf(app, "function tasksFailed("), /tasksFail\+\+;/, "실패를 세지 않습니다");
+  assert.match(load, /tasksHaveKey\(\)/, "작업함 키가 없을 때 이유를 남기지 않습니다");
   const board = bodyOf(app, "function tasksHTML(");
   assert.match(board, /tasksFootText\(\)/);
   assert.match(board, /작업함 연결 지연/);
@@ -373,4 +375,45 @@ test("작업함 결과물 모달은 📋 전문 복사·💾 옵시디언 업로
   assert.match(bodyOf(app, "function bindAgentFeed("), /bindTaskResultActions\(root\)/);
   assert.match(bodyOf(app, "function gcBoardCardHTML("), /data-task-copy/, "보드 카드에 복사 버튼이 없습니다");
   assert.match(bodyOf(app, "function relayThreadHTML("), /data-task-save/, "릴레이 스레드에 업로드 버튼이 없습니다");
+});
+
+test("작업함 읽기는 비밀번호를 URL에 싣지 않는 POST 본문 경로를 먼저 쓴다 (M3)", () => {
+  /* 계약: 스크립트가 목록 응답에 read_via:"post"를 붙이면 그다음부터 POST 본문으로 읽는다.
+     붙이지 않으면 예전 GET ?pw= 경로를 그대로 쓴다(백엔드 호환). */
+  const load = bodyOf(app, "function loadTasks(");
+  assert.doesNotMatch(load, /\?pw=/, "loadTasks가 직접 비밀번호를 URL에 붙입니다");
+  assert.match(load, /readTasksViaPost\(done\)/);
+  assert.match(load, /readTasksViaQuery\(done\)/);
+  assert.match(load, /tasksHaveKey\(\)/, "현황 키가 없을 때 조용히 unauthorized로 죽습니다");
+
+  const post = bodyOf(app, "function readTasksViaPost(");
+  assert.match(post, /method: "POST"/);
+  assert.match(post, /action: "list"/);
+  assert.match(post, /pw: getTaskPass\(\)/);
+  assert.doesNotMatch(post, /https?:\/\/[^\s"']*\?pw=/, "POST 읽기 URL에 비밀번호가 남습니다");
+  assert.match(post, /tasksReadMode = "query"/, "POST 읽기 실패 시 세션 폴백 표시가 없습니다");
+
+  const query = bodyOf(app, "function readTasksViaQuery(");
+  assert.match(query, /read_via === "post"/, "스크립트의 POST 읽기 지원 표시를 읽지 않습니다");
+  assert.match(query, /tasksReadMode = "post"/);
+
+  /* 쓰기는 이미 POST 본문 — 회귀 방지 */
+  assert.match(bodyOf(app, "function postTask("), /pw: getTaskPass\(\)/);
+});
+
+test("접속 PIN은 DOM 값으로 그려지지 않고 placeholder로만 알린다 (M5)", () => {
+  for (const fn of ["function brainHTML(", "function groupChatHTML("]) {
+    assert.doesNotMatch(bodyOf(app, fn), /esc\(cfg\.pin\)/, `${fn}이 PIN을 DOM 값으로 그립니다`);
+  }
+  const field = bodyOf(app, "function pinFieldHTML(");
+  assert.match(field, /value=""/, "PIN 입력란 값이 비어 있지 않습니다");
+  assert.match(field, /autocomplete="new-password"/);
+  assert.match(field, /data-pin-saved=/);
+  assert.match(field, /data-pin-clear/);
+
+  const readPin = bodyOf(app, "function readPinFromForm(");
+  assert.match(readPin, /loadBrainCfg\(\)\.pin/, "빈 입력란일 때 저장된 PIN을 유지하지 않습니다");
+  assert.match(readPin, /pinEl\.value = ""/, "저장 뒤 입력란을 비우지 않습니다");
+  const saves = (app.match(/var nextPin = readPinFromForm\(\);/g) || []).length;
+  assert.ok(saves >= 2, `설정 저장 두 곳이 공통 PIN 처리를 쓰지 않습니다 (${saves}곳)`);
 });

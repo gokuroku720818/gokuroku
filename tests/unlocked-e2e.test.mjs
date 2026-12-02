@@ -142,7 +142,10 @@ async function startFixtureServer() {
   return { server, url: `http://127.0.0.1:${server.address().port}/` };
 }
 
-async function setupMockRoutes(page, extraTasks = []) {
+async function setupMockRoutes(page, extraTasks = [], options = {}) {
+  /* options.readViaPost — Apps Script에 POST 읽기 목록(action:"list")이 배포된 상태를 흉내 낸다.
+     options.postReadBroken — POST 읽기가 실패하는 상태(클라이언트 폴백 확인용). */
+  const seen = { get: [], post: [] };
   const tasks = [
     {
       Id: 101,
@@ -165,10 +168,19 @@ async function setupMockRoutes(page, extraTasks = []) {
     if (req.method() === "POST") {
       let body = {};
       try { body = JSON.parse(req.postData() || "{}"); } catch {}
-      payload = body.pw === TEST_PASS ? { ok: true, id: 102 } : { ok: false, error: "unauthorized" };
+      seen.post.push({ url: req.url(), body });
+      if (body.action === "list") {
+        if (options.readViaPost === "broken") payload = { ok: false, error: "unknown_action" };
+        else if (options.readViaPost && body.pw === TEST_PASS) payload = { ok: true, tasks, read_via: "post" };
+        else payload = { ok: false, error: "unauthorized" };
+      } else {
+        payload = body.pw === TEST_PASS ? { ok: true, id: 102 } : { ok: false, error: "unauthorized" };
+      }
     } else {
-      payload = pw === TEST_PASS ? { ok: true, tasks } : { ok: false, error: "unauthorized" };
-    }
+      seen.get.push({ url: req.url() });
+      payload = pw === TEST_PASS
+        ? Object.assign({ ok: true, tasks }, options.readViaPost ? { read_via: "post" } : {})
+        : { ok: false, error: "unauthorized" };    }
     const json = JSON.stringify(payload);
     if (cb) {
       await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: `${cb}(${json});` });
@@ -275,6 +287,7 @@ async function setupMockRoutes(page, extraTasks = []) {
   await page.route("https://accounts.google.com/**", route => route.fulfill({
     status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
   }));
+  return seen;
 }
 
 let sharedServer = null;
@@ -293,15 +306,25 @@ after(async () => {
   if (sharedServer) await new Promise(resolve => sharedServer.close(resolve));
 });
 
-async function openContext(viewport = { width: 1280, height: 800 }, extraTasks = []) {
+async function openContext(viewport = { width: 1280, height: 800 }, extraTasks = [], options = {}) {
   const context = await sharedBrowser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-  await setupMockRoutes(page, extraTasks);
+  const seen = await setupMockRoutes(page, extraTasks, options);
   await page.goto(sharedUrl, { waitUntil: "networkidle" });
-  return { context, page, errors };
+  return { context, page, errors, seen };
+}
+
+/* 노드 쪽 기록(가로챈 요청)이 조건을 만족할 때까지 잠깐 기다린다 — 고정 대기보다 덜 흔들린다. */
+async function until(check, timeoutMs = 4000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (check()) return true;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return check();
 }
 
 async function unlockPage(page) {
@@ -822,8 +845,116 @@ test("tasks panel keeps the last success time and reports a stalled connection a
   }
 });
 
-/* 🤝 피클 3대장 릴레이 — 서브봇 조사 → 우현피클 검토 → 자비스 마감 */
-const RELAY_FIXTURES = [
+test("작업함 읽기는 스크립트가 알려 오면 비밀번호를 URL에 싣지 않고 POST 본문으로 보낸다 (M3)", async () => {
+  const { context, page, errors, seen } = await openContext(undefined, [], { readViaPost: true });
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    const getsAfterUnlock = seen.get.length;
+    assert.ok(getsAfterUnlock >= 1, "첫 목록은 아직 read_via를 모르니 GET으로 받아야 합니다");
+    assert.ok(seen.get.every(item => item.url.includes("pw=")), "GET 계약은 ?pw=를 유지합니다");
+
+    await page.click("#refresh-btn");
+    assert.ok(await until(() => seen.post.some(item => item.body.action === "list")), "POST 읽기를 시작하지 않았습니다");
+    await page.click("#refresh-btn");
+    assert.ok(await until(() => seen.post.filter(item => item.body.action === "list").length >= 2), "두 번째 폴링도 POST로 가지 않았습니다");
+
+    const listPosts = seen.post.filter(item => item.body.action === "list");
+    assert.ok(listPosts.length >= 1, "read_via를 확인한 뒤에는 POST 본문으로 읽어야 합니다");
+    assert.ok(listPosts.every(item => item.body.pw === TEST_PASS), "POST 본문에 작업함 키를 담아야 합니다");
+    assert.ok(listPosts.every(item => !item.url.includes("pw=")), "POST 읽기 URL에는 비밀번호가 없어야 합니다");
+    assert.equal(seen.get.length, getsAfterUnlock, "POST 읽기로 바뀐 뒤에는 GET ?pw=를 다시 보내지 않습니다");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.match(await page.textContent("#tasks-foot"), /\d{2}:\d{2} 갱신$/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("POST 읽기가 실패하면 이번 세션은 예전 GET 경로로 돌아가 앱이 멈추지 않는다 (M3)", async () => {
+  const { context, page, errors, seen } = await openContext(undefined, [], { readViaPost: "broken" });
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    const getsAfterUnlock = seen.get.length;
+
+    await page.click("#refresh-btn");
+    assert.ok(await until(() => seen.get.length > getsAfterUnlock), "GET ?pw= 폴백이 일어나지 않았습니다");
+    await page.click("#refresh-btn");
+    await page.waitForTimeout(400);
+
+    assert.ok(seen.post.some(item => item.body.action === "list"), "먼저 POST 읽기를 시도합니다");
+    assert.ok(seen.get.length > getsAfterUnlock, "실패하면 GET ?pw=로 폴백해야 합니다");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.doesNotMatch(await page.textContent("#tasks-foot"), /연결 지연/);
+    /* POST 실패는 일부러 주입한 것이므로 콘솔 오류에서 제외한다. */
+    assert.deepEqual(errors.filter(message => !/unknown_action|status of 500/.test(message)), []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("접속 PIN은 DOM 값으로 남지 않고 placeholder로만 알린다 (M5)", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await context.addInitScript(() => {
+      if (!sessionStorage.getItem("__pin_seeded")) {
+        sessionStorage.setItem("__pin_seeded", "1");
+        sessionStorage.setItem("jabis-office-brain-pin-v1", "secret-pin");
+      }
+    });
+    await page.goto(sharedUrl, { waitUntil: "networkidle" });
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector("#b-cfg-btn");
+    await page.click("#b-cfg-btn");
+    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-pin");
+
+    const field = await page.evaluate(() => {
+      const el = document.getElementById("b-pin");
+      return {
+        value: el.value,
+        placeholder: el.placeholder,
+        autocomplete: el.getAttribute("autocomplete"),
+        boxHTML: document.getElementById("b-cfg-box").outerHTML
+      };
+    });
+    assert.equal(field.value, "", "PIN이 입력란 값으로 그려졌습니다");
+    assert.match(field.placeholder, /저장됨/);
+    assert.notEqual(field.autocomplete, "on");
+    assert.doesNotMatch(field.boxHTML, /secret-pin/, "DOM 덤프에 평문 PIN이 남습니다");
+
+    /* 빈 채로 저장하면 기존 PIN이 그대로 유지된다 */
+    await page.click("#b-cfg-save");
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("jabis-office-brain-pin-v1")), "secret-pin");
+
+    /* 새 PIN을 입력하면 그 값으로 교체되고 입력란은 다시 비워진다 */
+    await page.click("#b-cfg-btn");
+    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-pin");
+    await page.fill("#b-pin", "next-pin");
+    await page.click("#b-cfg-save");
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("jabis-office-brain-pin-v1")), "next-pin");
+    assert.equal(await page.inputValue("#b-pin"), "");
+
+    /* 저장된 PIN 지우기 */
+    await page.click("#b-cfg-btn");
+    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-pin");
+    await page.click('button[data-pin-clear]');
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("jabis-office-brain-pin-v1")), null);
+    assert.match(await page.getAttribute("#b-pin", "placeholder"), /PIN 입력/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/* 🤝 피클 3대장 릴레이 — 서브봇 조사 → 우현피클 검토 → 자비스 마감 */const RELAY_FIXTURES = [
   {
     Id: 201,
     Task: "[릴레이 2단계: 우현피클 검토] 광주 주말 나들이 코스 정리",
