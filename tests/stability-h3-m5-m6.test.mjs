@@ -278,6 +278,8 @@ test("브레인 자문실은 입력창으로 질문을 보낸다 (M4·M7)", asyn
     await page.fill("#b-input", "이번 주 블로그 발행 계획 점검해줘");
     await page.click("#b-send");
     await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-turn").length >= 1, null, { timeout: 8000 });
+    /* 스트림 답변이 도착할 때까지 기다렸다가 확인한다 — 첫 턴은 질문 즉시 그려진다 */
+    await page.waitForFunction(() => /발행 리듬을 유지/.test(document.getElementById("b-thread")?.textContent || ""), null, { timeout: 8000 });
     const thread = await page.textContent("#b-thread");
     assert.match(thread, /이번 주 블로그 발행 계획 점검해줘/);
     assert.match(thread, /발행 리듬을 유지/);

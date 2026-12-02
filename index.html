@@ -13,7 +13,8 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261203gc20" />
+
+<link rel="stylesheet" href="styles.css?v=20261203gc21" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -323,7 +324,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261203gc20"></script>
+
+<script src="app.js?v=20261203gc21"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
@@ -331,16 +333,48 @@
   var API = "https://ai-debate-room-lm4j.onrender.com";
   var box = document.getElementById("google-signin-btn");
   var error = document.getElementById("lock-error");
+  var GSI_SRC = "https://accounts.google.com/gsi/client";
+  var tries = 0;
+  var MAX_TRIES = 24;   /* 250ms × 24 ≈ 6초 */
   function showError(message) {
     if (!error) return;
-    error.textContent = message;
-    error.hidden = false;
+    error.textContent = message || "";
+    error.hidden = !message;
+  }
+  /* L-7 — GIS 스크립트가 오프라인·광고차단으로 막히면 영원히 재시도했다.
+     한도를 넘으면 이유를 알리고 '다시 시도' 버튼을 준다. */
+  function showRetry(message) {
+    showError(message);
+    if (!box || box.querySelector("[data-gsi-retry]")) return;
+    box.innerHTML = '<button type="button" data-gsi-retry="1">다시 시도</button>';
+    var retry = box.querySelector("[data-gsi-retry]");
+    if (!retry) return;
+    retry.addEventListener("click", function () {
+      retry.disabled = true;
+      retry.textContent = "다시 불러오는 중…";
+      tries = 0;
+      var old = document.querySelector('script[src*="accounts.google.com/gsi"]');
+      if (old) old.remove();
+      var script = document.createElement("script");
+      script.src = GSI_SRC;
+      script.async = true;
+      script.defer = true;
+      script.onload = function () { box.innerHTML = ""; tries = 0; showError(""); initialize(); };
+      script.onerror = function () {
+        retry.disabled = false;
+        retry.textContent = "다시 시도";
+        showError("Google 로그인 스크립트를 불러오지 못했습니다. 네트워크를 확인해 주세요.");
+      };
+      document.head.appendChild(script);
+    });
   }
   function initialize() {
     if (!window.google || !google.accounts || !google.accounts.id) {
-      setTimeout(initialize, 250);
+      if (tries++ < MAX_TRIES) { setTimeout(initialize, 250); return; }
+      showRetry("Google 로그인을 준비하지 못했습니다. 네트워크나 광고 차단 설정을 확인한 뒤 다시 시도해 주세요.");
       return;
     }
+    showError("");
     google.accounts.id.initialize({
       client_id: CLIENT_ID,
       callback: async function (response) {

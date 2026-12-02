@@ -17,6 +17,7 @@
   --warn: #ffd166;
   --rest: #ff9ec7;
   --radius: 14px;
+  --cmd-h: 86px;   /* 하단 지시 바 높이 — 토스트가 바를 덮지 않게 JS가 실측해 갱신한다(U-1) */
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
 }
@@ -204,16 +205,7 @@ canvas#office { display: block; width: 100%; height: 100%; }
   to { opacity: 1; transform: none; }
 }
 
-.boot {
-  position: absolute; inset: 0;
-  display: grid; place-items: center;
-  background: #070b12;
-  color: #9fb6d1;
-  font-size: 12.5px; letter-spacing: .04em;
-  z-index: 5;
-  transition: opacity .4s ease;
-}
-.boot.gone { opacity: 0; pointer-events: none; }
+/* L-4 — 화면에 쓰이지 않는 옛 클래스(.boot·.caret)는 지운다. */
 
 /* ---------------- 사이드 패널 ---------------- */
 
@@ -390,7 +382,6 @@ html[data-theme="light"] .log-list li { color: #2a3a4c; }
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 .cmd-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(127, 212, 255, .14); }
-.caret { font-family: var(--mono); color: var(--accent); font-weight: 700; font-size: 15px; }
 .cmd-form input {
   flex: 1 1 auto; min-width: 0;
   border: 0; outline: 0; background: transparent;
@@ -414,6 +405,8 @@ html[data-theme="light"] .log-list li { color: #2a3a4c; }
 .cmd-form button:active { transform: translateY(1px); box-shadow: 0 1px 0 #2b7397; }
 
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+/* U-5 — 가로 스크롤 영역임을 오른쪽 페이드로 알린다 */
+.chips { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex: 0 0 auto;
@@ -436,7 +429,7 @@ html[data-theme="light"] .chip:hover { background: #eaf2fb; }
 
 .toast {
   position: fixed;
-  left: 50%; bottom: 86px;
+  left: 50%; bottom: calc(var(--cmd-h, 86px) + 10px);
   transform: translate(-50%, 12px);
   max-width: min(88vw, 460px);
   padding: 9px 14px;
@@ -454,15 +447,28 @@ html[data-theme="light"] .chip:hover { background: #eaf2fb; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+#lock-screen .gsi-retry,
+[data-gsi-retry] {
+  min-height: 44px; padding: 0 18px;
+  border: 1px solid var(--line-2); border-radius: 10px;
+  background: var(--card-2); color: var(--text);
+  font-family: var(--sans); font-size: 13px; font-weight: 700;
+  cursor: pointer;
+}
+[data-gsi-retry]:disabled { opacity: .6; cursor: default; }
+
 .noscript { padding: 24px; text-align: center; color: var(--muted); }
 
 /* ---------------- 모바일 레이아웃 ---------------- */
 
 html[data-layout="mobile"] .hud { padding: 6px 8px; gap: 6px; }
-html[data-layout="mobile"] .brand { gap: 6px; flex: 1 1 auto; }
+/* U-2 — 자료 기준 칩을 숨겨 앱 이름이 잘리지 않게 한다 */
+html[data-layout="mobile"] .freshness { display: none; }
+html[data-layout="mobile"] .brand { gap: 6px; flex: 1 1 auto; min-width: 0; }
 html[data-layout="mobile"] .brand .mark { width: 26px; height: 26px; border-radius: 7px; flex: 0 0 auto; }
 html[data-layout="mobile"] .brand .mark svg { width: 18px; height: 18px; }
-html[data-layout="mobile"] .brand-text strong { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+html[data-layout="mobile"] .brand-text { min-width: 0; }
+html[data-layout="mobile"] .brand-text strong { font-size: 12.5px; min-width: 6.2em; overflow: hidden; text-overflow: ellipsis; }
 html[data-layout="mobile"] .brand-text span { display: none; }
 html[data-layout="mobile"] .hud-right { gap: 5px; flex: 0 0 auto; }
 html[data-layout="mobile"] .clock { display: none; }
@@ -470,7 +476,16 @@ html[data-layout="mobile"] .badge { padding: 3px 7px; font-size: 9.5px; gap: 4px
 html[data-layout="mobile"] .badge i { width: 6px; height: 6px; }
 html[data-layout="mobile"] .badge span { max-width: 48px; overflow: hidden; text-overflow: ellipsis; }
 html[data-layout="mobile"] .tools { gap: 3px; }
-html[data-layout="mobile"] .tool { width: 25px; height: 25px; font-size: 12px; border-radius: 7px; }
+html[data-layout="mobile"] .tool { width: 30px; height: 30px; font-size: 13px; border-radius: 7px; }
+/* 460px 이하 — 앱 이름과 도구 버튼이 한 줄에 들어가지 않아 두 줄로 나눈다(U-2).
+   .hud-right를 display:contents로 펼쳐 배지·도구를 헤더의 직접 flex 항목으로 만든다. */
+@media (max-width: 460px) {
+  html[data-layout="mobile"] .hud { flex-wrap: wrap; row-gap: 6px; }
+  html[data-layout="mobile"] .hud-right { display: contents; }
+  html[data-layout="mobile"] .brand { order: 1; }
+  html[data-layout="mobile"] .badge { order: 2; margin-left: auto; }
+  html[data-layout="mobile"] .tools { order: 3; flex: 1 1 100%; justify-content: flex-end; }
+}
 html[data-layout="mobile"] .stage-wrap { padding: 6px; gap: 0; flex-direction: column; }
 html[data-layout="mobile"] .stage { flex: 0 0 auto; aspect-ratio: 3 / 2; }
 html[data-layout="mobile"] .cmd { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
@@ -544,7 +559,7 @@ html[data-layout="mobile"] .ms-timeline li {
 }
 html[data-layout="mobile"] .ms-timeline li:last-child { border-bottom: 0; }
 html[data-layout="mobile"] .ms-timeline time { font-family: var(--mono); font-size: 9.5px; color: var(--muted-2); flex: 0 0 34px; }
-html[data-layout="mobile"] .toast { bottom: 96px; }
+html[data-layout="mobile"] .toast { bottom: calc(var(--cmd-h, 96px) + 10px); }
 
 /* 모바일 미리보기용 프레임 (데스크톱에서 ?layout=mobile 로 확인할 때) */
 
@@ -1260,6 +1275,8 @@ html[data-view="dash"] .stage-wrap {
   gap: 10px;
 }
 html[data-view="dash"] .live { display: none; }
+/* U-7 — 뉴스 화면에는 기사 목록만 보이게 하고 하단 라이브 로그는 감춘다 */
+html[data-view="news"] .live { display: none; }
 html[data-view="dash"] .stage {
   flex: 0 0 132px;
   min-height: 132px;
@@ -1532,6 +1549,10 @@ a.gc-obsidian-saved { border-color: rgba(111,227,192,.45); color: #6fe3c0; }
 .news-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
 .news-refresh,.news-select,.news-search{min-height:32px;border:1px solid var(--line-2);border-radius:8px;background:var(--card-2);color:var(--text);font:11px var(--sans)}
 .news-refresh{padding:0 10px;cursor:pointer;font-weight:700}.news-refresh:hover{border-color:var(--accent)}
+/* 시세 새로고침 버튼이 스타일 없이 브라우저 기본(흰 버튼)로 보이던 문제 */
+.dash-market-refresh{min-height:28px;padding:0 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--card-2);color:var(--text);font:700 11px var(--sans);cursor:pointer}
+.dash-market-refresh:hover{border-color:var(--accent)}
+.dash-market-refresh:disabled{opacity:.6;cursor:default}
 .news-toolbar{display:flex;align-items:center;gap:8px;margin:12px 0}.news-select{padding:0 9px;max-width:170px}
 .news-search{flex:1;min-width:120px;padding:0 10px;outline:none}.news-search:focus,.news-select:focus{border-color:var(--accent)}
 .news-count{color:var(--muted-2);font:10px var(--mono);white-space:nowrap}
@@ -1578,12 +1599,15 @@ html[data-view="news"] #dash-news{display:block!important;flex:1 1 auto;min-heig
 html[data-view="news"] .stage-wrap{display:block;overflow:auto}
 html[data-view="chat"] #work-home,html[data-view="chat"] #dash-news{display:none!important}
 html[data-view="chat"] .stage-wrap{display:block!important;min-height:0} html[data-view="chat"] .live{display:none!important}
-html[data-view="chat"] .panel{position:fixed;inset:112px 12px 12px;z-index:20;width:auto;max-width:none;max-height:none;border-radius:14px;transform:none!important;visibility:visible;display:flex!important;overflow:hidden}
+html[data-view="chat"] .panel{position:fixed;inset:var(--chrome-h,112px) 12px 12px;z-index:20;width:auto;max-width:none;max-height:none;border-radius:14px;transform:none!important;visibility:visible;display:flex!important;overflow:hidden}
 html[data-view="chat"] .panel::before{display:none}
 html[data-view="chat"] .panel-inner{display:flex;flex-direction:column;width:100%;max-width:1240px;height:100%;margin:0 auto;padding:10px 12px 12px;overflow:hidden}
+/* U-3 — 피클 대화 화면에서는 패널이 화면을 채운다. 모바일 max-height(78%) 때문에
+   하단이 비어 보이던 자리를 없엔다. */
+html[data-view="chat"] .panel.brain-wide { max-height: none; }
 html[data-view="chat"] .cmd,html[data-view="chat"] .mstatus{display:none!important}
 html[data-view="chat"] .backdrop{display:none!important}
-@media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:106px 6px 6px}}
+@media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:var(--chrome-h,106px) 6px 6px}}
 
 
 /* 화면 분리 UI의 내부 렌더러 호스트: 앱의 기존 캔버스 루프만 유지하고 맵은 노출하지 않는다. */
@@ -1616,6 +1640,9 @@ html[data-view="chat"] .backdrop{display:none!important}
   padding: 0 2px;
   overflow-x: auto; scrollbar-width: none;
 }
+/* U-5 — 지시 대상 pill 사이 4개가 짧은 화면에서 잘리지 않도록 줄바꿈으로 보여 준다 */
+html[data-layout="mobile"] .cmd-owner { flex-wrap: wrap; row-gap: 5px; overflow-x: visible; }
+html[data-layout="mobile"] .owner-pill { min-height: 32px; }
 .cmd-owner::-webkit-scrollbar { display: none; }
 .cmd-owner-label {
   flex: 0 0 auto;
@@ -1787,7 +1814,7 @@ html[data-theme="light"] .gc-target.is-on { background: #e4f2ff; color: #14425f;
 .gc-input-row { display: flex; align-items: flex-end; gap: 7px; padding: 5px 5px 5px 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-2); }
 html[data-theme="light"] .gc-input-row { background: #ffffff; }
 .gc-input-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(127, 212, 255, .12); }
-.gc-input-row textarea { flex: 1 1 auto; min-width: 0; max-height: 110px; border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font-family: var(--sans); font-size: 12.5px; line-height: 1.5; padding: 5px 0; }
+.gc-input-row textarea { flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: 110px; border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font-family: var(--sans); font-size: 12.5px; line-height: 1.5; padding: 5px 0; }
 .gc-input-row textarea::placeholder { color: var(--muted-2); }
 .gc-input-row button { flex: 0 0 auto; padding: 7px 14px; border: 0; border-radius: 8px; background: linear-gradient(180deg, #9fe4ff, #5fbfee); color: #04121d; font-family: var(--sans); font-size: 12px; font-weight: 800; cursor: pointer; box-shadow: 0 2px 0 #2b7397; }
 .gc-input-row button:active { transform: translateY(1px); box-shadow: 0 1px 0 #2b7397; }
@@ -1809,8 +1836,8 @@ html[data-theme="light"] .gc-open-result { color: #145070; background: #eaf5ff; 
 .gc-board-refresh { margin-left: auto; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: transparent; color: var(--muted); font-family: var(--sans); font-size: 10px; cursor: pointer; }
 .gc-board-refresh:hover { color: var(--text); border-color: var(--accent); }
 .gc-board-refresh:disabled { opacity: .6; cursor: progress; }
-.gc-board-filters { flex: 0 0 auto; display: flex; gap: 5px; overflow-x: auto; padding: 2px 12px 8px; scrollbar-width: none; }
-.gc-board-filters::-webkit-scrollbar { display: none; }
+.gc-board-filters { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 12px 8px; scrollbar-width: none; }
+html[data-layout="mobile"] .gc-filter { min-height: 30px; display: inline-flex; align-items: center; }
 .gc-filter { flex: 0 0 auto; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--muted); font-family: var(--sans); font-size: 10px; cursor: pointer; white-space: nowrap; }
 .gc-filter b { color: var(--muted-2); font-weight: 700; }
 .gc-filter.is-on { border-color: var(--accent); background: rgba(127, 212, 255, .12); color: #dff2ff; }
@@ -1980,6 +2007,16 @@ html[data-layout="mobile"] .gc-shell[data-gc-tab="board"] .gc-chat-col { display
 html[data-layout="mobile"] .gc-shell[data-gc-tab="agents"] .gc-chat-col,
 html[data-layout="mobile"] .gc-shell[data-gc-tab="agents"] .gc-board-col { display: none; }
 html[data-layout="mobile"] .gc-subtab { font-size: 10.5px; padding: 8px 5px; }
+/* U-8 — 모바일 터치 타깃 최소 크기 보강 */
+html[data-layout="mobile"] .gc-subtab,
+html[data-layout="mobile"] .gc-chip,
+html[data-layout="mobile"] .gc-target,
+html[data-layout="mobile"] .chip { min-height: 32px; display: inline-flex; align-items: center; }
+html[data-layout="mobile"] .gc-input-row button { min-height: 44px; min-width: 56px; }
+html[data-layout="mobile"] .b-icon-btn,
+html[data-layout="mobile"] .p-close { width: 32px; height: 32px; }
+html[data-layout="mobile"] .tm-close { width: 34px; height: 34px; }
+html[data-layout="mobile"] .mstatus button { min-height: 40px; }
 html[data-layout="mobile"] .gc-agents-head { display: none; }
 html[data-layout="mobile"] .gc-agents-pipe-wrap { padding: 6px 8px 7px; }
 html[data-layout="mobile"] .gc-pipe-name { font-size: 9.5px; }
