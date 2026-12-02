@@ -4,8 +4,8 @@ var CACHE = CACHE_PREFIX + "v92";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261202screens3",
-  "./app.js?v=20261202unlockfix1",
+  "./styles.css?v=20261202screens4",
+  "./app.js?v=20261202googleauth1",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
