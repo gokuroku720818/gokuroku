@@ -3041,12 +3041,21 @@
     return out;
   }
 
+  function taskReplyText(t){
+    return String((t&&(t.Reply||t.reply||t.Answer||t.answer||t.Response||t.response||t.PickleReply||t.PickleAnswer||t.FinalAnswer))||"").trim();
+  }
+  function taskResultText(t){
+    return String((t&&(t.Result||t.result||t.Output||t.output||t.Artifact||t.artifact||t.Deliverable))||"").trim();
+  }
   function taskItemHTML(t) {
-    return '<li class="task-row" data-task="' + esc(t.Id) + '" role="button" tabindex="0">' +
+    var reply=taskReplyText(t), result=taskResultText(t);
+    var preview=reply||result;
+    var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":"답변 대기 중")+'</span>';
+    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
       '<span class="tr-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
       '<span class="tr-body"><span class="tr-title">' + esc(t.Task) + '</span>' +
-      '<span class="tr-meta">' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span></span>' +
-      '<span class="tr-go" aria-hidden="true">›</span></li>';
+      '<span class="tr-meta">' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
+      '<span class="tr-go" aria-hidden="true">답변 보기 ›</span></li>';
   }
 
   function liveOutputsHTML(roomId, staticOuts) {
@@ -3161,8 +3170,9 @@
     document.getElementById("tm-meta").textContent = roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
       (t.UpdatedAt ? " · 갱신 " + fmtTaskTime(t.UpdatedAt, true) : "") + " · #" + t.Id;
     document.getElementById("tm-task").textContent = t.Task || "—";
-    document.getElementById("tm-reply").textContent = t.Reply || (t.Status === "done" ? "(답변 없음)" : "아직 답변이 없습니다.");
-    document.getElementById("tm-result").textContent = t.Result || (t.Status === "done" ? "(결과물 없음)" : "처리가 끝나면 여기에 결과물 전문이 표시됩니다.");
+    var reply=taskReplyText(t),result=taskResultText(t);
+    document.getElementById("tm-reply").textContent = reply || (t.Status === "done" ? "피클 답변이 작업함 시트에 저장되지 않았습니다. 자동화 측에서 Reply/Answer 필드 저장 여부를 확인해야 합니다." : "아직 답변이 없습니다.");
+    document.getElementById("tm-result").textContent = result || (t.Status === "done" ? "별도 결과물 없음" : "처리가 끝나면 여기에 결과물 전문이 표시됩니다.");
     taskModal.hidden = false;
     taskModal.classList.add("open");
     var closeBtn = document.getElementById("tm-close");
