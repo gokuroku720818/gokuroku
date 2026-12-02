@@ -4850,6 +4850,37 @@
     field.style.height = Math.min(110, field.scrollHeight) + "px";
   }
 
+  /* 🧹 대화 비우기는 로컬 기록을 되돌릴 수 없이 지운다(M6).
+     window.confirm 대신 버튼을 두 번 눌러야 실행하고, 3초가 지나면
+     스스로 풀린다. 버튼 자체에 시각을 새겨 다시 그려지면 자동으로 해제된다. */
+  var CLEAR_CONFIRM_MS = 3000;
+  function resetClearButton(btn) {
+    if (!btn) return;
+    btn.removeAttribute("data-armed-at");
+    btn.textContent = "🧹";
+    btn.setAttribute("title", "대화 기록 비우기");
+    btn.setAttribute("aria-label", "대화 비우기");
+  }
+  function armClearOrRun(btn, label) {
+    if (!btn) return true;
+    var now = Date.now();
+    var armedAt = Number(btn.getAttribute("data-armed-at") || 0);
+    if (!armedAt || now - armedAt > CLEAR_CONFIRM_MS) {
+      btn.setAttribute("data-armed-at", String(now));
+      btn.textContent = "⚠️";
+      btn.setAttribute("title", "한 번 더 누르면 " + label);
+      btn.setAttribute("aria-label", "한 번 더 누르면 " + label);
+      pushToast("🧹 한 번 더 누르면 " + label + " · 3초 안에 다시 눌러 주세요");
+      setTimeout(function () {
+        if (btn.getAttribute("data-armed-at") !== String(now)) return;
+        resetClearButton(btn);
+      }, CLEAR_CONFIRM_MS);
+      return false;
+    }
+    resetClearButton(btn);
+    return true;
+  }
+
   function bindGroupChatEvents() {
     var closeBtn = document.getElementById("gc-close");
     if (closeBtn) closeBtn.addEventListener("click", function () { showScreen("dashboard"); blip(660, 0.04); });
@@ -4933,6 +4964,7 @@
     var clearBtn = document.getElementById("b-clear-btn");
     if (clearBtn) clearBtn.addEventListener("click", function () {
       if (workBusy) { pushToast("업무 처리 중에는 기록을 비울 수 없습니다"); return; }
+      if (!armClearOrRun(clearBtn, "대화를 비웁니다")) return;
       workItems = [];
       pendingChat = [];
       gcClearedAt = Date.now();
@@ -5150,9 +5182,11 @@
     if (clearBtn) clearBtn.addEventListener("click", function () {
       if (sel && sel.type === "groupchat") {
         if (workBusy) { pushToast("업무 처리 중에는 기록을 비울 수 없습니다"); return; }
+        if (!armClearOrRun(clearBtn, "작업 기록을 비웁니다")) return;
         workItems = []; saveWorkItems(); refreshBrainPanel(); pushToast("업무 기록을 비웠습니다."); return;
       }
       if (brainBusy) { pushToast("답변 작성 중에는 비울 수 없습니다"); return; }
+      if (!armClearOrRun(clearBtn, "브레인 대화 기록을 비웁니다")) return;
       brainTurns = [];
       saveBrainHistory();
       refreshBrainPanel();
@@ -5260,6 +5294,13 @@
     }
   }
 
+  /* 업무 스트림 상한 — 응답이 끊긴 채 남으면 workBusy가 영구히 잠겨
+     새 지시가 막힌다(M4). 새 이벤트가 WORK_IDLE_MS 동안 없거나 전체가
+     WORK_TOTAL_MS를 넘기면 AbortController로 끊고 finally에서 푼다.
+     Render 무료 인스턴스 콜드 스타트(50초+)는 기다리되 무한 대기는 막는다. */
+  var WORK_IDLE_MS = 60000;
+  var WORK_TOTAL_MS = 300000;
+
   function askWork(text, opts) {
     var q = String(text || "").trim(); if (!q) return;
     if (workBusy) { pushToast("현재 업무를 처리 중입니다. 완료 후 다시 요청해 주세요."); return; }
@@ -5272,6 +5313,27 @@
     var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
     var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
     var payload = JSON.stringify({message:apiQuestion,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
+
+    /* 스트림 감시 — 유휴/전체 시간 초과 시 한 번만 abort한다. */
+    var abortCtrl = typeof AbortController === "function" ? new AbortController() : null;
+    var idleTimer = 0, totalTimer = 0, timedOut = "";
+    function stopWorkGuard() {
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+      if (totalTimer) { clearTimeout(totalTimer); totalTimer = 0; }
+    }
+    function abortWorkStream(why) {
+      if (timedOut) return;
+      timedOut = why;
+      stopWorkGuard();
+      if (abortCtrl) { try { abortCtrl.abort(); } catch (e) {} }
+    }
+    function touchWorkStream() {
+      if (!abortCtrl || timedOut) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(function () { abortWorkStream("idle"); }, WORK_IDLE_MS);
+    }
+    touchWorkStream();
+    totalTimer = setTimeout(function () { abortWorkStream("total"); }, WORK_TOTAL_MS);
 
     function onEvt(ev) {
       if (!ev || !ev.type) return;
@@ -5308,6 +5370,7 @@
         var reader = resp.body.getReader(), dec = new TextDecoder("utf-8"), buf = "";
         function pump() {
           return reader.read().then(function(r) {
+            if (!r.done) touchWorkStream();
             if (r.done) {
               if (buf.trim()) try { onEvt(JSON.parse(buf.trim())); } catch (e) {}
               if (item.status === "done") addLive("피클 최종 결재 완료 · " + item.worker, "done");
@@ -5328,22 +5391,33 @@
     }
 
     function fallbackWork() {
-      return fetch(baseUrl+"/api/office/work",{method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})})
-        .then(function(resp){return resp.json().catch(function(){return {};}).then(function(data){
+      var req = {method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})};
+      if (abortCtrl) req.signal = abortCtrl.signal;
+      return fetch(baseUrl+"/api/office/work",req)
+        .then(function(resp){touchWorkStream();return resp.json().catch(function(){return {};}).then(function(data){
           if(!resp.ok||!data.ok){if(resp.status===401)brainCfgOpen=true;throw new Error(data.message||data.error||("HTTP "+resp.status));}
           item.agent=data.speaker||"피클";item.worker=data.agent||"담당 비서";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
           addLive("피클 답변 완료 · "+item.worker+" 담당","done");
         });});
     }
 
-    fetch(baseUrl+"/api/office/council",{method:"POST",headers:headers,body:payload})
+    var councilReq = {method:"POST",headers:headers,body:payload};
+    if (abortCtrl) councilReq.signal = abortCtrl.signal;
+    fetch(baseUrl+"/api/office/council",councilReq)
       .then(function(resp){
+        touchWorkStream();
         if (resp.status === 404) return fallbackWork();
         if (!resp.ok) return resp.json().catch(function(){return {};}).then(function(e){if(resp.status===401)brainCfgOpen=true;throw new Error(e.message||e.error||("HTTP "+resp.status));});
         return readNdjson(resp);
       })
-      .catch(function(err){item.status="failed";item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";addLive("업무 실패 · "+item.error,"error");})
-      .finally(function(){workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":"업무 처리에 실패했습니다.");});
+      .catch(function(err){
+        item.status="failed";
+        if (timedOut === "idle") item.error="응답이 " + Math.round(WORK_IDLE_MS/1000) + "초 동안 없어 업무를 중단했습니다. 잠시 뒤 다시 요청해 주세요.";
+        else if (timedOut === "total") item.error="업무 처리 제한 시간(" + Math.round(WORK_TOTAL_MS/60000) + "분)을 넘겨 중단했습니다. 잠시 뒤 다시 요청해 주세요.";
+        else item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";
+        addLive("업무 실패 · "+item.error,"error");
+      })
+      .finally(function(){stopWorkGuard();workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":(timedOut?"⏱ "+item.error:"업무 처리에 실패했습니다."));});
   }
 
   function saveWorkToObsidian(id, btn) {
@@ -5763,11 +5837,16 @@
     if (!isMobile) {
       panel.classList.remove("open");
       backdrop.hidden = true;
-      panel.hidden = false;
+      /* 사용자가 닫아 둔 패널을 창 크기 변경만으로 다시 열지 않는다(M7).
+         패널 표시는 openPanel이 열 때만 맡는다. */
     }
     measureStage();
   }
-  window.addEventListener("resize", function () { applyLayout(); });
+  var RESIZE_DEBOUNCE_MS = 150, resizeTimer = 0;
+  window.addEventListener("resize", function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { resizeTimer = 0; applyLayout(); }, RESIZE_DEBOUNCE_MS);
+  });
   if (typeof ResizeObserver === "function" && stage) {
     new ResizeObserver(measureStage).observe(stage);
   }
