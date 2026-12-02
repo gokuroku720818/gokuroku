@@ -28,6 +28,7 @@
   var TASK_LIMIT = 30;
   var CACHE_KEY = "jabis-office-status-v3";
   var PASS_KEY = "jabis-office-pass";
+  var OFFICE_SESSION_KEY = "jabis-office-google-session";
   var THEME_KEY = "jabis-office-theme";
   var SOUND_KEY = "jabis-office-sound";
 
@@ -65,6 +66,15 @@
       return legacy;
     } catch (e) { return ""; }
   }
+  function officeAuthHeaders(headers) {
+    headers = headers || {};
+    try {
+      var token = sessionStorage.getItem(OFFICE_SESSION_KEY) || "";
+      if (token) headers.Authorization = "Bearer " + token;
+    } catch (e) {}
+    return headers;
+  }
+
   function setPass(p) {
     try { sessionStorage.setItem(PASS_KEY, p); } catch (e) {}
     try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
@@ -162,6 +172,16 @@
 
   /* Apps Script 웹앱에 비밀번호를 보내 실제 검증을 받는다 (CORS fetch JSON) */
   function verifyPass(pw, done) {
+    var googleToken = "";
+    try { googleToken = sessionStorage.getItem(OFFICE_SESSION_KEY) || ""; } catch (e) {}
+    if (googleToken) {
+      fetch(DEFAULT_BRAIN_API + "/api/office/status", {
+        cache: "no-store", headers: { "Authorization": "Bearer " + googleToken }
+      }).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || j.pin_valid !== true) throw new Error("unauthorized"); return j; }); })
+        .then(function (j) { done(true, j); })
+        .catch(function () { done(false, "unauthorized"); });
+      return;
+    }
     if (!TASKS_API) { done(false, "offline"); return; }
     fetchTasksJson(TASKS_API + "?limit=1&pw=" + encodeURIComponent(pw) + "&t=" + Date.now(), null, function (ok, payload) {
       if (!ok) { done(false, payload); return; }
@@ -4120,7 +4140,7 @@
   function pingBrainStatus(cb) {
     var cfg = loadBrainCfg();
     var headers = {};
-    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    officeAuthHeaders(headers); if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
     fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/status", { headers: headers })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -6552,7 +6572,7 @@
       prompt+=(used?"\n\n":"")+item;used++;
     }
     if(!used){finish("분석할 뉴스 본문이 비어 있습니다.");return;}
-    var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};if(cfg.pin)headers["X-Office-PIN"]=cfg.pin;
+    var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};officeAuthHeaders(headers);if(cfg.pin)headers["X-Office-PIN"]=cfg.pin;
     var answer=[],buf="",finished=false;
     function finish(err){if(finished)return;finished=true;btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
     function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
