@@ -6564,6 +6564,47 @@
       }).catch(function(e){finish("AI 분석 요청 실패: "+(e.message||"서버 연결 오류"));});
   }
 
+  var marketRefreshBusy = false;
+  function refreshMarketQuotes() {
+    if (marketRefreshBusy || !isUnlocked()) return;
+    marketRefreshBusy = true;
+    var btn = $("dash-market-refresh");
+    if (btn) { btn.disabled = true; btn.textContent = "조회 중…"; }
+    var cfg = loadBrainCfg(), headers = {};
+    if (cfg.pin) headers["X-Office-Pin"] = cfg.pin;
+    fetch(cfg.apiUrl.replace(/\\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ("HTTP " + r.status)); return j; }); })
+      .then(function (j) {
+        var indices = Array.isArray(j.indices) ? j.indices : [];
+        var stocks = Array.isArray(j.watchlist) ? j.watchlist : [];
+        function fmt(row) {
+          if (row.value == null || row.value === "") return "—";
+          var n = Number(row.value);
+          if (!Number.isFinite(n)) return String(row.value);
+          return n.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + (row.currency === "USD" ? " USD" : row.currency === "KRW" ? "원" : "");
+        }
+        dashRows("dash-indices", indices, function (x) { return x.name; }, fmt);
+        dashRows("dash-watchlist", stocks, function (x) { return x.name; }, fmt);
+        dashText("dash-market-date", "실시간 조회 " + (j.updatedAt || "").slice(11, 19));
+        dashText("dash-market-summary", "토스증권 API · " + indices.length + "개 지수 / " + stocks.length + "개 종목 조회 · 미지원 지표는 별도 시세원이 필요합니다.");
+        dashText("dash-market-lead", indices[0] ? indices[0].name + " " + fmt(indices[0]) : "—");
+        dashText("dash-market-sub", indices.slice(1).map(function (x) { return x.name + " " + fmt(x); }).join(" · ") || "—");
+        dashText("dash-market-foot", stocks[0] ? stocks[0].name + " " + fmt(stocks[0]) : "관심종목 —");
+        if (j.unavailable && j.unavailable.length) {
+          dashText("dash-market-summary", "조회 성공 " + (indices.length + stocks.length) + "개 · 미조회 " + j.unavailable.map(function (x) { return x.name; }).join(", ") + " · 토스 미지원 지표는 별도 연동 필요");
+        }
+        pushToast("증시 시세를 갱신했습니다.");
+      })
+      .catch(function (err) {
+        pushToast("증시 조회 실패: " + (err && err.message ? err.message : "연결 오류"));
+        dashText("dash-market-summary", "시세 조회 실패 · " + (err && err.message ? err.message : "서버 연결을 확인해 주세요"));
+      })
+      .finally(function () {
+        marketRefreshBusy = false;
+        if (btn) { btn.disabled = false; btn.textContent = "⟳ 시세 새로고침"; }
+      });
+  }
+
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var blog = (dash && dash.blog) || {};
@@ -6769,6 +6810,7 @@
       buildMobileStatus();
       loadTasks();
       pingBrainStatus();
+      refreshMarketQuotes();
       startTaskPolling();
       if (d) {
         var ag = d.agent || {};
