@@ -3706,31 +3706,31 @@
     /* 모바일은 상단 도구바 폭을 보존하고, 하단 상태 목록의 별도 진입점을 사용 */
     if (document.documentElement.dataset.layout === "mobile") groupChatBtn.style.display = "none";
     groupChatBtn.addEventListener("click", function () {
-      openPanel({ type: "groupchat", id: "groupchat" });
+      showScreen("chat");
       blip(780, 0.05);
     });
   }
 
-  var homeWorkBtn = $("home-work-btn"), homeMapBtn = $("home-map-btn"), homeReturnBtn = $("home-return-btn"), workHome = $("work-home");
-  /* 기본은 대시보드, 오피스 맵은 버튼으로 펼치고 '대시보드로'로 돌아온다. */
-  function showOfficeMap() {
-    document.documentElement.dataset.view = "map";
-    if (workHome) workHome.hidden = true;
-    if (stage) stage.classList.add("expanded");
+  var homeWorkBtn = $("home-work-btn"), homeNewsBtn = $("home-news-btn"), homeMapBtn = $("home-map-btn"), homeReturnBtn = $("home-return-btn"), workHome = $("work-home");
+  function showScreen(name){
+    var root=document.documentElement;
+    root.dataset.view=name==="chat"?"chat":name==="news"?"news":"dash";
+    document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-screen")===name);});
+    if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});if(input)input.focus();}
+    else if(!panel.hidden&&panel.classList.contains("open"))closePanel();
+    if(stage)stage.classList.remove("expanded");
+    if(workHome)workHome.hidden=name!=="dashboard";
     measureStage();
   }
-  function showDashboard() {
-    document.documentElement.dataset.view = "dash";
-    if (stage) stage.classList.remove("expanded");
-    if (workHome) workHome.hidden = false;
-    measureStage();
-  }
-  if (homeWorkBtn) homeWorkBtn.addEventListener("click", function () { openPanel({type:"groupchat",id:"groupchat"}); if (input) input.focus(); });
-  if (homeMapBtn) homeMapBtn.addEventListener("click", showOfficeMap);
-  if (homeReturnBtn) homeReturnBtn.addEventListener("click", showDashboard);
-  var dashMapBtn = $("dash-map-btn");
-  if (dashMapBtn) dashMapBtn.addEventListener("click", function () { showOfficeMap(); blip(700, 0.05); });
-  var dashTasksBtn = $("dash-tasks-btn");
+  if(homeWorkBtn)homeWorkBtn.addEventListener("click",function(){showScreen("chat");});
+  if(homeNewsBtn)homeNewsBtn.addEventListener("click",function(){showScreen("news");});
+  var homeMapBtn=$("home-map-btn"),homeReturnBtn=$("home-return-btn");
+  if(homeMapBtn)homeMapBtn.remove();
+  if(homeReturnBtn)homeReturnBtn.addEventListener("click",function(){showScreen("dashboard");});
+  var dashNewsBtn=$("dash-news-btn");if(dashNewsBtn)dashNewsBtn.addEventListener("click",function(){showScreen("news");});
+  var dashMapBtn=$("dash-map-btn");if(dashMapBtn)dashMapBtn.remove();
+  document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.addEventListener("click",function(){showScreen(b.getAttribute("data-screen"));blip(700,0.04);});});
+    var dashTasksBtn = $("dash-tasks-btn");
   if (dashTasksBtn) dashTasksBtn.addEventListener("click", function () { openPanel({ type: "tasks", id: "tasks" }); loadTasks(); blip(740, 0.05); });
   var dashBrainBtn = $("dash-brain-btn");
   if (dashBrainBtn) dashBrainBtn.addEventListener("click", function () { openPanel({ type: "brain", id: "brain" }); pingBrainStatus(); blip(780, 0.05); });
