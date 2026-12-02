@@ -3717,7 +3717,7 @@
     root.dataset.view=name==="chat"?"chat":name==="news"?"news":"dash";
     document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-screen")===name);});
     if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});if(input)input.focus();}
-    else if(!panel.hidden&&panel.classList.contains("open"))closePanel();
+    else if(!panel.hidden||panel.classList.contains("open"))closePanel();
     if(stage)stage.classList.remove("expanded");
     if(workHome)workHome.hidden=name!=="dashboard";
     measureStage();
