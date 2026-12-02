@@ -31,9 +31,15 @@
   var statusDecryptKey = "";
   var THEME_KEY = "jabis-office-theme";
   var SOUND_KEY = "jabis-office-sound";
-  /* 지시 대상 토글 — 🤖 자비스 / 🩷 우현피클 (선택값은 이 브라우저에만 저장) */
+  /* 지시 대상 토글 — 🤖 자비스 / 🩷 우현피클 / 🕵️ 서브봇 / 🔄 3대장 릴레이 (선택값은 이 브라우저에만 저장) */
   var TASK_OWNER_KEY = "jabis-office-task-owner-v1";
   var PARTNER_TAG = "[우현피클]";
+  /* 🕵️ 서브봇 — 서브폰 피클의 5분 워커가 이 접두사로 시작하는 pending 행을 집어 갑니다 */
+  var SERVANT_TAG = "[서브봇]";
+  /* 🔄 3대장 릴레이 — 1단계 서브봇이 `[릴레이 1단계` 접두사를 보고 바통을 잡습니다.
+     단계가 넘어가면 담당 쪽이 Task 접두사의 단계 숫자를 2·3으로 고쳐 씁니다. */
+  var RELAY_PREFIX = "[릴레이 1단계: 서브봇→우현피클→자비스]";
+  var RELAY_STAGES = ["서브봇", "우현피클", "자비스"];
 
   var $ = function (id) { return document.getElementById(id); };
   var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
@@ -2946,27 +2952,68 @@
   var taskOwner = "jarvis";
   try {
     var savedOwner = localStorage.getItem(TASK_OWNER_KEY);
-    if (savedOwner === "uwon" || savedOwner === "jarvis") taskOwner = savedOwner;
+    if (savedOwner === "uwon" || savedOwner === "jarvis" || savedOwner === "servant" || savedOwner === "relay") taskOwner = savedOwner;
   } catch (e) {}
 
-  function isPartnerTask(t) {
-    return String((t && t.Task) || "").indexOf(PARTNER_TAG) === 0;
+  /* 지시 종류 — 시트 I열(Assignee)은 웹앱 GET에 오지 않으므로 Task 접두사로 담당 방을 가른다.
+     jarvis | servant(🕵️ 서브봇) | uwon(🩷 우현피클) | relay(🔄 3대장 릴레이) */
+  function taskKind(t) {
+    var s = String((t && t.Task) || "");
+    if (s.indexOf("[릴레이") === 0) return "relay";
+    if (s.indexOf(SERVANT_TAG) === 0) return "servant";
+    if (s.indexOf(PARTNER_TAG) === 0) return "uwon";
+    return "jarvis";
+  }
+  function isPartnerTask(t) { return taskKind(t) === "uwon"; }
+  function isServantTask(t) { return taskKind(t) === "servant"; }
+  function isRelayTask(t) { return taskKind(t) === "relay"; }
+
+  /* 릴레이 단계(1 서브봇 → 2 우현피클 → 3 자비스) — 접두사에 적힌 단계, 없으면 1단계 */
+  function relayStage(t) {
+    var m = String((t && t.Task) || "").match(/릴레이\s*([1-3])\s*단계/);
+    return m ? Number(m[1]) : 1;
   }
 
-  /* 화면에는 접두사를 떼고 보여 준다 */
+  var OWNER_META = {
+    jarvis: { label: "🤖 자비스", name: "자비스", emoji: "🤖", color: "#7fd4ff" },
+    servant: { label: "🕵️ 서브봇", name: "서브봇", emoji: "🕵️", color: "#b8e986" },
+    uwon: { label: "🩷 우현피클", name: "우현피클", emoji: "🩷", color: "#e88db7" },
+    relay: { label: "🔄 3대장 릴레이", name: "3대장 릴레이", emoji: "🔄", color: "#f0c674" }
+  };
+
+  /* 지금 이 지시를 들고 있는 담당 — 릴레이면 단계에 따라 1→서브봇, 2→우현피클, 3→자비스 */
+  function taskOwnerKey(t) {
+    var k = taskKind(t);
+    if (k !== "relay") return k;
+    var st = relayStage(t);
+    return st === 1 ? "servant" : st === 2 ? "uwon" : "jarvis";
+  }
+  function taskOwnerMeta(t) {
+    if (isRelayTask(t)) {
+      var st = relayStage(t);
+      var stage = OWNER_META[taskOwnerKey(t)];
+      return { label: "🔄 " + st + "단계 " + stage.name, name: "릴레이 " + st + "단계 · " + stage.name, emoji: "🔄", color: "#f0c674" };
+    }
+    return OWNER_META[taskKind(t)] || OWNER_META.jarvis;
+  }
+
+  /* 화면에는 접두사를 떼고 보여 준다 — [릴레이 2단계: …] 처럼 단계 표기가 붙어도 함께 걷어 낸다 */
   function taskTitle(t) {
     var s = String((t && t.Task) || "");
-    if (s.indexOf(PARTNER_TAG) === 0) s = s.slice(PARTNER_TAG.length);
+    s = s.replace(/^\[(?:우현피클|서브봇|릴레이[^\]]*)\]\s*/, "");
     return s.trim() || "지시";
   }
 
-  function ownerBadgeHTML() {
-    return '<span class="tr-owner">🩷 우현피클</span>';
+  function ownerBadgeHTML(kind) {
+    var m = OWNER_META[kind] || OWNER_META.uwon;
+    return '<span class="tr-owner tr-owner-' + esc(kind || "uwon") + '">' + m.label + '</span>';
   }
 
   function filteredTasks() {
     if (taskFilter === "uwon") return tasks.filter(isPartnerTask);
-    if (taskFilter === "jarvis") return tasks.filter(function (t) { return !isPartnerTask(t); });
+    if (taskFilter === "servant") return tasks.filter(isServantTask);
+    if (taskFilter === "relay") return tasks.filter(isRelayTask);
+    if (taskFilter === "jarvis") return tasks.filter(function (t) { return taskKind(t) === "jarvis"; });
     return tasks;
   }
 
@@ -3031,9 +3078,11 @@
           next[t.Id] = t.Status;
           var prev = seenTaskState[t.Id];
           if (prev && prev !== t.Status && t.Status === "done") {
-            var partnerDone = isPartnerTask(t);
-            addLive((partnerDone ? "🩷 우현피클 완료 · " : "작업함 완료 · ") + taskTitle(t), "done");
-            pushToast((partnerDone ? "🩷 우현피클 답변 도착 · " : "작업 완료 · ") + taskTitle(t));
+            var doneMeta = taskOwnerMeta(t);
+            var donePrefix = taskKind(t) === "jarvis" ? "작업함 완료 · " : doneMeta.label + " 완료 · ";
+            var doneToast = taskKind(t) === "jarvis" ? "작업 완료 · " : doneMeta.label + " 답변 도착 · ";
+            addLive(donePrefix + taskTitle(t), "done");
+            pushToast(doneToast + taskTitle(t));
           }
         });
         seenTaskState = next;
@@ -3066,7 +3115,8 @@
     var out = [];
     tasksIn(roomId).slice(0, 4).forEach(function (t) {
       var when = fmtTaskTime(t.UpdatedAt || t.CreatedAt);
-      var what = (isPartnerTask(t) ? "🩷 " : "") + (t.Status === "done" ? "완료 · " + taskTitle(t) : t.Status === "failed" ? "실패 · " + taskTitle(t) : statusLabel(t.Status) + " · " + taskTitle(t));
+      var meta = taskOwnerMeta(t);
+      var what = (taskKind(t) === "jarvis" ? "" : meta.emoji + " ") + (t.Status === "done" ? "완료 · " + taskTitle(t) : t.Status === "failed" ? "실패 · " + taskTitle(t) : statusLabel(t.Status) + " · " + taskTitle(t));
       out.push({ time: when, text: what, state: t.Status });
     });
     return out;
@@ -3080,13 +3130,13 @@
   }
   function taskItemHTML(t) {
     var reply=taskReplyText(t), result=taskResultText(t);
-    var partner=isPartnerTask(t);
+    var kind=taskKind(t), meta=taskOwnerMeta(t);
     var preview=reply||result;
-    var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(partner?"🩷 우현피클 답변 대기 중":"답변 대기 중"))+'</span>';
-    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(partner?" is-partner":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
+    var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(kind==="jarvis"?"답변 대기 중":meta.label+" 답변 대기 중"))+'</span>';
+    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(kind==="uwon"?" is-partner":"")+(kind==="relay"?" is-relay":"")+(kind==="servant"?" is-servant":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
       '<span class="tr-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
-      '<span class="tr-body"><span class="tr-title">' + (partner?ownerBadgeHTML()+" ":"") + esc(taskTitle(t)) + '</span>' +
-      '<span class="tr-meta">' + (partner?"우현피클":"자비스") + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
+      '<span class="tr-body"><span class="tr-title">' + (kind==="jarvis"?"":ownerBadgeHTML(kind)+" ") + esc(taskTitle(t)) + '</span>' +
+      '<span class="tr-meta">' + esc(meta.name) + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
       '<span class="tr-go" aria-hidden="true">답변 보기 ›</span></li>';
   }
 
@@ -3108,11 +3158,11 @@
     return html + "</div>";
   }
 
-  /* 필터 막대 — 전체 / 🤖 자비스 / 🩷 우현피클 */
+  /* 필터 막대 — 전체 / 🤖 자비스 / 🕵️ 서브봇 / 🩷 우현피클 / 🔄 3대장 릴레이 */
   function taskFilterBarHTML() {
-    var partner = 0, mine = 0;
-    tasks.forEach(function (t) { if (isPartnerTask(t)) partner++; else mine++; });
-    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", mine], ["uwon", "🩷 우현피클", partner]];
+    var counts = { jarvis: 0, servant: 0, uwon: 0, relay: 0 };
+    tasks.forEach(function (t) { counts[taskKind(t)] = (counts[taskKind(t)] || 0) + 1; });
+    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", counts.jarvis], ["servant", "🕵️ 서브봇", counts.servant], ["uwon", "🩷 우현피클", counts.uwon], ["relay", "🔄 3대장 릴레이", counts.relay]];
     var html = '<div class="task-filter" role="group" aria-label="작업함 담당 필터">';
     defs.forEach(function (d) {
       var on = taskFilter === d[0];
@@ -3232,7 +3282,7 @@
       (function (el) {
         el.addEventListener("click", function () {
           var v = el.getAttribute("data-task-filter");
-          taskFilter = (v === "uwon" || v === "jarvis") ? v : "all";
+          taskFilter = (v === "uwon" || v === "jarvis" || v === "servant" || v === "relay") ? v : "all";
           renderPanel();
           blip(720, 0.04);
         });
@@ -3279,10 +3329,13 @@
     var st = document.getElementById("tm-status");
     st.textContent = statusLabel(t.Status);
     st.className = "tm-chip " + (t.Status || "pending");
-    var partner = isPartnerTask(t);
-    document.getElementById("tm-title").textContent = (partner ? "🩷 " : "") + taskTitle(t);
-    document.getElementById("tm-meta").textContent = (partner ? "우현피클" : "자비스") + " · " + roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
+    var ownerMeta = taskOwnerMeta(t);
+    document.getElementById("tm-title").textContent = (taskKind(t) === "jarvis" ? "" : ownerMeta.emoji + " ") + taskTitle(t);
+    document.getElementById("tm-meta").textContent = ownerMeta.name + " · " + roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
       (t.UpdatedAt ? " · 갱신 " + fmtTaskTime(t.UpdatedAt, true) : "") + " · #" + t.Id;
+    if (taskKind(t) === "relay") {
+      document.getElementById("tm-meta").textContent += " · 🔄 3대장 릴레이 " + relayStage(t) + "단계/3";
+    }
     document.getElementById("tm-task").textContent = taskTitle(t);
     var reply=taskReplyText(t),result=taskResultText(t);
     document.getElementById("tm-reply").textContent = reply || (t.Status === "done" ? "피클 답변이 작업함 시트에 저장되지 않았습니다. 자동화 측에서 Reply/Answer 필드 저장 여부를 확인해야 합니다." : "아직 답변이 없습니다.");
@@ -4495,20 +4548,41 @@
   }
 
   function gcFilteredTasks() {
-    if (gcFilter === "jarvis") return tasks.filter(function (t) { return !isPartnerTask(t); });
+    if (gcFilter === "jarvis") return tasks.filter(function (t) { return taskKind(t) === "jarvis"; });
+    if (gcFilter === "servant") return tasks.filter(isServantTask);
     if (gcFilter === "uwon") return tasks.filter(isPartnerTask);
+    if (gcFilter === "relay") return tasks.filter(isRelayTask);
     if (gcFilter === "done") return tasks.filter(function (t) { return t.Status === "done"; });
     return tasks;
   }
 
+  /* 🔄 3대장 릴레이 단계 띠 — 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스와 현재 담당자 */
+  function gcRelayStripHTML(t) {
+    if (!isRelayTask(t)) return "";
+    var stage = relayStage(t);
+    var done = t.Status === "done";
+    var failed = t.Status === "failed";
+    var html = '<div class="gc-relay-strip" data-stage="' + stage + '" aria-label="릴레이 ' + stage + '단계 진행 중">';
+    RELAY_STAGES.forEach(function (name, i) {
+      var n = i + 1;
+      var cls = done ? "is-done" : n < stage ? "is-done" : n === stage ? (failed ? "is-fail" : "is-now") : "";
+      html += '<span class="gc-relay-step ' + cls + '"><b>' + n + '</b>' + esc(name) + '</span>';
+      if (n < RELAY_STAGES.length) html += '<i class="gc-relay-arrow" aria-hidden="true">→</i>';
+    });
+    var owner = OWNER_META[taskOwnerKey(t)] || OWNER_META.jarvis;
+    html += '<span class="gc-relay-owner ' + (done ? "done" : failed ? "failed" : "") + '">' +
+      (done ? "✅ 3단계 완료" : failed ? "⚠️ " + stage + "단계 실패" : "⏳ 현재 담당 " + owner.emoji + " " + esc(owner.name)) + '</span></div>';
+    return html;
+  }
+
   /* 시트에 들어가기 전(전송 중) 말풍선 — 보낸 즉시 대화에 나타난다 */
   function gcPendingTurnHTML(p) {
-    var partner = p.target === "uwon";
-    var name = partner ? "우현피클" : "자비스";
+    var meta = OWNER_META[p.target] || OWNER_META.jarvis;
+    var name = p.target === "relay" ? "릴레이 1단계 · 서브봇" : meta.name;
     var html = '<section class="gc-turn gc-task-turn gc-pending">';
     html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(p.text) + '</div><span class="gc-time">' + esc(hhmm()) + " · " + esc(name) + '</span></div>';
-    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + (partner ? "🩷" : "🤖") + '</span><div class="gc-agent-content">' +
-      '<span class="gc-agent-name" style="color:' + (partner ? "#e88db7" : "#7fd4ff") + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : "작업함 등록 중") + '</span></span>' +
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : "작업함 등록 중") + '</span></span>' +
       '<div class="gc-agent-bubble gc-wait">' + (p.failed ? "작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요." : "작업함에 넣는 중이에요…") +
       (p.failed ? "" : '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span>') + '</div></div></div>';
     return html + '</section>';
@@ -4516,22 +4590,26 @@
 
   /* 작업함 시트의 한 행 → 지시 말풍선 + 답변 말풍선 */
   function gcTaskTurnHTML(t) {
-    var partner = isPartnerTask(t);
+    var kind = taskKind(t);
+    var meta = taskOwnerMeta(t);
     var reply = taskReplyText(t), result = taskResultText(t);
     var body = reply || result;
-    var name = partner ? "우현피클" : "자비스";
-    var persona = partner ? "#e88db7" : "#7fd4ff";
-    var html = '<section class="gc-turn gc-task-turn" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시와 답변 상세 보기">';
+    var name = meta.name;
+    var persona = meta.color;
+    var html = '<section class="gc-turn gc-task-turn' + (kind === "relay" ? " gc-relay-turn" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시와 답변 상세 보기">';
     html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(taskTitle(t)) + '</div><span class="gc-time">' + esc(fmtTaskTime(t.CreatedAt)) + " · " + esc(name) + '</span></div>';
-    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + (partner ? "🩷" : "🤖") + '</span><div class="gc-agent-content">';
+    html += gcRelayStripHTML(t);
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">';
     html += '<span class="gc-agent-name" style="color:' + persona + '">' + esc(name) + ' <span>' + esc(statusLabel(t.Status)) + " · " + esc(roomName(t.Room)) + '</span></span>';
     if (body) {
       var flat = String(body).replace(/\s+/g, " ").trim();
       html += '<div class="gc-agent-bubble">' + esc(flat.length > 420 ? flat.slice(0, 420) + "…" : flat) + '</div>';
       if (result) html += '<button type="button" class="gc-open-result" data-task-open="' + esc(t.Id) + '">📄 결과물 전문 보기</button>';
     } else if (t.Status === "pending" || t.Status === "running") {
-      html += '<div class="gc-agent-bubble gc-wait">' +
-        esc(partner ? "🩷 우현피클이 확인하면 여기에 답이 도착합니다." : "작업함에 접수됐어요. 처리가 끝나면 답변이 여기로 도착합니다.") +
+      var waitText = kind === "jarvis" ? "작업함에 접수됐어요. 처리가 끝나면 답변이 여기로 도착합니다."
+        : kind === "relay" ? "🔄 " + relayStage(t) + "단계 " + meta.name.replace(/^릴레이 \d단계 · /, "") + "가 이어받으면 진행 상황이 여기에 쌓입니다."
+        : meta.label + "이 확인하면 여기에 답이 도착합니다.";
+      html += '<div class="gc-agent-bubble gc-wait">' + esc(waitText) +
         '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
     } else if (t.Status === "failed") {
       html += '<div class="gc-agent-bubble gc-wait">처리하지 못했어요. 작업함에서 상태를 확인해 주세요.</div>';
@@ -4590,7 +4668,8 @@
 
   function gcEmptyHTML() {
     return '<div class="gc-empty"><div class="gc-empty-icon">🥒</div><strong>피클 비서실이 대기 중입니다.</strong>' +
-      '<p>아래 입력창에서 <b>🤖 자비스</b>·<b>🩷 우현피클</b>을 부르면 작업함에 등록되고, 답변이 이 대화로 돌아옵니다.</p>' +
+      '<p>아래 입력창에서 <b>🤖 자비스</b>·<b>🩷 우현피클</b>·<b>🕵️ 서브봇</b>을 부르면 작업함에 등록되고, 답변이 이 대화로 돌아옵니다.</p>' +
+      '<p><b>🔄 3대장 릴레이</b>를 고르면 서브봇이 먼저 조사하고 우현피클이 검토한 뒤 자비스가 마무리하는 3단계 바통터치가 시작됩니다.</p>' +
       '<p><b>🧠 비서실 브레인</b>을 고르면 담당 비서들이 서로 반박·보완한 뒤 🥒 피클이 최종 결론을 냅니다. (<code>@전원</code>으로 전체회의)</p>' +
       '<div class="gc-quick"><span>오늘 일정</span><span>증시 브리핑</span><span>블로그 조회수</span><span>광주 날씨</span></div></div>';
   }
@@ -4608,17 +4687,18 @@
   }
 
   function gcBoardCardHTML(t) {
-    var partner = isPartnerTask(t);
+    var kind = taskKind(t), meta = taskOwnerMeta(t);
     var reply = taskReplyText(t), result = taskResultText(t);
     var preview = String(reply || result || "").replace(/\s+/g, " ").trim();
-    var html = '<article class="gc-task-card ' + esc(t.Status || "pending") + (partner ? " is-partner" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 결과물 상세 보기">';
-    html += '<div class="gc-tc-top"><span class="gc-tc-owner">' + (partner ? "🩷 우현피클" : "🤖 자비스") + '</span>' +
+    var stageBadge = kind === "relay" ? '<span class="gc-tc-stage">🔄 ' + relayStage(t) + '단계/3</span>' : '';
+    var html = '<article class="gc-task-card ' + esc(t.Status || "pending") + (kind === "uwon" ? " is-partner" : kind === "relay" ? " is-relay" : kind === "servant" ? " is-servant" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 결과물 상세 보기">';
+    html += '<div class="gc-tc-top"><span class="gc-tc-owner">' + esc(meta.label) + '</span>' + stageBadge +
       '<span class="gc-tc-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
       '<span class="gc-tc-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span></div>';
     html += '<p class="gc-tc-title">' + esc(taskTitle(t)) + '</p>';
     html += preview
       ? '<p class="gc-tc-reply">' + esc(preview.length > 160 ? preview.slice(0, 160) + "…" : preview) + '</p>'
-      : '<p class="gc-tc-reply muted">' + (t.Status === "done" ? "답변 본문이 시트에 저장되지 않았습니다." : (partner ? "🩷 우현피클 답변 대기 중" : "답변 대기 중")) + '</p>';
+      : '<p class="gc-tc-reply muted">' + (t.Status === "done" ? "답변 본문이 시트에 저장되지 않았습니다." : (kind === "jarvis" ? "답변 대기 중" : meta.label + " 답변 대기 중")) + '</p>';
     html += '<div class="gc-tc-foot"><span class="gc-tc-id">#' + esc(t.Id) + " · " + esc(roomName(t.Room)) + '</span>';
     html += result ? '<button type="button" class="gc-tc-open" data-task-open="' + esc(t.Id) + '">📄 결과물 전문</button>' : '<span class="gc-tc-hint">답변 보기 ›</span>';
     return html + '</div></article>';
@@ -4633,12 +4713,12 @@
   }
 
   function gcBoardFiltersHTML() {
-    var jarvis = 0, uwon = 0, done = 0;
+    var counts = { jarvis: 0, servant: 0, uwon: 0, relay: 0 }, done = 0;
     tasks.forEach(function (t) {
-      if (isPartnerTask(t)) uwon++; else jarvis++;
+      counts[taskKind(t)] = (counts[taskKind(t)] || 0) + 1;
       if (t.Status === "done") done++;
     });
-    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", jarvis], ["uwon", "🩷 우현피클", uwon], ["done", "✅ 완료", done]];
+    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", counts.jarvis], ["servant", "🕵️ 서브봇", counts.servant], ["uwon", "🩷 우현피클", counts.uwon], ["relay", "🔄 3대장 릴레이", counts.relay], ["done", "✅ 완료", done]];
     return defs.map(function (d) {
       var on = gcFilter === d[0];
       return '<button type="button" class="gc-filter' + (on ? " is-on" : "") + '" data-gc-filter="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + ' <b>' + d[2] + '</b></button>';
@@ -4654,9 +4734,20 @@
 
   var GC_OWNER_HINT = {
     jarvis: "🤖 자비스 · 구글 시트 작업함에 등록하고 처리 결과를 이 대화로 가져옵니다",
+    servant: "🕵️ 서브봇 · 서브폰 피클이 자료조사·탐색을 맡습니다 (5분 워커가 집어 갑니다)",
     uwon: "🩷 우현피클 · 우현피클 작업함으로 전달합니다 (자비스는 처리하지 않아요)",
+    relay: "🔄 3대장 릴레이 · 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스가 바통을 이어받습니다",
     brain: "🧠 비서실 브레인 · 8명 릴레이 토론 후 🥒 피클 최종 결재를 바로 받습니다"
   };
+  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"], ["brain", "🧠 비서실 브레인"]];
+  var GC_PLACEHOLDER = {
+    jarvis: "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.",
+    servant: "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요.",
+    uwon: "🩷 우현피클에게 맡길 일을 적어 주세요.",
+    relay: "🔄 3대장에게 맡길 일을 적어 주세요. 서브봇→우현피클→자비스 순서로 이어받습니다.",
+    brain: "🧠 비서실에 물어볼 안건을 적어 주세요."
+  };
+  function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
 
   function groupChatHTML() {
@@ -4681,13 +4772,13 @@
     html += '<div class="gc-feed" id="gc-feed"><div class="gc-thread-list" id="b-thread-wrap">' + gcFeedHTML() + '</div></div>';
     html += '<div class="gc-composer">';
     html += '<div class="gc-targets" role="group" aria-label="지시 대상 선택">';
-    [["jarvis", "🤖 자비스"], ["uwon", "🩷 우현피클"], ["brain", "🧠 비서실 브레인"]].forEach(function (d) {
+    GC_TARGETS.forEach(function (d) {
       var on = gcOwner === d[0];
       html += '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-owner="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + '</button>';
     });
     html += '</div><form class="gc-input-row" id="gc-form" autocomplete="off">' +
       '<label class="sr" for="gc-input">피클에게 보낼 메시지</label>' +
-      '<textarea id="gc-input" rows="1" maxlength="1000" placeholder="' + esc(gcOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요." : gcOwner === "brain" ? "🧠 비서실에 물어볼 안건을 적어 주세요." : "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.") + '"></textarea>' +
+      '<textarea id="gc-input" rows="1" maxlength="1000" placeholder="' + esc(gcPlaceholder(gcOwner)) + '"></textarea>' +
       '<button type="submit" id="gc-send">전송</button></form>' +
       '<p class="gc-hint" id="gc-hint">' + esc(GC_OWNER_HINT[gcOwner] || GC_OWNER_HINT.jarvis) + '</p>' +
       '<div class="gc-chips" id="gc-chips" role="group" aria-label="빠른 요청">' +
@@ -4741,17 +4832,13 @@
     var hint = document.getElementById("gc-hint");
     if (hint) hint.textContent = GC_OWNER_HINT[gcOwner] || GC_OWNER_HINT.jarvis;
     var field = document.getElementById("gc-input");
-    if (field) {
-      field.placeholder = gcOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
-        : gcOwner === "brain" ? "🧠 비서실에 물어볼 안건을 적어 주세요."
-        : "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.";
-    }
+    if (field) field.placeholder = gcPlaceholder(gcOwner);
   }
 
   function setGcOwner(next) {
-    if (next !== "jarvis" && next !== "uwon" && next !== "brain") return;
+    if (next !== "jarvis" && next !== "servant" && next !== "uwon" && next !== "relay" && next !== "brain") return;
     gcOwner = next;
-    if (next === "jarvis" || next === "uwon") {
+    if (next === "jarvis" || next === "servant" || next === "uwon" || next === "relay") {
       taskOwner = next;
       try { localStorage.setItem(TASK_OWNER_KEY, next); } catch (e) {}
       if (cmdOwnerHint) paintOwnerUI();
@@ -4784,12 +4871,20 @@
       (function (el) {
         el.addEventListener("click", function () {
           var v = el.getAttribute("data-gc-filter");
-          gcFilter = (v === "jarvis" || v === "uwon" || v === "done") ? v : "all";
+          gcFilter = (v === "jarvis" || v === "servant" || v === "uwon" || v === "relay" || v === "done") ? v : "all";
           gcPaint();
           blip(720, 0.04);
         });
       })(btns[i]);
     }
+  }
+
+  /* 지시 대상에 따라 시트 Task 앞에 붙일 접두사 — 워커들이 이 표시를 보고 자기 담당 행만 집어 간다 */
+  function gcTaskPrefix(kind) {
+    if (kind === "uwon") return PARTNER_TAG + " ";
+    if (kind === "servant") return SERVANT_TAG + " ";
+    if (kind === "relay") return RELAY_PREFIX + " ";
+    return "";
   }
 
   /* 시트 작업함에 넣는 낙관적 말풍선 — 실패하면 그 자리에서 실패로 바꾼다 */
@@ -4800,18 +4895,19 @@
       askWork(text);
       return;
     }
-    var partner = gcOwner === "uwon";
+    var kind = gcOwner;
+    var meta = OWNER_META[kind] || OWNER_META.jarvis;
     var rule = matchRule(text);
     var item = {
       id: "gcp-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
-      text: text, target: gcOwner, at: Date.now(), failed: false
+      text: text, target: kind, at: Date.now(), failed: false
     };
     pendingChat.push(item);
     if (pendingChat.length > 6) pendingChat.shift();
     gcPaint();
     var feedBox = document.getElementById("gc-feed");
     if (feedBox) feedBox.scrollTop = feedBox.scrollHeight;
-    postTask(partner ? PARTNER_TAG + " " + text : text, rule.room, function (ok) {
+    postTask(gcTaskPrefix(kind) + text, rule.room, function (ok) {
       if (!ok) {
         item.failed = true;
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
@@ -4819,8 +4915,10 @@
         gcPaint();
         return;
       }
-      addLive(partner ? "🩷 우현피클 작업함에 접수됨 (처리 대기 중)" : "작업함에 접수됨 (처리 대기 중)", "task");
-      pushToast(partner ? "🩷 우현피클에게 전달했어요 · 답변이 오면 이 대화에 표시됩니다" : "작업함에 접수했어요 · 답변이 오면 이 대화에 표시됩니다");
+      addLive(kind === "jarvis" ? "작업함에 접수됨 (처리 대기 중)" : meta.label + " 작업함에 접수됨 (처리 대기 중)", "task");
+      pushToast(kind === "jarvis" ? "작업함에 접수했어요 · 답변이 오면 이 대화에 표시됩니다"
+        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 서브봇이 이어받으면 이 대화에 표시됩니다"
+        : meta.label + "에게 전달했어요 · 답변이 오면 이 대화에 표시됩니다");
       loadTasks();
       setTimeout(function () { loadTasks(); }, 4000);
       setTimeout(function () { loadTasks(); }, 15000);
@@ -4834,10 +4932,9 @@
     pendingChat = pendingChat.filter(function (p) {
       if (p.failed) return now - p.at < 45000;
       var want = p.text.replace(/\s+/g, " ").trim();
-      var partner = p.target === "uwon";
       for (var i = 0; i < tasks.length; i++) {
         var t = tasks[i];
-        if (isPartnerTask(t) !== partner) continue;
+        if (taskKind(t) !== p.target) continue;
         if (taskTitle(t).replace(/\s+/g, " ").trim() === want) return false;
       }
       return now - p.at < 180000;
@@ -5635,13 +5732,15 @@
   var form = $("cmd-form");
   var input = $("cmd-input");
 
-  /* ── 지시 대상 토글: 🤖 자비스 / 🩷 우현피클 ──
-     우현피클을 고르면 Task 앞에 [우현피클] 을 붙여 보내고, 자비스 워커는 그 행을 건너뜀니다. */
+  /* ── 지시 대상 토글: 🤖 자비스 / 🕵️ 서브봇 / 🩷 우현피클 / 🔄 3대장 릴레이 ──
+     고른 대상에 맞춰 Task 앞 접두사를 붙이고, 각 워커는 자기 담당 행만 집어 갑니다. */
   var cmdOwner = $("cmd-owner");
   var cmdOwnerHint = $("cmd-owner-hint");
   var OWNER_HINT = {
     jarvis: "🤖 자비스가 직접 처리해요",
-    uwon: "🩷 우현피클 작업함으로 보내요 (자비스는 처리하지 않아요)"
+    servant: "🕵️ 서브봇이 조사·탐색을 맡아요 (5분 워커)",
+    uwon: "🩷 우현피클 작업함으로 보내요 (자비스는 처리하지 않아요)",
+    relay: "🔄 서브봇→우현피클→자비스 3단계로 이어받아요"
   };
 
   function paintOwnerUI() {
@@ -5660,18 +5759,19 @@
       paintGcOwnerUI();
     }
     if (input) {
-      input.placeholder = taskOwner === "uwon"
-        ? "🩷 우현피클에게 맡길 일을 적어 주세요."
+      input.placeholder = taskOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
+        : taskOwner === "servant" ? "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요."
+        : taskOwner === "relay" ? "🔄 3대장에게 맡길 일을 적어 주세요."
         : "피클에게 질문하거나 업무를 맡겨 주세요.";
     }
   }
 
   function setTaskOwner(next) {
-    if (next !== "uwon" && next !== "jarvis") return;
+    if (next !== "uwon" && next !== "jarvis" && next !== "servant" && next !== "relay") return;
     taskOwner = next;
     try { localStorage.setItem(TASK_OWNER_KEY, next); } catch (e) {}
     paintOwnerUI();
-    pushToast(next === "uwon" ? "🩷 지시 대상 · 우현피클" : "🤖 지시 대상 · 자비스");
+    pushToast((OWNER_META[next] || OWNER_META.jarvis).label + " 지시 대상");
   }
 
   if (cmdOwner) {
@@ -5689,8 +5789,9 @@
     var text = String(raw || "").trim();
     if (!text) return;
     var rule = matchRule(text);
-    var toPartner = taskOwner === "uwon";
-    var payload = toPartner ? PARTNER_TAG + " " + text : text;
+    var kind = taskOwner;
+    var meta = OWNER_META[kind] || OWNER_META.jarvis;
+    var payload = gcTaskPrefix(kind) + text;
     dispatchCommand(text);
     postTask(payload, rule.room, function (ok) {
       if (!ok) {
@@ -5698,9 +5799,12 @@
         pushToast("작업함 전송 실패");
         return;
       }
-      addLive(toPartner ? "🩷 우현피클 작업함에 접수됨 (처리 대기 중)" : "작업함에 접수됨 (처리 대기 중)", "task");
-      pushSessionLog(rule.room, toPartner ? "🩷 우현피클 작업 접수 · 처리 대기 중" : "작업함 접수 · 처리 대기 중", "planned");
-      pushToast(toPartner ? "🩷 우현피클에게 전달 · 처리 대기 중" : "작업함 접수 · 처리 대기 중");
+      var label = kind === "jarvis" ? "작업함" : meta.label + " 작업함";
+      addLive(label + "에 접수됨 (처리 대기 중)", "task");
+      pushSessionLog(rule.room, (kind === "jarvis" ? "작업함 접수" : meta.label + " 작업 접수") + " · 처리 대기 중", "planned");
+      pushToast(kind === "jarvis" ? "작업함 접수 · 처리 대기 중"
+        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 서브봇 대기 중"
+        : meta.label + "에게 전달 · 처리 대기 중");
       setTimeout(function () { loadTasks(); }, 3500);
       setTimeout(function () { loadTasks(); }, 12000);
     });
@@ -5709,8 +5813,8 @@
   function submitText(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
-    /* 🩷 우현피클이 선택돼 있으면 비서실 채팅 대신 작업함으로 보낸다([우현피클] 접두사). */
-    if (taskOwner === "uwon") {
+    /* 자비스 외 대상(서브봇·우현피클·3대장 릴레이)을 고르면 비서실 채팅 대신 작업함으로 보낸다. */
+    if (taskOwner !== "jarvis") {
       issueCommand(text);
       return;
     }

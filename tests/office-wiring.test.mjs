@@ -241,3 +241,59 @@ test("옵시디언 보관은 HTTP 오류·세션 만료·커밋 실패를 숨기
   assert.match(save, /obsidianPath/, "저장 위치를 업무 카드에 남기지 않습니다");
   assert.match(bodyOf(app, "function saveRoundToObsidian("), /postObsidianSave\(/);
 });
+
+test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 접두사로 작업함에 등록된다", () => {
+  /* 방 목록·안내문이 실제로 그려지는지, 전송할 때 각 방의 접두사가 붙는지 고정한다. */
+  const targets = app.match(/var GC_TARGETS = \[[\s\S]*?\];/);
+  assert.ok(targets, "GC_TARGETS 정의를 찾지 못했습니다");
+  for (const key of ["jarvis", "servant", "uwon", "relay", "brain"]) {
+    assert.ok(targets[0].includes(`["${key}"`), `GC_TARGETS 에 ${key} 방이 없습니다`);
+  }
+  assert.match(app, /var SERVANT_TAG = "\[서브봇\]";/);
+  /* 1단계 서브봇 워커가 `[릴레이 1단계` 로 시작하는 행을 집는다 — 접두사 앞부분이 바뀌면 바통이 끊긴다 */
+  assert.match(app, /var RELAY_PREFIX = "\[릴레이 1단계: 서브봇→우현피클→자비스\]";/);
+  const prefix = bodyOf(app, "function gcTaskPrefix(");
+  assert.match(prefix, /SERVANT_TAG/);
+  assert.match(prefix, /RELAY_PREFIX/);
+  assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(gcTaskPrefix\(kind\) \+ text/);
+  assert.match(bodyOf(app, "function groupChatHTML("), /GC_TARGETS\.forEach/);
+  assert.match(app, /relay: "🔄 3대장 릴레이 · 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스/);
+});
+
+test("릴레이 작업은 1·2·3단계와 현재 담당자를 피드·보드에 함께 보여 준다", () => {
+  const stage = bodyOf(app, "function relayStage(");
+  assert.match(stage, /릴레이\\s\*\(\[1-3\]\)\\s\*단계/, "릴레이 단계를 접두사 숫자로 읽지 않습니다");
+  const strip = bodyOf(app, "function gcRelayStripHTML(");
+  assert.match(strip, /RELAY_STAGES/);
+  assert.match(strip, /gc-relay-step/);
+  assert.match(strip, /gc-relay-owner/);
+  assert.match(strip, /taskOwnerKey\(t\)/, "현재 담당자를 단계에서 계산하지 않습니다");
+  /* 릴레이는 단계에 따라 담당이 서브봇 → 우현피클 → 자비스로 넘어간다 */
+  const ownerKey = bodyOf(app, "function taskOwnerKey(");
+  assert.match(ownerKey, /relayStage\(t\)/);
+  assert.match(ownerKey, /"servant" : st === 2 \? "uwon" : "jarvis"/);
+  assert.match(bodyOf(app, "function gcTaskTurnHTML("), /gcRelayStripHTML\(t\)/);
+  assert.match(bodyOf(app, "function gcBoardCardHTML("), /gc-tc-stage/);
+});
+
+test("접두사가 붙은 지시는 제목에서 걷어 내고 담당 이름과 함께 보여 준다", () => {
+  const title = bodyOf(app, "function taskTitle(");
+  assert.match(title, /우현피클\|서브봇\|릴레이/, "릴레이 단계 접두사를 제목에서 걷어 내지 않습니다");
+  const kind = bodyOf(app, "function taskKind(");
+  assert.match(kind, /\[릴레이/);
+  assert.match(kind, /SERVANT_TAG/);
+  assert.match(kind, /PARTNER_TAG/);
+});
+
+test("대시보드 지시 대상 토글도 서브봇·3대장 릴레이를 고를 수 있다", () => {
+  for (const owner of ["servant", "relay"]) {
+    assert.match(html, new RegExp(`data-owner="${owner}"`), `대시보드에 ${owner} 지시 대상 버튼이 없습니다`);
+  }
+  const setOwner = bodyOf(app, "function setTaskOwner(");
+  assert.match(setOwner, /"servant"/);
+  assert.match(setOwner, /"relay"/);
+  const submit = bodyOf(app, "function submitText(");
+  assert.match(submit, /if \(taskOwner !== "jarvis"\)/, "자비스 외 대상이면 작업함으로 보내야 합니다");
+  const issue = bodyOf(app, "function issueCommand(");
+  assert.match(issue, /gcTaskPrefix\(kind\)/);
+});

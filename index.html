@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
-<link rel="stylesheet" href="styles.css?v=20261203gc9" />
+<link rel="stylesheet" href="styles.css?v=20261203gc10" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -242,7 +242,9 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
   <div class="cmd-owner" id="cmd-owner" role="group" aria-label="지시 대상 선택">
     <span class="cmd-owner-label">지시 대상</span>
     <button type="button" class="owner-pill" data-owner="jarvis" aria-pressed="false">🤖 자비스</button>
+    <button type="button" class="owner-pill" data-owner="servant" aria-pressed="false">🕵️ 서브봇</button>
     <button type="button" class="owner-pill" data-owner="uwon" aria-pressed="false">🩷 우현피클</button>
+    <button type="button" class="owner-pill" data-owner="relay" aria-pressed="false">🔄 3대장 릴레이</button>
     <span class="cmd-owner-hint" id="cmd-owner-hint">🤖 자비스가 직접 처리해요</span>
   </div>
   <form id="cmd-form" class="cmd-form" autocomplete="off">
@@ -319,7 +321,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261203gc9"></script>
+<script src="app.js?v=20261203gc10"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

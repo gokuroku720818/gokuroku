@@ -1830,3 +1830,80 @@ html[data-layout="mobile"] .gc-app-bar .p-avatar { width: 38px; height: 38px; fo
   .gc-board-list { padding: 0 8px 8px; }
   .gc-hint { display: none; }
 }
+
+/* =========================================================
+   🕵️ 서브봇 · 🔄 3대장 릴레이 채팅방 (2026-12-03)
+   ========================================================= */
+
+.owner-pill[data-owner="servant"].is-on {
+  background: rgba(184, 233, 134, .16);
+  border-color: #b8e986;
+  color: #e4ffd0;
+  box-shadow: 0 0 0 2px rgba(184, 233, 134, .10);
+}
+.owner-pill[data-owner="relay"].is-on {
+  background: rgba(240, 198, 116, .16);
+  border-color: #f0c674;
+  color: #ffe9bd;
+  box-shadow: 0 0 0 2px rgba(240, 198, 116, .10);
+}
+
+.tf-pill[data-task-filter="servant"].is-on { border-color: #b8e986; background: rgba(184, 233, 134, .14); color: #e4ffd0; }
+.tf-pill[data-task-filter="relay"].is-on { border-color: #f0c674; background: rgba(240, 198, 116, .14); color: #ffe9bd; }
+
+.tr-owner-servant { background: rgba(184, 233, 134, .16); color: #d5f7b8; }
+.tr-owner-relay { background: rgba(240, 198, 116, .16); color: #ffe1a8; }
+.task-row.is-servant { border-color: rgba(184, 233, 134, .24); }
+.task-row.is-relay { border-color: rgba(240, 198, 116, .28); }
+
+/* 피드 안의 릴레이 단계 띠 — 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스 */
+.gc-relay-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  margin: 2px 0 6px 30px; padding: 5px 7px;
+  border: 1px solid rgba(240, 198, 116, .28);
+  border-radius: 9px;
+  background: rgba(240, 198, 116, .06);
+  font-family: var(--sans); font-size: 9.5px;
+}
+.gc-relay-step {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 6px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: transparent;
+  color: var(--muted-2); font-weight: 700; white-space: nowrap;
+}
+.gc-relay-step b {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 13px; height: 13px; border-radius: 50%;
+  background: rgba(255, 255, 255, .08); color: inherit;
+  font: 700 8.5px var(--mono);
+}
+.gc-relay-step.is-done { border-color: rgba(184, 233, 134, .45); color: #d5f7b8; }
+.gc-relay-step.is-now { border-color: #f0c674; background: rgba(240, 198, 116, .18); color: #ffe1a8; }
+.gc-relay-step.is-fail { border-color: rgba(237, 133, 133, .5); background: rgba(237, 133, 133, .14); color: #ffc4c4; }
+.gc-relay-arrow { color: var(--muted-2); font-style: normal; font-size: 9px; }
+.gc-relay-owner {
+  margin-left: auto; padding: 2px 7px; border-radius: 999px;
+  background: rgba(240, 198, 116, .14); color: #ffe1a8; font-weight: 800; white-space: nowrap;
+}
+.gc-relay-owner.done { background: rgba(91, 224, 138, .14); color: #6fe3a1; }
+.gc-relay-owner.failed { background: rgba(237, 133, 133, .14); color: #ffb3b3; }
+.gc-relay-turn { border-left: 2px solid rgba(240, 198, 116, .45); padding-left: 6px; }
+
+.gc-task-card.is-servant { border-color: rgba(184, 233, 134, .3); }
+.gc-task-card.is-relay { border-color: rgba(240, 198, 116, .34); }
+.gc-tc-stage {
+  padding: 1px 6px; border-radius: 999px;
+  background: rgba(240, 198, 116, .14); color: #ffe1a8;
+  font: 700 9px var(--mono);
+}
+.gc-filter[data-gc-filter="servant"].is-on { border-color: #b8e986; background: rgba(184, 233, 134, .14); color: #e4ffd0; }
+.gc-filter[data-gc-filter="relay"].is-on { border-color: #f0c674; background: rgba(240, 198, 116, .14); color: #ffe9bd; }
+
+html[data-theme="light"] .gc-relay-strip { background: #fffaf0; }
+html[data-theme="light"] .gc-relay-step.is-now { color: #7a5310; }
+html[data-theme="light"] .gc-relay-owner { color: #7a5310; }
+html[data-theme="light"] .tr-owner-servant { background: #eaf9dc; color: #3f6a1c; }
+html[data-theme="light"] .tr-owner-relay { background: #fdf2da; color: #7a5310; }
+
+html[data-layout="mobile"] .gc-relay-strip { margin-left: 0; }
+html[data-layout="mobile"] .gc-relay-step { font-size: 9px; }
