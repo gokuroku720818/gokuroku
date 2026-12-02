@@ -6405,6 +6405,79 @@
     });
   }
 
+
+  /* Google Sheets 뉴스브리핑 */
+  var NEWS_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTayzJjIE18nB9QdjKHS4ZtEaLz4NqPJOjyTbDNilh7ALOUeYxjkDgFS-DB0MOTvQZXxmkFGuKmXo0-/pub?gid=0&single=true&output=csv";
+  var newsRows = [], newsLoaded = false, newsLoading = false, newsTimer = 0;
+  function parseNewsCsv(source) {
+    var rows=[], row=[], cell="", quoted=false; source=String(source||"").replace(/^\uFEFF/,"");
+    for(var i=0;i<source.length;i++){var ch=source[i],next=source[i+1];
+      if(quoted){if(ch==='"'&&next==='"'){cell+='"';i++;}else if(ch==='"')quoted=false;else cell+=ch;}
+      else if(ch==='"')quoted=true;else if(ch===","){row.push(cell);cell="";}
+      else if(ch==="\n"){row.push(cell.replace(/\r$/,""));rows.push(row);row=[];cell="";}else cell+=ch;}
+    if(cell.length||row.length){row.push(cell.replace(/\r$/,""));rows.push(row);}
+    return rows.filter(function(r){return r.some(function(v){return String(v||"").trim();});});
+  }
+  function newsNorm(v){return String(v||"").toLowerCase().replace(/[\s_\-·()[\]{}]/g,"");}
+  function newsField(headers,aliases){
+    for(var pass=0;pass<2;pass++)for(var i=0;i<headers.length;i++){var h=newsNorm(headers[i]);
+      for(var j=0;j<aliases.length;j++){var a=newsNorm(aliases[j]);if(pass?h.indexOf(a)>=0:h===a)return i;}}
+    return -1;
+  }
+  function normalizeNewsRows(matrix){
+    if(!matrix.length)return [];var headerAt=0,titleAliases=["제목","뉴스제목","기사제목","headline","title","뉴스","이슈"];
+    for(var h=0;h<Math.min(matrix.length,8);h++)if(newsField(matrix[h],titleAliases)>=0){headerAt=h;break;}
+    var headers=matrix[headerAt].map(function(v){return String(v||"").trim();});
+    var ix={date:newsField(headers,["날짜","일자","작성일","발행일","date","publishedat","timestamp"]),
+      category:newsField(headers,["분야","카테고리","구분","분류","category","sector"]),
+      importance:newsField(headers,["중요도","우선순위","등급","importance","priority","중요"]),
+      title:newsField(headers,titleAliases),
+      summary:newsField(headers,["요약","한줄요약","핵심요약","summary","description","내용"]),
+      changed:newsField(headers,["변화","무엇이바뀌었나","주요변화","changed","whatchanged"]),
+      why:newsField(headers,["중요한이유","왜중요한가","의미","영향","why","significance"]),
+      check:newsField(headers,["확인포인트","추가확인","체크포인트","확인할것","watch"]),
+      url:newsField(headers,["원문","원문링크","링크","출처","url","link","source"])};
+    if(ix.title<0)ix.title=headers.length>1?1:0;
+    if(ix.summary<0)for(var s=0;s<headers.length;s++)if(s!==ix.title&&s!==ix.date&&s!==ix.category&&s!==ix.url){ix.summary=s;break;}
+    var out=[];matrix.slice(headerAt+1).forEach(function(r){var get=function(k){return ix[k]>=0?String(r[ix[k]]||"").trim():"";};
+      var title=get("title");if(title)out.push({date:get("date"),category:get("category"),importance:get("importance"),title:title,summary:get("summary"),changed:get("changed"),why:get("why"),check:get("check"),url:get("url")});});
+    return out;
+  }
+  function newsDateValue(v){var t=Date.parse(String(v||"").replace(/[年月]/g,"-").replace(/일/g,""));return isNaN(t)?0:t;}
+  function renderNews(){
+    var grid=document.getElementById("news-grid"),category=document.getElementById("news-category"),search=document.getElementById("news-search");if(!grid||!category||!search)return;
+    var selected=category.value,q=search.value.trim().toLowerCase();
+    var filtered=newsRows.filter(function(x){return(!selected||x.category===selected)&&(!q||[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase().indexOf(q)>=0);});
+    document.getElementById("news-count").textContent=filtered.length+"건";grid.innerHTML="";
+    if(!filtered.length){var empty=document.createElement("div");empty.className="news-state";empty.textContent=newsRows.length?"조건에 맞는 뉴스가 없습니다.":"시트에 표시할 뉴스가 없습니다.";grid.appendChild(empty);return;}
+    filtered.slice(0,30).forEach(function(x){var card=document.createElement("article");card.className="news-card";
+      var meta=document.createElement("div");meta.className="news-meta";
+      [[x.category||"기타","news-category"],[x.date,"news-date"],[x.importance,"news-importance"]].forEach(function(pair){if(!pair[0])return;var el=document.createElement("span");el.className=pair[1];el.textContent=pair[0];meta.appendChild(el);});
+      card.appendChild(meta);var title=document.createElement("h3");title.className="news-title";title.textContent=x.title;card.appendChild(title);
+      if(x.summary){var p=document.createElement("p");p.className="news-summary";p.textContent=x.summary;card.appendChild(p);}
+      [["핵심 변화",x.changed],["왜 중요한가",x.why],["확인할 점",x.check]].forEach(function(part){if(!part[1])return;var p=document.createElement("p");p.className="news-detail";var b=document.createElement("strong");b.textContent=part[0]+" · ";p.appendChild(b);p.appendChild(document.createTextNode(part[1]));card.appendChild(p);});
+      if(/^https?:\/\//i.test(x.url)){var a=document.createElement("a");a.className="news-link";a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="원문 보기 ↗";card.appendChild(a);}grid.appendChild(card);});
+  }
+  function loadNews(force){
+    if(newsLoading||(!force&&newsLoaded))return;var grid=document.getElementById("news-grid"),stamp=document.getElementById("news-updated");if(!grid||!stamp)return;
+    newsLoading=true;if(!newsLoaded){grid.textContent="Google Sheets에서 뉴스를 불러오는 중…";stamp.textContent="동기화 중";}
+    fetch(NEWS_CSV_URL+"&_="+Date.now(),{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"})
+      .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.text();})
+      .then(function(csv){var matrix=parseNewsCsv(csv);if(!matrix.length)throw new Error("빈 CSV");
+        newsRows=normalizeNewsRows(matrix).sort(function(a,b){return newsDateValue(b.date)-newsDateValue(a.date);});
+        var cats=Array.from(new Set(newsRows.map(function(x){return x.category;}).filter(Boolean))).sort(),select=document.getElementById("news-category"),prev=select.value;
+        select.innerHTML='<option value="">전체 분야</option>';cats.forEach(function(name){var o=document.createElement("option");o.value=name;o.textContent=name;select.appendChild(o);});
+        if(cats.indexOf(prev)>=0)select.value=prev;newsLoaded=true;renderNews();
+        stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});})
+      .catch(function(){if(!newsLoaded)grid.innerHTML='<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>';stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
+      .finally(function(){newsLoading=false;});
+  }
+  function setupNewsBoard(){
+    if(newsTimer)return;var category=document.getElementById("news-category"),search=document.getElementById("news-search"),refresh=document.getElementById("news-refresh");
+    if(category)category.addEventListener("change",renderNews);if(search)search.addEventListener("input",renderNews);
+    if(refresh)refresh.addEventListener("click",function(){loadNews(true);});loadNews(true);newsTimer=window.setInterval(function(){loadNews(true);},300000);
+  }
+
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var blog = (dash && dash.blog) || {};
@@ -6493,6 +6566,7 @@
       document.title = "피클 비서실 · Pickle Office";
     }
     paintDashboard();
+    setupNewsBoard();
     if (sel) renderPanel();
     /* 새로고침·재시도로 받은 현황을 모바일 부서 목록(오늘의 기록 포함)에도 반영한다.
        예전에는 '다시 시도' 핸들러만 이 함수를 따로 불러, 일반 새로고침 뒤에는 옛 기록이 남았다(4차 A). */
