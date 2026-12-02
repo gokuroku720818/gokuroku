@@ -6498,7 +6498,8 @@
     function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
     fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/group-chat",{method:"POST",headers:headers,body:JSON.stringify({message:prompt,history:[],mode:"chat",round:1,use_search:false,use_obsidian:false,style:"analysis",stream:true})}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);if(r.body&&r.body.getReader){var reader=r.body.getReader(),dec=new TextDecoder();function pump(){return reader.read().then(function(v){if(v.done){buf+=dec.decode();buf.split("\n").forEach(line);finish();return;}buf+=dec.decode(v.value,{stream:true});var parts=buf.split("\n");buf=parts.pop();parts.forEach(line);return pump();});}return pump();}return r.text().then(function(t){t.split("\n").forEach(line);finish();});}).catch(function(e){finish("AI 분석 요청 실패: "+(e.message||"서버 연결 오류"));});
   }
-\n  function paintDashboard() {
+
+  function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var blog = (dash && dash.blog) || {};
     var yt = (dash && dash.youtube) || {};
