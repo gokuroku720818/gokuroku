@@ -1775,3 +1775,18 @@ html[data-theme="light"] .news-card{background:linear-gradient(145deg,#fff,#f6f9
 .tr-preview.muted{color:var(--muted-2,var(--muted));font-style:italic}
 .task-row.has-answer{border-color:rgba(111,190,160,.24)}
 .task-row .tr-go{white-space:nowrap;font-size:10px}
+
+/* 독립 화면 내비게이션: 대시보드·피클 대화·뉴스 */
+.office-nav{display:flex;gap:7px;padding:9px 12px 0;flex:0 0 auto}
+.office-nav button{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:9px;padding:9px 15px;font-weight:700;font-size:12px;cursor:pointer}
+.office-nav button.active{background:var(--accent-soft,var(--card-2));color:var(--text);border-color:var(--accent)}
+html[data-view="dash"] #dash-news{display:none!important}
+html[data-view="news"] #work-home{display:none!important}
+html[data-view="news"] #dash-news{display:block!important;flex:1 1 auto;min-height:0;overflow:auto}
+html[data-view="news"] .stage-wrap{display:block;overflow:auto}
+html[data-view="chat"] #work-home,html[data-view="chat"] #dash-news{display:none!important}
+html[data-view="chat"] .stage-wrap{display:none!important}
+html[data-view="chat"] .panel{position:fixed;inset:112px 12px 12px;z-index:20;width:auto;max-width:none;border-radius:14px;transform:none!important;display:block!important;overflow:auto}
+html[data-view="chat"] .panel-inner{max-width:1100px;margin:auto}
+html[data-view="chat"] .backdrop{display:none!important}
+@media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:106px 6px 6px}}
