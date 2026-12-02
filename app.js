@@ -29,6 +29,7 @@
   var CACHE_KEY = "jabis-office-status-v3";
   var PASS_KEY = "jabis-office-pass";
   var OFFICE_SESSION_KEY = "jabis-office-google-session";
+  var statusDecryptKey = "";
   var THEME_KEY = "jabis-office-theme";
   var SOUND_KEY = "jabis-office-sound";
 
@@ -80,6 +81,7 @@
     try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
   }
   function dropPass() {
+    statusDecryptKey = "";
     try {
       sessionStorage.removeItem(PASS_KEY);
       sessionStorage.removeItem(OFFICE_SESSION_KEY);
@@ -188,6 +190,7 @@
           try { j = raw ? JSON.parse(raw) : null; } catch (e) {}
           if (!r.ok) throw new Error("서버 응답 " + r.status + (j && j.error ? " (" + j.error + ")" : ""));
           if (!j || j.pin_valid !== true) throw new Error("서버가 Google 세션을 승인하지 않았습니다.");
+          if (j.status_key) statusDecryptKey = String(j.status_key).trim();
           return j;
         });
       }).then(function (j) {
@@ -2798,7 +2801,8 @@
   function loadStatus(pw) {
     var key = pw || getPass();
     if (!key) return Promise.resolve(null);
-    if (key === "google-session") {
+    var decryptKey = key === "google-session" ? statusDecryptKey : key;
+    if (key === "google-session" && !decryptKey) {
       statusLoad = { mode: "empty", reason: "google-auth", at: Date.now() };
       data = null;
       return Promise.resolve(null);
@@ -2812,7 +2816,7 @@
         fromCache = !!(r.headers && r.headers.get && r.headers.get("x-office-cache") === "hit");
         return r.json();
       })
-      .then(function (env) { return decryptStatus(key, env); })
+      .then(function (env) { return decryptStatus(decryptKey, env); })
       .then(function (j) {
         data = j;
         statusLoad = fromCache
@@ -2836,6 +2840,7 @@
   }
 
   function statusReasonText(reason) {
+    if (reason === "google-auth") return "현황 복호화 키가 설정되지 않았습니다 (실시간 시세·작업함은 정상 동작)";
     if (reason === "decrypt") return "현황 자료를 열지 못했어요 · 암호 키 확인이 필요합니다";
     if (reason === "http") return "현황 자료를 받지 못했어요 · 서버 응답 오류";
     if (reason === "format") return "현황 자료 형식이 맞지 않아 열지 못했어요";
@@ -6616,7 +6621,7 @@
     if (btn) { btn.disabled = true; btn.textContent = "조회 중…"; }
     var cfg = loadBrainCfg(), headers = {};
     officeAuthHeaders(headers);
-    fetch(cfg.apiUrl.replace(/\\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" })
+    fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ("HTTP " + r.status)); return j; }); })
       .then(function (j) {
         var indices = Array.isArray(j.indices) ? j.indices : [];
@@ -6652,6 +6657,33 @@
 
   var marketRefreshButton = $("dash-market-refresh");
   if (marketRefreshButton) marketRefreshButton.addEventListener("click", refreshMarketQuotes);
+
+  var dashRefreshButton = $("dash-refresh-btn");
+  if (dashRefreshButton) {
+    dashRefreshButton.addEventListener("click", function () {
+      if (!isUnlocked()) return;
+      dashRefreshButton.disabled = true;
+      dashRefreshButton.textContent = "갱신 중…";
+      pushToast("대시보드를 새로 불러오는 중…");
+      Promise.all([
+        loadStatus(getPass()).then(function () {
+          paintData();
+          reportStatusLoad(true);
+        }),
+        new Promise(function (resolve) {
+          loadTasks(function (ok) { resolve(ok); });
+        })
+      ]).then(function () {
+        refreshMarketQuotes();
+        if (typeof loadNews === "function") loadNews(true);
+        pushToast("대시보드 · 시세 · 작업함을 갱신했습니다.");
+        blip(720, 0.07);
+      }).finally(function () {
+        dashRefreshButton.disabled = false;
+        dashRefreshButton.textContent = "⟳ 새로고침";
+      });
+    });
+  }
 
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
@@ -6846,6 +6878,7 @@
   /* 시작 */
   function startOffice(pw) {
     hideLock();
+    showScreen("dashboard");
     loadStatus(pw).then(function (d) {
       paintData();
       reportStatusLoad();
