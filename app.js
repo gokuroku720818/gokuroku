@@ -6448,13 +6448,13 @@
   function newsDateValue(v){
     if(v===null||v===undefined||v==="")return 0;
     if(v instanceof Date)return isNaN(v.getTime())?0:v.getTime();
-    if(typeof v==="number"||(typeof v==="string"&&/^\\d{5}(?:\\.\\d+)?$/.test(v.trim()))){
+    if(typeof v==="number"||(typeof v==="string"&&/^\d{5}(?:\.\d+)?$/.test(v.trim()))){
       var serial=Number(v);if(serial>20000&&serial<80000)return new Date(Date.UTC(1899,11,30)+serial*86400000).getTime();
     }
     var s=String(v).trim().replace(/^["']|["']$/g,"");
-    var m=s.match(/^(\\d{4})\\s*[.\\-/년]\\s*(\\d{1,2})\\s*[.\\-/월]\\s*(\\d{1,2})\\s*(?:일)?(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?/);
+    var m=s.match(/^(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일)?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if(m){var d=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]||0),Number(m[5]||0),Number(m[6]||0));return d.getFullYear()===Number(m[1])&&d.getMonth()===Number(m[2])-1&&d.getDate()===Number(m[3])?d.getTime():0;}
-    var us=s.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?/);
+    var us=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if(us){var u=new Date(Number(us[3]),Number(us[1])-1,Number(us[2]),Number(us[4]||0),Number(us[5]||0),Number(us[6]||0));return u.getFullYear()===Number(us[3])&&u.getMonth()===Number(us[1])-1&&u.getDate()===Number(us[2])?u.getTime():0;}
     var parsed=Date.parse(s);return isNaN(parsed)?0:parsed;
   }
