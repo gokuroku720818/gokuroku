@@ -1738,7 +1738,7 @@ html[data-theme="light"] .uwon-bubble.me { background: #ffe08a; }
 /* =========================================================
    피클 대화 & 작업함 결과물 통합 관제 (피클 대화 탭)
    넓은 화면: 좌 대화 피드 / 우 작업함 보드 2열 (탭으로 한 화면씩 보기)
-   좁은 화면: 💬 피클 대화 · 📋 작업함 결과물 · 🤝 에이전트 채팅방 서브 탭
+   좁은 화면: 💬 피클 대화 · 📋 작업함 결과물 · 🤝 에이전트 채팅방 · 📚 옵시디언 검색 서브 탭
    ========================================================= */
 
 .gc-shell { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; height: 100%; }
@@ -1922,8 +1922,46 @@ html[data-theme="light"] .gc-relay-full { background: #f4f8fc; }
 .gc-relay-example:hover { border-color: var(--accent); color: var(--text); }
 .gc-agents-composer { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px 10px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, .025), transparent); }
 
+/* =========================================================
+   📚 옵시디언 검색 — 볼트 고속 검색방 (자기 기록만 따로 쓴다)
+   ========================================================= */
+.gc-obsidian-col { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.gc-shell[data-gc-tab="obsidian"] .gc-chat-col,
+.gc-shell[data-gc-tab="obsidian"] .gc-board-col { display: none; }
+.gc-shell[data-gc-tab="obsidian"] .gc-obsidian-col { display: flex; }
+.gc-obs-head { flex: 0 0 auto; padding: 11px 14px 4px; }
+.gc-obs-title h3 { margin: 0; font-size: 13px; color: var(--text); }
+.gc-obs-title p { margin: 3px 0 0; color: var(--muted); font-size: 10px; }
+.gc-obs-total { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: rgba(127, 212, 255, .16); color: var(--accent); font: 700 9px var(--mono); }
+.gc-obs-feed { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 14px; scrollbar-width: thin; }
+.gc-obs-turn { display: flex; flex-direction: column; gap: 5px; }
+.gc-obs-q { align-self: flex-end; max-width: 88%; padding: 7px 11px; border: 1px solid var(--line); border-radius: 13px 13px 3px 13px; background: rgba(127, 212, 255, .1); color: var(--text); font-size: 11.5px; line-height: 1.5; }
+.gc-obs-time { display: block; margin-bottom: 2px; color: var(--muted-2); font: 600 8.5px var(--mono); }
+.gc-obs-notes { display: flex; flex-wrap: wrap; gap: 4px; }
+.gc-obs-note { max-width: 100%; padding: 3px 7px; border: 1px solid rgba(127, 212, 255, .32); border-radius: 999px; background: rgba(127, 212, 255, .08); color: #bde8ff; font-family: var(--sans); font-size: 9.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gc-obs-card { align-self: flex-start; width: fit-content; max-width: 94%; padding: 9px 12px; border: 1px solid var(--line); border-left: 3px solid #9fc4e8; border-radius: 3px 13px 13px 13px; background: rgba(255, 255, 255, .055); }
+.gc-obs-card-head { display: flex; align-items: baseline; gap: 8px; }
+.gc-obs-speaker { color: var(--text); font-size: 11px; font-weight: 700; }
+.gc-obs-model { color: var(--muted-2); font: 600 9px var(--mono); }
+.gc-obs-role { margin: 2px 0 5px; color: var(--muted-2); font-size: 9.5px; }
+.gc-obs-loading { align-self: flex-start; padding: 7px 10px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); font-size: 10.5px; }
+.gc-obs-err { align-self: flex-start; max-width: 94%; padding: 8px 10px; border: 1px solid rgba(255, 120, 120, .4); border-radius: 10px; background: rgba(255, 120, 120, .08); color: #ffb3b3; font-size: 10.5px; }
+.gc-obs-empty { margin: auto; max-width: 460px; padding: 18px 14px; color: var(--muted); font-size: 11px; line-height: 1.6; text-align: center; }
+.gc-obs-empty strong { display: block; margin-bottom: 6px; color: var(--text); font-size: 12.5px; }
+.gc-obs-composer { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px 10px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, .025), transparent); }
+html[data-theme="light"] .gc-obs-note { color: #145070; background: #eaf5ff; border-color: #a9d4ee; }
+html[data-theme="light"] .gc-obs-q { background: #eaf5ff; }
+html[data-theme="light"] .gc-obs-card { background: #f7fafd; }
+html[data-layout="mobile"] .gc-shell[data-gc-tab="obsidian"] .gc-chat-col,
+html[data-layout="mobile"] .gc-shell[data-gc-tab="obsidian"] .gc-board-col { display: none; }
+html[data-layout="mobile"] .gc-obs-head { padding: 8px 10px 2px; }
+html[data-layout="mobile"] .gc-obs-feed { padding: 8px 8px 12px; }
+html[data-layout="mobile"] .gc-obs-composer { padding: 7px 8px calc(9px + env(safe-area-inset-bottom)); }
+
 /* 좁은 화면 — 서브 탭으로 대화·작업함·에이전트 방을 원터치 전환 */
-html[data-layout="mobile"] .gc-subtabs { display: flex; gap: 6px; flex: 0 0 auto; }
+html[data-layout="mobile"] .gc-subtabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+/* 서브 탭이 4개라 좁은 화면에서는 두 줄로 나눠 이름을 잘리지 않게 보여 준다 */
+html[data-layout="mobile"] .gc-subtabs .gc-subtab { flex: 1 1 45%; }
 html[data-layout="mobile"] .gc-subtab { flex: 1 1 0; padding: 8px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--muted); font-family: var(--sans); font-size: 11.5px; font-weight: 700; cursor: pointer; }
 html[data-layout="mobile"] .gc-subtab.is-on { border-color: var(--accent); background: rgba(127, 212, 255, .12); color: var(--text); }
 html[data-layout="mobile"] .gc-subtab b { margin-left: 3px; padding: 0 5px; border-radius: 999px; background: rgba(127, 212, 255, .16); color: var(--accent); font: 700 9px var(--mono); }
