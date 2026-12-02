@@ -1356,6 +1356,16 @@
     return ch.bubbles[Math.floor(tSec / 11) % ch.bubbles.length];
   }
 
+  /* 마지막 글자의 받침 유무로 조사를 고른다 — '명왕서브봇가' 대신 '명왕서브봇이' (M-6) */
+  function josa(word, withFinal, withoutFinal) {
+    var s = String(word || "").split("\n")[0].replace(/[\s"'’”)\]}·.,!?~]+$/, "");
+    var code = s ? s.charCodeAt(s.length - 1) : 0;
+    var final = code >= 0xac00 && code <= 0xd7a3 ? (code - 0xac00) % 28 !== 0 : false;
+    return final ? withFinal : withoutFinal;
+  }
+  /* 주격 조사 — 이름 뒤에 붙여 쓴다 */
+  function subject(word) { return josa(word, "이", "가"); }
+
   function settleSeat(ch, bubble, holdMs) {
     if (ch.seatType === "rest") {
       ch.mode = "stand"; ch.dir = "up"; ch.working = true;
@@ -1368,6 +1378,15 @@
 
   function goSeat(ch, bubble, holdMs) {
     if (ch.mode === "sit" || ch.mode === "stand") {
+      settleSeat(ch, bubble, holdMs);
+      return;
+    }
+    /* 맵이 화면 밖 1×1로 숨겨져 있으면 렌더 루프가 돌지 않아 걷기가 끝나지 않는다(H3).
+       이때는 길찾기 없이 곧바로 자리에 앉혀 '🚶 이동 중'에 영구히 머무는 상태를 막는다. */
+    if (!stageVisible) {
+      ch.path = [];
+      ch.x = ch.seat.x;
+      ch.y = ch.seat.y;
       settleSeat(ch, bubble, holdMs);
       return;
     }
@@ -1462,8 +1481,6 @@
       ch.nextThink = nowMs() + 2500 + Math.random() * 3000;
     }
   }
-
-  /* ===================== 5. 스프라이트 ===================== */
 
   /* ===================== 5. 캐릭터 (3D 벡터 렌더) ===================== */
 
@@ -2969,6 +2986,19 @@
      비밀번호를 URL에 싣지 않는 POST 읽기를 Apps Script가 지원하는지 목록 응답의
      read_via 표시로 확인한다. 표시가 없으면 예전 GET ?pw= 경로를 그대로 쓴다. */
   var tasksReadMode = "";
+  /* 읽기 경로를 이번 탭에 기억해 새로고침해도 본문 POST를 먼저 쓴다(M-1). */
+  var TASKS_READ_KEY = "jabis-office-tasks-read-v1";
+  try {
+    var savedReadMode = sessionStorage.getItem(TASKS_READ_KEY);
+    if (savedReadMode === "post" || savedReadMode === "query") tasksReadMode = savedReadMode;
+  } catch (e) {}
+  function saveTasksReadMode() {
+    try { sessionStorage.setItem(TASKS_READ_KEY, tasksReadMode); } catch (e) {}
+  }
+  /* 요청 순번 — 동시에 또는 역순으로 도착한 옛 응답이 새 결과를 덮어쓰지 않게 한다(M-5).
+     tasksLoading은 지금 읽기가 떠 있는지 알려 화면이 '불러오는 중'을 구분한다. */
+  var tasksLoading = false;
+  var tasksSeq = 0;
   var tasksKeyMissing = false;   /* 현황 키(status_key)가 없어 작업함을 열 수 없을 때 */
   var seenTaskState = {};
   var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
@@ -3107,7 +3137,9 @@
   }
 
   /* 목록 응답을 화면 상태에 반영한다 — GET·POST 어느 경로로 받아도 같은 처리를 쓴다. */
-  function applyTasksPayload(payload, done) {
+  function applyTasksPayload(payload, done, seq) {
+    if (seq != null && seq !== tasksSeq) { if (done) done(false, "stale"); return; }
+    tasksLoading = false;
     tasks = payload.tasks;
     tasksLoaded = true;
     tasksFail = 0;
@@ -3132,7 +3164,9 @@
     if (done) done(true, payload);
   }
 
-  function tasksFailed(done, payload) {
+  function tasksFailed(done, payload, seq) {
+    if (seq != null && seq !== tasksSeq) { if (done) done(false, "stale"); return; }
+    tasksLoading = false;
     /* 실패해도 화면은 조용히 옛 시각을 유지한다. 연속 실패는 따로 세어 2회부터 알린다. */
     tasksFail++;
     paintTasks();
@@ -3141,29 +3175,32 @@
 
   /* 예전 계약: 읽기는 GET 쿼리(?pw=). 스크립트가 POST 읽기를 지원하면 read_via로 알려 준다. */
   function readTasksViaQuery(done) {
+    var seq = tasksSeq;
     fetchTasksJson(TASKS_API + "?limit=" + TASK_LIMIT + "&pw=" + encodeURIComponent(getTaskPass()) + "&t=" + Date.now(), null, function (ok, payload) {
       if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
-        if (payload.read_via === "post" && tasksReadMode !== "query") tasksReadMode = "post";
-        applyTasksPayload(payload, done);
+        if (payload.read_via === "post" && tasksReadMode !== "query") { tasksReadMode = "post"; saveTasksReadMode(); }
+        applyTasksPayload(payload, done, seq);
         return;
       }
-      tasksFailed(done, payload);
+      tasksFailed(done, payload, seq);
     });
   }
 
   /* 새 계약: 읽기도 POST 본문 — 비밀번호가 URL·Referer·액세스 로그에 남지 않는다 (M3). */
   function readTasksViaPost(done) {
+    var seq = tasksSeq;
     fetchTasksJson(TASKS_API, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ action: "list", limit: TASK_LIMIT, pw: getTaskPass(), t: Date.now() })
     }, function (ok, payload) {
       if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
-        applyTasksPayload(payload, done);
+        applyTasksPayload(payload, done, seq);
         return;
       }
       /* 스크립트가 아직 POST 읽기를 모르면 이번 세션은 쿼리 경로로 돌아간다(호환). */
       tasksReadMode = "query";
+      saveTasksReadMode();
       readTasksViaQuery(done);
     });
   }
@@ -3179,6 +3216,8 @@
       return;
     }
     tasksKeyMissing = false;
+    tasksSeq++;
+    tasksLoading = true;
     if (tasksReadMode === "post") readTasksViaPost(done);
     else readTasksViaQuery(done);
   }
@@ -4899,8 +4938,8 @@
       if (result) html += '<button type="button" class="gc-open-result" data-task-open="' + esc(t.Id) + '">📄 결과물 전문 보기</button>';
     } else if (t.Status === "pending" || t.Status === "running") {
       var waitText = kind === "jarvis" ? "작업함에 접수됐어요. 처리가 끝나면 답변이 여기로 도착합니다."
-        : kind === "relay" ? "🔄 " + relayStage(t) + "단계 " + meta.name.replace(/^릴레이 \d단계 · /, "") + "가 이어받으면 진행 상황이 여기에 쌓입니다."
-        : meta.label + "이 확인하면 여기에 답이 도착합니다.";
+        : kind === "relay" ? "🔄 " + relayStage(t) + "단계 " + meta.name.replace(/^릴레이 \d단계 · /, "") + subject(meta.name.replace(/^릴레이 \d단계 · /, "")) + " 이어받으면 진행 상황이 여기에 쌓입니다."
+        : meta.label + subject(meta.label) + " 확인하면 여기에 답이 도착합니다.";
       html += '<div class="gc-agent-bubble gc-wait">' + esc(waitText) +
         '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
     } else if (t.Status === "failed") {
@@ -5068,9 +5107,11 @@
     return taskKind(t) !== "jarvis";
   }
 
+  /* 단계 표기는 한 곳(relayStage)에서 읽고, 여기서는 [2단계·담당자 같은 변형 표기까지만 넓혀 받는다(L-3). */
   function relayStageOf(t) {
     var s = String((t && t.Task) || "");
-    var m = s.match(/\[\s*(?:릴레이\s*)?([123])단계/);
+    if (/릴레이\s*[1-3]\s*단계/.test(s)) return relayStage(t);
+    var m = s.match(/\[\s*([123])단계/);
     if (m) return Number(m[1]);
     if (s.indexOf(PARTNER_TAG) === 0) return 2;
     if (s.indexOf("[서브봇]") === 0) return 1;
@@ -5154,7 +5195,8 @@
     html += '</div>';
     if (latest) {
       html += '<p class="gc-pipe-note">최근 릴레이 · <b>' + esc(relayDisplayTitle(latest)) + '</b> — ' +
-        esc(RELAY_STEPS[hold - 1] ? RELAY_STEPS[hold - 1].name : "명왕서브봇") + '가 진행 중</p>';
+        esc(RELAY_STEPS[hold - 1] ? RELAY_STEPS[hold - 1].name : "명왕서브봇") +
+        esc(subject(RELAY_STEPS[hold - 1] ? RELAY_STEPS[hold - 1].name : "명왕서브봇")) + ' 진행 중</p>';
     } else {
       html += '<p class="gc-pipe-note muted">진행 중인 릴레이가 없습니다. 아래에서 새 릴레이를 시작해 보세요.</p>';
     }
@@ -5171,7 +5213,7 @@
     var html = '<div class="gc-relay-stage-row' + (hold ? " is-hold" : "") + '" data-relay-stage="' + agent.stage + '">' +
       '<span class="gc-relay-avatar" aria-hidden="true">' + agent.emoji + '</span>' +
       '<div class="gc-relay-stage-body">' +
-      '<div class="gc-relay-who"><strong>' + agent.emoji + ' ' + esc(agent.name) + '</strong>' +
+      '<div class="gc-relay-who"><strong>' + esc(agent.name) + '</strong>' +
       '<span class="gc-relay-role">' + esc(agent.role) + '</span>' +
       '<span class="gc-relay-pill ' + cls + '">' + esc(pill) + '</span></div>';
     if (body) {
@@ -5182,7 +5224,7 @@
         html += '<details class="gc-relay-more"><summary>결과 전문 보기</summary><div class="gc-relay-full">' + esc(body) + '</div></details>';
       }
     } else if (hold) {
-      html += '<div class="gc-relay-wait">' + esc(agent.name) + '가 바통을 이어받았습니다. 처리 결과가 여기에 쌓입니다.' +
+      html += '<div class="gc-relay-wait">' + esc(agent.name) + esc(subject(agent.name)) + ' 바통을 이어받았습니다. 처리 결과가 여기에 쌓입니다.' +
         '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
     } else {
       html += '<div class="gc-relay-wait muted">아직 이 단계 기록이 없습니다.</div>';
@@ -7347,21 +7389,33 @@
     updateFx(dt);
     render(tSec, dt);
     updateMobileStatus(tSec);
-
-    /* 패널의 상태 문구는 부드럽게 갱신 */
-    var st = document.querySelector(".p-state");
-    if (st && sel) {
-      var chip = sel.type === "agent" ? charById(sel.id) : (function () {
-        for (var j = 0; j < chars.length; j++) if (chars[j].room === sel.id) return chars[j];
-        return null;
-      })();
-      if (chip) {
-        var txt = bubbleText(chip, tSec);
-        if (st.lastChild && st.lastChild.nodeType === 3) st.lastChild.nodeValue = txt;
-      }
-    }
+    refreshPanelStateText(tSec);
 
     if (shouldAnimate()) rafId = requestAnimationFrame(frame);
+  }
+
+  /* 지금 열려 있는 패널의 상태 문구만 다시 쓴다 — 패널 전체를 다시 그리지 않는다. */
+  function refreshPanelStateText(tSec) {
+    var st = document.querySelector(".p-state");
+    if (!st || !sel) return;
+    var chip = sel.type === "agent" ? charById(sel.id) : (function () {
+      for (var j = 0; j < chars.length; j++) if (chars[j].room === sel.id) return chars[j];
+      return null;
+    })();
+    if (!chip) return;
+    var txt = bubbleText(chip, tSec);
+    if (st.lastChild && st.lastChild.nodeType === 3) st.lastChild.nodeValue = txt;
+  }
+
+  /* 숨은 스테이지에서는 렌더 루프가 돌지 않는다. 그때도 1초마다 상태 문구만 갱신해
+     비서 8명이 '🚶 이동 중'에 멈춰 보이지 않게 한다(H3). */
+  function startStatusTicker() {
+    setInterval(function () {
+      if (!officeStarted || document.hidden) return;
+      var tSec = nowSec();
+      updateMobileStatus(tSec);
+      refreshPanelStateText(tSec);
+    }, 1000);
   }
 
   /* 작업함 폴링 — 탭이 숨겨진 동안에는 요청을 보내지 않는다.
@@ -7406,6 +7460,7 @@
       pingBrainStatus();
       refreshMarketQuotes();
       startTaskPolling();
+      startStatusTicker();
       if (d) {
         var ag = d.agent || {};
         elBadge.textContent = ag.state || "가동 중";
@@ -7554,6 +7609,7 @@
   window.__office = {
     ready: true,
     chars: chars,
+    subject: subject,
     map: MAP,
     dispatchCommand: dispatchCommand,
     select: openPanel,
