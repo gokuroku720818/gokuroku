@@ -548,8 +548,14 @@ test("결재 카드 버튼은 피드를 다시 그린 뒤에도 시트에 작업
   try {
     await unlockPage(page);
     const sheetPosts = [];
+    let resolvePost;
+    const posted = new Promise(resolve => { resolvePost = resolve; });
     await page.route("https://script.google.com/**", async route => {
-      if (route.request().method() === "POST") sheetPosts.push(JSON.parse(route.request().postData() || "{}"));
+      if (route.request().method() === "POST") {
+        const body = JSON.parse(route.request().postData() || "{}");
+        sheetPosts.push(body);
+        resolvePost(body);
+      }
       await route.fallback();
     });
     await page.fill("#cmd-input", "결재 카드 버튼 재렌더링 확인");
@@ -562,9 +568,117 @@ test("결재 카드 버튼은 피드를 다시 그린 뒤에도 시트에 작업
     await page.click('#panel-body [data-gc-filter="done"]');
     await page.waitForFunction(() => document.querySelector('#gc-board-filters [data-gc-filter="done"]')?.getAttribute("aria-pressed") === "true");
     await page.click("#panel-body [data-work-dispatch]");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("작업함 등록 요청"));
+
+    /* 토스트 문구는 POST 응답 토스트로 곧 덮인다. 경쟁하지 않고 실제
+       시트 POST와 그 뒤에도 남는 화면 상태로 확인한다. */
+    const postedBody = await Promise.race([
+      posted,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("버튼을 눌렀지만 시트 POST가 5초 안에 도착하지 않았습니다")), 5000))
+    ]);
     assert.equal(sheetPosts.length, 1, "다시 그린 뒤에도 버튼이 시트 POST를 보내야 합니다");
-    assert.equal(sheetPosts[0].task, "블로그 1주차 초안 작성해줘");
+    assert.equal(postedBody.task, "블로그 1주차 초안 작성해줘");
+    assert.equal(postedBody.pw, TEST_PASS);
+    /* 버튼은 다시 그려져도 살아 있고, 필터 선택도 유지된다. */
+    assert.equal(await page.locator("#panel-body [data-work-dispatch]").count(), 1);
+    assert.equal(await page.getAttribute('#gc-board-filters [data-gc-filter="done"]', "aria-pressed"), "true");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("끊긴 업무 스트림은 실패로 정리되고 다음 지시를 막지 않는다 (M4)", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    let councilCalls = 0;
+    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/council", async route => {
+      councilCalls += 1;
+      /* 첫 요청은 verdict/done 없이 스트림이 끝난다 — 예전에는 workBusy가
+         running에 잠긴 채 남아 다음 지시가 "업무 처리 중"으로 막혔다. */
+      const events = councilCalls === 1
+        ? [
+            JSON.stringify({ type: "context", participants: [], search_count: 0, obsidian_count: 0 }),
+            JSON.stringify({ type: "reply", speaker: "research", name: "리서치", role: "조사", emoji: "🔎", text: "끊긴 응답" })
+          ]
+        : [
+            JSON.stringify({ type: "verdict", speaker: "pickle", name: "피클", role: "결재", emoji: "🥒", text: "두 번째 요청 결재", crux: "", action_task: "" }),
+            JSON.stringify({ type: "done", participants: 1 })
+          ];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/x-ndjson; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: events.join("\n") + "\n"
+      });
+    });
+
+    await page.fill("#cmd-input", "끊긴 스트림 첫 지시");
+    await page.click("#cmd-send");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리에 실패했습니다"), null, { timeout: 5000 });
+
+    /* 첫 지시가 피클 대화 화면을 열었으므로 두 번째는 '비서실 브레인' 대상으로 보낸다. */
+    await page.waitForSelector("#gc-input");
+    await page.click('[data-gc-owner="brain"]');
+    await page.fill("#gc-input", "끊긴 뒤 두 번째 지시");
+    await page.click("#gc-send");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"), null, { timeout: 5000 });
+    assert.equal(councilCalls, 2, "끊긴 뒤에도 다음 업무 요청이 서버에 도착해야 합니다 (workBusy 해제)");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("대화 비우기(🧹)는 한 번 더 누를 때만 실행된다 (M6)", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.fill("#cmd-input", "비우기 확인 테스트");
+    await page.click("#cmd-send");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
+    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 1);
+
+    await page.click("#b-clear-btn");
+    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 1, "첫 탭으로는 지워지면 안 됩니다");
+    assert.equal(await page.textContent("#b-clear-btn"), "⚠️");
+    assert.match(await page.textContent("#toast"), /한 번 더 누르면/);
+
+    await page.click("#b-clear-btn");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("대화를 비웠습니다"));
+    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 0, "두 번째 탭에서 기록이 비워져야 합니다");
+    assert.equal(await page.textContent("#b-clear-btn"), "🧹", "비운 뒤 버튼 표시가 돌아와야 합니다");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("창 크기를 바꿔도 사용자가 닫은 패널은 다시 열리지 않는다 (M7)", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.equal(await page.locator("#panel").isVisible(), true);
+
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true);
+
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true,
+      "resize가 닫아 둔 패널을 다시 열었습니다");
+
+    /* 뉴스 화면처럼 패널을 닫고 쓰는 화면에서도 resize가 패널을 덮지 않는다. */
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(400);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    assert.equal(await page.locator("#panel").isVisible(), false);
+    await page.setViewportSize({ width: 1200, height: 760 });
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator("#panel").isVisible(), false, "resize가 뉴스 화면 위로 패널을 다시 열었습니다");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

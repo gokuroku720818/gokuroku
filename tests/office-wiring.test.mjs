@@ -195,6 +195,37 @@ test("피드 다시 그리기는 작업 카드의 📋·🔥·💾 버튼 핸들
   assert.match(bind, /saveWorkToObsidian\(/);
 });
 
+test("업무 스트림은 유휴·전체 시간 초과로 끊기고 workBusy는 finally에서 반드시 풀린다 (M4)", () => {
+  const ask = bodyOf(app, "function askWork(");
+  assert.match(ask, /AbortController/, "업무 스트림에 중단 장치가 없습니다");
+  assert.match(ask, /new AbortController\(\)/);
+  assert.match(ask, /WORK_IDLE_MS/);
+  assert.match(ask, /WORK_TOTAL_MS/);
+  assert.match(ask, /signal = abortCtrl\.signal/);
+  assert.match(ask, /abortCtrl\.abort\(\)/, "시간 초과 시 스트림을 끊지 않습니다");
+  assert.match(ask, /touchWorkStream\(\)/, "새 이벤트마다 유휴 타이머를 갱신하지 않습니다");
+  assert.match(ask, /finally\(function\(\)\{stopWorkGuard\(\);workBusy=false;/, "finally에서 workBusy를 풀지 않습니다");
+  assert.match(ask, /응답이 .*초 동안 없어 업무를 중단했습니다/);
+  assert.match(ask, /제한 시간.*분.*넘겨 중단했습니다/);
+});
+
+test("대화 비우기(🧹)는 한 번 더 눌러야만 실행한다 (M6)", () => {
+  assert.match(app, /var CLEAR_CONFIRM_MS = 3000;/);
+  assert.match(bodyOf(app, "function armClearOrRun("), /한 번 더 누르면/);
+  assert.match(bodyOf(app, "function armClearOrRun("), /data-armed-at/);
+  assert.match(bodyOf(app, "function armClearOrRun("), /CLEAR_CONFIRM_MS/);
+  const calls = (app.match(/armClearOrRun\(/g) || []).length;
+  assert.ok(calls >= 3, `비우기 확인 절차가 두 핸들러(피드·브레인)에 연결되지 않았습니다 (호출 ${calls}곳)`);
+  assert.doesNotMatch(app, /window\.confirm\(/, "window.confirm은 모바일에서 흐름을 끊습니다");
+});
+
+test("창 크기 변경은 디바운스되고 닫아 둔 패널을 강제로 열지 않는다 (M7)", () => {
+  assert.match(app, /var RESIZE_DEBOUNCE_MS = 150/);
+  assert.match(app, /addEventListener\("resize", function \(\) \{\s*if \(resizeTimer\) clearTimeout\(resizeTimer\);\s*resizeTimer = setTimeout\(function \(\) \{ resizeTimer = 0; applyLayout\(\); \}, RESIZE_DEBOUNCE_MS\);/);
+  const layout = bodyOf(app, "function applyLayout(");
+  assert.doesNotMatch(layout, /panel\.hidden = false/, "resize마다 닫아 둔 패널을 다시 엽니다");
+});
+
 test("옵시디언 보관은 HTTP 오류·세션 만료·커밋 실패를 숨기지 않고 실제 저장 경로를 보여 준다", () => {
   const post = bodyOf(app, "function postObsidianSave(");
   assert.match(post, /Authorization|officeAuthHeaders/, "인증 헤더를 붙이지 않습니다");
