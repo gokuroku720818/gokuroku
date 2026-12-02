@@ -1790,3 +1790,25 @@ html[data-view="chat"] .panel{position:fixed;inset:112px 12px 12px;z-index:20;wi
 html[data-view="chat"] .panel-inner{max-width:1100px;margin:auto}
 html[data-view="chat"] .backdrop{display:none!important}
 @media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:106px 6px 6px}}
+
+
+/* 화면 분리 UI의 내부 렌더러 호스트: 앱의 기존 캔버스 루프만 유지하고 맵은 노출하지 않는다. */
+.stage.legacy-render-host {
+  position: fixed !important;
+  left: -10px !important;
+  top: -10px !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 1px !important;
+  min-height: 1px !important;
+  max-width: 1px !important;
+  max-height: 1px !important;
+  flex: 0 0 1px !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.stage.legacy-render-host::after { display: none !important; }
+.stage.legacy-render-host #office { width: 1px !important; height: 1px !important; }
