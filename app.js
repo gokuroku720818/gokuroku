@@ -76,6 +76,8 @@
     return headers;
   }
 
+  function getTaskPass() { return statusDecryptKey || getPass(); }
+
   function setPass(p) {
     try { sessionStorage.setItem(PASS_KEY, p); } catch (e) {}
     try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
@@ -3040,7 +3042,7 @@
   /* CORS fetch로 읽는다 — 응답 상태를 직접 확인해 오류를 구분한다 */
   function loadTasks(done) {
     if (!TASKS_API) { if (done) done(false); return; }
-    fetchTasksJson(TASKS_API + "?limit=" + TASK_LIMIT + "&pw=" + encodeURIComponent(getPass()) + "&t=" + Date.now(), null, function (ok, payload) {
+    fetchTasksJson(TASKS_API + "?limit=" + TASK_LIMIT + "&pw=" + encodeURIComponent(getTaskPass()) + "&t=" + Date.now(), null, function (ok, payload) {
       if (ok && payload && payload.ok === true && Array.isArray(payload.tasks)) {
         tasks = payload.tasks;
         tasksLoaded = true;
@@ -3070,7 +3072,7 @@
   /* 쓰기는 simple Content-Type CORS POST로 보내고 JSON 응답의 ok 여부를 검증한다 */
   function postTask(text, roomId, done) {
     if (!TASKS_API) { if (done) done(false); return; }
-    var body = JSON.stringify({ task: text, room: roomId || "ceo", pw: getPass() });
+    var body = JSON.stringify({ task: text, room: roomId || "ceo", pw: getTaskPass() });
     fetchTasksJson(TASKS_API, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -6636,7 +6638,7 @@
         dashRows("dash-indices", indices, function (x) { return x.name; }, fmt);
         dashRows("dash-watchlist", stocks, function (x) { return x.name; }, fmt);
         dashText("dash-market-date", "실시간 조회 " + (j.updatedAt || "").slice(11, 19));
-        dashText("dash-market-summary", "토스증권 API · 지수 " + ((j.availableCounts && j.availableCounts.indices) || 0) + "개 / 종목 " + ((j.availableCounts && j.availableCounts.watchlist) || 0) + "개 조회 · 미지원 지표는 별도 시세원이 필요합니다.");
+        dashText("dash-market-summary", (j.provider || "실시간 시세") + " · 지수 " + ((j.availableCounts && j.availableCounts.indices) || 0) + "개 / 종목 " + ((j.availableCounts && j.availableCounts.watchlist) || 0) + "개 조회");
         dashText("dash-market-lead", indices[0] ? indices[0].name + " " + fmt(indices[0]) : "—");
         dashText("dash-market-sub", indices.slice(1).map(function (x) { return x.name + " " + fmt(x); }).join(" · ") || "—");
         dashText("dash-market-foot", stocks[0] ? stocks[0].name + " " + fmt(stocks[0]) : "관심종목 —");
@@ -6661,7 +6663,10 @@
   var dashRefreshButton = $("dash-refresh-btn");
   if (dashRefreshButton) {
     dashRefreshButton.addEventListener("click", function () {
-      if (!isUnlocked()) return;
+      if (!isUnlocked()) {
+        pushToast("로그인 후 새로고침할 수 있습니다.");
+        return;
+      }
       dashRefreshButton.disabled = true;
       dashRefreshButton.textContent = "갱신 중…";
       pushToast("대시보드를 새로 불러오는 중…");
@@ -6676,8 +6681,10 @@
       ]).then(function () {
         refreshMarketQuotes();
         if (typeof loadNews === "function") loadNews(true);
-        pushToast("대시보드 · 시세 · 작업함을 갱신했습니다.");
+        pushToast("대시보드 · 작업함 · 시세를 갱신했습니다.");
         blip(720, 0.07);
+      }).catch(function () {
+        pushToast("일부 항목을 새로고침하지 못했습니다.");
       }).finally(function () {
         dashRefreshButton.disabled = false;
         dashRefreshButton.textContent = "⟳ 새로고침";
