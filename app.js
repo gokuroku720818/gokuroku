@@ -6948,6 +6948,7 @@
   /* Google 로그인은 페이지 새로고침 없이 현재 앱 인스턴스에 세션을 전달한다.
      GIS 콜백에서 세션 저장 후 이 이벤트를 발생시키면 검증과 화면 전환을 즉시 수행한다. */
   window.addEventListener("office-google-authenticated", function () {
+    window.__officeAuthEventHandled = true;
     var token = "";
     try { token = sessionStorage.getItem(OFFICE_SESSION_KEY) || ""; } catch (e) {}
     if (!token) { lockMessage("Google 세션을 브라우저에 저장하지 못했습니다."); return; }
