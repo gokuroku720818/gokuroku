@@ -6578,6 +6578,7 @@
         var indices = Array.isArray(j.indices) ? j.indices : [];
         var stocks = Array.isArray(j.watchlist) ? j.watchlist : [];
         function fmt(row) {
+          if (row.unavailable) return "토스 미지원";
           if (row.value == null || row.value === "") return "—";
           var n = Number(row.value);
           if (!Number.isFinite(n)) return String(row.value);
@@ -6586,12 +6587,12 @@
         dashRows("dash-indices", indices, function (x) { return x.name; }, fmt);
         dashRows("dash-watchlist", stocks, function (x) { return x.name; }, fmt);
         dashText("dash-market-date", "실시간 조회 " + (j.updatedAt || "").slice(11, 19));
-        dashText("dash-market-summary", "토스증권 API · " + indices.length + "개 지수 / " + stocks.length + "개 종목 조회 · 미지원 지표는 별도 시세원이 필요합니다.");
+        dashText("dash-market-summary", "토스증권 API · 지수 " + ((j.availableCounts && j.availableCounts.indices) || 0) + "개 / 종목 " + ((j.availableCounts && j.availableCounts.watchlist) || 0) + "개 조회 · 미지원 지표는 별도 시세원이 필요합니다.");
         dashText("dash-market-lead", indices[0] ? indices[0].name + " " + fmt(indices[0]) : "—");
         dashText("dash-market-sub", indices.slice(1).map(function (x) { return x.name + " " + fmt(x); }).join(" · ") || "—");
         dashText("dash-market-foot", stocks[0] ? stocks[0].name + " " + fmt(stocks[0]) : "관심종목 —");
         if (j.unavailable && j.unavailable.length) {
-          dashText("dash-market-summary", "조회 성공 " + (indices.length + stocks.length) + "개 · 미조회 " + j.unavailable.map(function (x) { return x.name; }).join(", ") + " · 토스 미지원 지표는 별도 연동 필요");
+          dashText("dash-market-summary", "조회 성공 " + ((((j.availableCounts && j.availableCounts.indices) || 0) + ((j.availableCounts && j.availableCounts.watchlist) || 0))) + "개 · 미조회 " + j.unavailable.map(function (x) { return x.name; }).join(", ") + " · 토스 미지원 지표는 별도 연동 필요");
         }
         pushToast("증시 시세를 갱신했습니다.");
       })
