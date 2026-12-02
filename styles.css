@@ -2022,6 +2022,10 @@ html[data-layout="mobile"] .gc-agents-pipe-wrap { padding: 6px 8px 7px; }
 html[data-layout="mobile"] .gc-pipe-name { font-size: 9.5px; }
 html[data-layout="mobile"] .gc-pipe-name small { font-size: 8px; }
 html[data-layout="mobile"] .gc-pipe-step { padding: 5px 6px; gap: 4px; }
+/* 320px에서 단계 이름이 '명왕서…'으로 찌그러지지 않게 최소 폭을 주고 가로 스크롤로 보여 준다 */
+html[data-layout="mobile"] .gc-pipe-step { flex: 0 0 auto; min-width: 96px; }
+/* 지시 대상 pill도 짧은 화면에서 잘리지 않게 줄바꿈한다(U-5) */
+html[data-layout="mobile"] .gc-targets { flex-wrap: wrap; overflow-x: visible; row-gap: 5px; }
 html[data-layout="mobile"] .gc-agents-bar { padding: 6px 10px 0; }
 html[data-layout="mobile"] .gc-agents-feed { padding: 8px 8px 12px; }
 html[data-layout="mobile"] .gc-agents-composer { padding: 7px 8px calc(9px + env(safe-area-inset-bottom)); }
