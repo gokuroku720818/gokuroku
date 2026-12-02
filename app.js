@@ -6474,7 +6474,36 @@
       .catch(function(){if(!newsLoaded)grid.innerHTML='<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>';stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
       .finally(function(){newsLoading=false;});
   }
+  function setupPharmacyOrderRoom(){
+    var root=document.getElementById("dash-pharmacy");
+    if(!root||root.dataset.ready==="1")return;
+    root.dataset.ready="1";
+    var input=document.getElementById("pharmacy-search");
+    var feedback=document.getElementById("pharmacy-feedback");
+    var clear=document.getElementById("pharmacy-clear");
+    if(clear&&input)clear.addEventListener("click",function(){input.value="";input.focus();if(feedback)feedback.textContent="검색어를 입력한 뒤 거래 몰을 선택하세요.";});
+    root.querySelectorAll("[data-pharmacy-url]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var url=btn.getAttribute("data-pharmacy-url");
+        var name=(btn.querySelector("strong")||{}).textContent||"거래 몰";
+        var query=input?input.value.trim():"";
+        var opened=window.open(url,"_blank","noopener,noreferrer");
+        if(query&&navigator.clipboard&&navigator.clipboard.writeText){
+          navigator.clipboard.writeText(query).then(function(){
+            if(feedback)feedback.textContent=name+"을 새 탭으로 열었습니다. 검색어 ‘"+query+"’를 복사했습니다. 몰 검색창에 붙여넣어 주세요.";
+          }).catch(function(){
+            if(feedback)feedback.textContent=name+"을 새 탭으로 열었습니다. 검색어 복사 권한이 없어 직접 입력해 주세요: "+query;
+          });
+        }else if(feedback){
+          feedback.textContent=(opened?"":"팝업이 차단되었을 수 있습니다. ")+name+"을 열었습니다."+(query?" 검색어를 몰 검색창에 직접 입력해 주세요: "+query:"");
+        }
+        if(!opened)pushToast("새 탭이 차단되었습니다. 브라우저 팝업 허용을 확인해 주세요.");
+      });
+    });
+  }
+
   function setupNewsBoard(){
+    setupPharmacyOrderRoom();
     if(newsTimer)return;var category=document.getElementById("news-category"),search=document.getElementById("news-search"),refresh=document.getElementById("news-refresh");
     if(category)category.addEventListener("change",renderNews);if(search)search.addEventListener("input",renderNews);
     var weekly=document.getElementById("news-weekly-generate");if(weekly)weekly.addEventListener("click",generateWeeklyNewsDigest);
