@@ -694,6 +694,14 @@ html[data-theme="light"] .tm-result { background: #f4f8fd; }
 
 .panel.brain-wide { flex: 0 0 420px; }
 
+/* 브레인 자문실 — 대화는 스크롤, 입력바는 패널 아래에 고정 (M-4) */
+.panel-inner.b-panel { display: flex; flex-direction: column; overflow: hidden; }
+.panel-inner.b-panel > * { flex: 0 0 auto; }
+.panel-inner.b-panel > #b-thread-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.panel-inner.b-panel .b-composer { padding: 8px 0 0; }
+/* 대시보드에서는 패널이 아래쪽 띠로 놓이므로, 입력바가 붙은 브레인 패널만 더 높게 준다(M-4) */
+html[data-view="dash"] .panel.brain-wide { flex: 0 0 min(620px, 72vh); }
+
 .b-head-actions { display: flex; align-items: center; gap: 5px; }
 .b-icon-btn {
   width: 26px; height: 26px;
