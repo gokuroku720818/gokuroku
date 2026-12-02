@@ -6487,7 +6487,7 @@
         var url=btn.getAttribute("data-pharmacy-url");
         var name=(btn.querySelector("strong")||{}).textContent||"거래 몰";
         var query=input?input.value.trim():"";
-        var opened=window.open(url,"_blank","noopener,noreferrer");
+        var opened=window.open(url,"_blank");if(opened)opened.opener=null;
         if(query&&navigator.clipboard&&navigator.clipboard.writeText){
           navigator.clipboard.writeText(query).then(function(){
             if(feedback)feedback.textContent=name+"을 새 탭으로 열었습니다. 검색어 ‘"+query+"’를 복사했습니다. 몰 검색창에 붙여넣어 주세요.";
