@@ -315,5 +315,51 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 <script src="app.js?v=20261202unlockfix1"></script>
+<script>
+/* 잠금 버튼 독립 복구: 앱 초기화 오류와 무관하게 비밀번호 검증 후 앱 재시작 */
+(function () {
+  var form = document.getElementById("lock-form");
+  var input = document.getElementById("lock-input");
+  var button = document.getElementById("lock-submit");
+  var error = document.getElementById("lock-error");
+  if (!form || !input || !button || !error) return;
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    var password = (input.value || "").trim();
+    if (!password) {
+      error.textContent = "비밀번호를 입력해 주세요.";
+      error.hidden = false;
+      input.focus();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "확인 중…";
+    error.hidden = true;
+    try {
+      var endpoint = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
+      var response = await fetch(endpoint + "?limit=1&pw=" + encodeURIComponent(password) + "&t=" + Date.now(), {
+        method: "GET", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer"
+      });
+      if (!response.ok) throw new Error("network");
+      var data = await response.json();
+      if (!data || data.ok !== true || !Array.isArray(data.tasks)) {
+        error.textContent = "비밀번호가 맞지 않습니다.";
+        error.hidden = false;
+        input.select();
+        return;
+      }
+      sessionStorage.setItem("jabis-office-pass", password);
+      location.reload();
+    } catch (e) {
+      error.textContent = "서버 연결에 실패했습니다. 네트워크 또는 작업함 서버를 확인해 주세요.";
+      error.hidden = false;
+    } finally {
+      button.disabled = false;
+      button.textContent = "잠금 해제";
+    }
+  }, true);
+})();
+</script>
 </body>
 </html>
