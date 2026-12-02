@@ -1767,17 +1767,3 @@ html[data-theme="light"] .news-card{background:linear-gradient(145deg,#fff,#f6f9
 @media(max-width:700px){.news-weekly-top{flex-direction:column}.news-weekly-btn{width:100%}}
 
 
-/* 약품 주문실 — 검색어 중심의 최소 UI */
-.pharmacy-room{grid-column:1/-1}
-.pharmacy-subtitle{margin:5px 0 0;color:var(--muted);font-size:11px}
-.pharmacy-search-row{display:flex;gap:8px;margin:14px 0 10px}
-.pharmacy-search{flex:1;min-width:0;height:42px;padding:0 13px;border:1px solid var(--line-2);border-radius:9px;background:var(--bg-2);color:var(--text);font:inherit;font-size:13px;outline:none}
-.pharmacy-search:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(127,212,255,.12)}
-.pharmacy-clear{padding:0 13px;border:1px solid var(--line);border-radius:9px;background:var(--card-2);color:var(--muted);font:inherit;font-size:11px;cursor:pointer}
-.pharmacy-vendors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
-.pharmacy-vendor{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:70px;padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--card-2);color:var(--text);text-align:left;cursor:pointer;transition:border-color .15s,transform .15s}
-.pharmacy-vendor:hover{border-color:var(--accent);transform:translateY(-1px)}
-.pharmacy-vendor strong{font-size:14px}
-.pharmacy-vendor span{color:var(--muted);font-size:10px}
-.pharmacy-footnote{margin:10px 1px 0;color:var(--muted-2);font-size:10px;line-height:1.5}
-@media(max-width:600px){.pharmacy-vendors{grid-template-columns:1fr}.pharmacy-vendor{min-height:56px;flex-direction:row;align-items:center;justify-content:space-between}.pharmacy-search-row{gap:6px}}
