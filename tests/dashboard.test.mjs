@@ -51,7 +51,7 @@ test("기본 화면은 대시보드이며 대화·뉴스는 독립 화면으로 
   assert.match(html, /<html[^>]*data-view="dash"/);
   assert.match(app, /function showScreen\(name\)/);
   assert.match(app, /root\.dataset\.view=name==="chat"\?"chat":name==="news"\?"news":"dash"/);
-  assert.match(html, /id="stage"[^>]*class="stage legacy-render-host"/);
+  assert.match(html, /class="stage legacy-render-host"[^>]*id="stage"/);
   assert.match(css, /\.stage\.legacy-render-host\s*\{/);
   assert.match(css, /html\[data-view="chat"\] #work-home/);
   assert.match(css, /html\[data-view="news"\] #dash-news/);
