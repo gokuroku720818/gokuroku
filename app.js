@@ -23,7 +23,6 @@
   var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
   var BRAIN_PIN_KEY = "jabis-office-brain-pin-v1";
   var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
-  var BRAIN_MODE_KEY = "jabis-office-input-mode-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;
   var CACHE_KEY = "jabis-office-status-v3";
@@ -47,10 +46,9 @@
     });
   }
 
-  /* ===================== 0-b. 접속 잠금 · 비밀번호 ===================== */
+  /* ===================== 0-b. 접속 잠금 · Google 로그인 ===================== */
 
-  var lockForm = null, lockInput = null, lockBtn = null, lockErr = null;
-  var lockBusy = false;
+  var lockBtn = null, lockErr = null;
   var officeStarted = false;
 
   /* 비밀번호와 복호화된 현황은 브라우저 재시작 이후 남지 않도록 탭 세션에만 보관한다.
@@ -81,10 +79,6 @@
 
   function getTaskPass() { return statusDecryptKey || getPass(); }
 
-  function setPass(p) {
-    try { sessionStorage.setItem(PASS_KEY, p); } catch (e) {}
-    try { localStorage.removeItem(PASS_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) {}
-  }
   function dropPass() {
     statusDecryptKey = "";
     try {
@@ -110,6 +104,7 @@
   }
 
   var stageBox = { w: 160, h: 160 };
+  var stageVisible = false;
   var stageGlow = null;
   var stageGlowKey = "";
   var rafId = 0;
@@ -122,9 +117,16 @@
     var r = el.getBoundingClientRect();
     stageBox.w = Math.max(160, Math.floor(r.width));
     stageBox.h = Math.max(160, Math.floor(r.height));
+    /* 화면에 실제로 보이는 크기인지 여기서 한 번만 재고, 프레임마다 레이아웃을 읽지 않는다.
+       지금은 맵이 화면 밖 1×1(styles.css .legacy-render-host)로 숨겨져 있어 여기서 꺼진다. */
+    stageVisible = r.width > 2 && r.height > 2;
+    /* 스테이지가 다시 보이면 렌더 루프를 재개한다 */
+    ensureLoop();
   }
   function shouldAnimate() {
-    return !document.hidden && !document.documentElement.classList.contains("locked");
+    if (document.hidden) return false;
+    if (document.documentElement.classList.contains("locked")) return false;
+    return stageVisible;
   }
   function ensureLoop() {
     if (rafId || !shouldAnimate()) return;
@@ -137,8 +139,6 @@
     document.documentElement.classList.add("locked");
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     lockMessage(text || "");
-    if (lockForm) { try { lockForm.reset(); } catch (e) {} }
-    if (lockInput) setTimeout(function () { try { lockInput.focus(); } catch (e) {} }, 80);
   }
 
   function hideLock() {
@@ -178,42 +178,34 @@
     }
   }
 
-  /* Apps Script 웹앱에 비밀번호를 보내 실제 검증을 받는다 (CORS fetch JSON) */
-  function verifyPass(pw, done) {
+  /* Google 로그인 세션을 백엔드에 확인받는다. 허용된 계정이 아니면 잠금은 풀리지 않는다. */
+  function verifyPass(done) {
     var googleToken = "";
     try { googleToken = sessionStorage.getItem(OFFICE_SESSION_KEY) || ""; } catch (e) {}
-    if (googleToken) {
-      var authCtrl = typeof AbortController === "function" ? new AbortController() : null;
-      var authTimer = setTimeout(function () { if (authCtrl) authCtrl.abort(); }, 12000);
-      fetch(DEFAULT_BRAIN_API + "/api/office/status", {
-        method: "GET", cache: "no-store", credentials: "omit",
-        headers: { "Authorization": "Bearer " + googleToken, "Accept": "application/json" },
-        signal: authCtrl ? authCtrl.signal : undefined
-      }).then(function (r) {
-        return r.text().then(function (raw) {
-          var j = null;
-          try { j = raw ? JSON.parse(raw) : null; } catch (e) {}
-          if (!r.ok) throw new Error("서버 응답 " + r.status + (j && j.error ? " (" + j.error + ")" : ""));
-          if (!j || j.pin_valid !== true) throw new Error("서버가 Google 세션을 승인하지 않았습니다.");
-          if (j.status_key) statusDecryptKey = String(j.status_key).trim();
-          return j;
-        });
-      }).then(function (j) {
-        clearTimeout(authTimer);
-        done(true, j);
-      }).catch(function (err) {
-        clearTimeout(authTimer);
-        var msg = err && err.name === "AbortError" ? "인증 서버 응답 시간 초과" :
-          (err && err.message ? err.message : "인증 서버 연결 실패(CORS 또는 네트워크)");
-        done(false, "google-session: " + msg);
+    if (!googleToken) { done(false, "google-session: Google 로그인 세션이 없습니다."); return; }
+    var authCtrl = typeof AbortController === "function" ? new AbortController() : null;
+    var authTimer = setTimeout(function () { if (authCtrl) authCtrl.abort(); }, 12000);
+    fetch(DEFAULT_BRAIN_API + "/api/office/status", {
+      method: "GET", cache: "no-store", credentials: "omit",
+      headers: { "Authorization": "Bearer " + googleToken, "Accept": "application/json" },
+      signal: authCtrl ? authCtrl.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (raw) {
+        var j = null;
+        try { j = raw ? JSON.parse(raw) : null; } catch (e) {}
+        if (!r.ok) throw new Error("서버 응답 " + r.status + (j && j.error ? " (" + j.error + ")" : ""));
+        if (!j || j.pin_valid !== true) throw new Error("서버가 Google 세션을 승인하지 않았습니다.");
+        if (j.status_key) statusDecryptKey = String(j.status_key).trim();
+        return j;
       });
-      return;
-    }
-    if (!TASKS_API) { done(false, "offline"); return; }
-    fetchTasksJson(TASKS_API + "?limit=1&pw=" + encodeURIComponent(pw) + "&t=" + Date.now(), null, function (ok, payload) {
-      if (!ok) { done(false, payload); return; }
-      if (payload && payload.ok === true && Array.isArray(payload.tasks)) done(true, payload);
-      else done(false, (payload && payload.error) || "unauthorized");
+    }).then(function (j) {
+      clearTimeout(authTimer);
+      done(true, j);
+    }).catch(function (err) {
+      clearTimeout(authTimer);
+      var msg = err && err.name === "AbortError" ? "인증 서버 응답 시간 초과" :
+        (err && err.message ? err.message : "인증 서버 연결 실패(CORS 또는 네트워크)");
+      done(false, "google-session: " + msg);
     });
   }
 
@@ -2312,18 +2304,6 @@
     }
   }
 
-  /* 기존 호출부 호환 래퍼 */
-  function drawWalkSprite(g, x, y, dir, frame, pal, walking, bobOn) {
-    drawAvatar3D(g, x, y, pal, {
-      pose: "stand", dir: dir, frame: frame, walking: !!walking,
-      t: animT, blink: bobOn ? 0.35 : 0
-    });
-  }
-
-  function drawSitSprite(g, x, y, pal, tSec, working) {
-    drawAvatar3D(g, x, y, pal, { pose: "sit", dir: "up", t: tSec, working: working !== false });
-  }
-
   /* 캐릭터 상태 → 렌더 옵션 */
   function blinkOf(ch, t) {
     var cyc = 4.4 + ((ch.bph || 0) % 3) * 0.85;
@@ -3904,7 +3884,7 @@
     });
   }
 
-  var homeWorkBtn = $("home-work-btn"), homeNewsBtn = $("home-news-btn"), homeMapBtn = $("home-map-btn"), homeReturnBtn = $("home-return-btn"), workHome = $("work-home");
+  var homeWorkBtn = $("home-work-btn"), homeNewsBtn = $("home-news-btn"), workHome = $("work-home");
   function showScreen(name){
     var root=document.documentElement;
     root.dataset.view=name==="chat"?"chat":name==="news"?"news":"dash";
@@ -3917,11 +3897,7 @@
   }
   if(homeWorkBtn)homeWorkBtn.addEventListener("click",function(){showScreen("chat");});
   if(homeNewsBtn)homeNewsBtn.addEventListener("click",function(){showScreen("news");});
-  var homeMapBtn=$("home-map-btn"),homeReturnBtn=$("home-return-btn");
-  if(homeMapBtn)homeMapBtn.remove();
-  if(homeReturnBtn)homeReturnBtn.addEventListener("click",function(){showScreen("dashboard");});
   var dashNewsBtn=$("dash-news-btn");if(dashNewsBtn)dashNewsBtn.addEventListener("click",function(){showScreen("news");});
-  var dashMapBtn=$("dash-map-btn");if(dashMapBtn)dashMapBtn.remove();
   document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.addEventListener("click",function(){showScreen(b.getAttribute("data-screen"));blip(700,0.04);});});
     var dashTasksBtn = $("dash-tasks-btn");
   if (dashTasksBtn) dashTasksBtn.addEventListener("click", function () { openPanel({ type: "tasks", id: "tasks" }); loadTasks(); blip(740, 0.05); });
@@ -4221,7 +4197,6 @@
     for (var i = 0; i < workItems.length; i++) if (workItems[i].id === id) return workItems[i];
     return null;
   }
-  var inputMode = loadInputMode();
 
   function normalizeBrainApi(url) {
     var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
@@ -4314,12 +4289,6 @@
       sessionStorage.setItem(BRAIN_HIST_KEY, JSON.stringify(trimmed));
       localStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
-  }
-
-  function loadInputMode() {
-    /* 모든 입력은 단일 업무 파이프라인으로 보낸다. 구버전 모드 설정은 무시한다. */
-    try { localStorage.setItem(BRAIN_MODE_KEY, "auto"); } catch (e) {}
-    return "auto";
   }
 
   function pingBrainStatus(cb) {
@@ -6774,63 +6743,6 @@
 
   var form = $("cmd-form");
   var input = $("cmd-input");
-  var modeBtn = $("mode-btn");
-  var routeHint = $("route-hint");
-  var sendBtn = $("cmd-send");
-
-  var PICKLE_PREFIX_RE = /^(@피클|\/피클|!피클|!지시|!업무)\s*/i;
-  var BRAIN_PREFIX_RE = /^(@브레인|\/브레인|\/질문|!토론|@제미나이|@그록)\s*/i;
-  var DEBATE_PREFIX_RE = /^(\/토론|사내토론:|토론:|🗣️|!사내토론)\s*/i;
-  var DEBATE_ASK_RE = /(토론\s*(해\s*보|해봐|해줘|해주세요|하자|시작|해|ㄱㄱ|했으면)|토론해보자)/;
-  var AUTO_PICKLE_RE = /(오늘\s*일정|내일\s*일정|스케줄|캘린더|학사\s*공지|출석\s*체크|민원|정산\s*서류|블로그\s*노출|증시\s*브리핑|오늘\s*보고|작업함).*(정리|확인|점검|체크|요약|올려|등록)|(커피\s*마시면서\s*쉬|잠깐\s*쉬어|휴식해)/;
-
-  /* "🗣️ AI 반도체 vs 빅테크 토론해봐" → 주제만 남긴다 */
-  function cleanDebateTopic(text) {
-    var s = String(text || "").replace(DEBATE_PREFIX_RE, "").trim();
-    s = s.replace(/[.!?~]+\s*$/, "");
-    s = s.replace(/\s*(한\s*번\s*)?토론\s*(을\s*)?(해\s*보자|해\s*봐|해\s*줘|해\s*주세요|하자|시작해|시작|해|ㄱㄱ|했으면)\s*$/g, "").trim();
-    s = s.replace(/\s*(좀|한번|한\s*번)\s*$/g, "").trim();
-    return s;
-  }
-
-  function detectRoute(rawText) {
-    return { target: "work", cleanText: String(rawText || "").trim(), deeper: false };
-  }
-
-  var MODE_META = {
-    auto: { label: "📥 업무", next: "auto" }
-  };
-
-  function paintModeUI() {
-    var meta = MODE_META[inputMode] || MODE_META.auto;
-    if (modeBtn) {
-      modeBtn.dataset.mode = inputMode;
-      modeBtn.textContent = meta.label;
-    }
-    var r = detectRoute(input ? input.value : "", inputMode);
-    if (routeHint) {
-      routeHint.dataset.target = r.target;
-      routeHint.textContent = "→ 📥 통합 업무 처리";
-    }
-    if (sendBtn) {
-      sendBtn.dataset.target = r.target;
-      sendBtn.textContent = "실행";
-    }
-  }
-
-  if (modeBtn) {
-    modeBtn.addEventListener("click", function () {
-      var meta = MODE_META[inputMode] || MODE_META.auto;
-      inputMode = meta.next;
-      try { localStorage.setItem(BRAIN_MODE_KEY, inputMode); } catch (e) {}
-      paintModeUI();
-      blip(700, 0.04);
-    });
-  }
-  if (input) {
-    input.addEventListener("input", paintModeUI);
-  }
-  paintModeUI();
 
   /* ── 지시 대상 토글: 🤖 자비스 / 🩷 우현피클 ──
      우현피클을 고르면 Task 앞에 [우현피클] 을 붙여 보내고, 자비스 워커는 그 행을 건너뜀니다. */
@@ -6924,7 +6836,6 @@
     if (!v.trim()) { input.focus(); return; }
     submitText(v);
     input.value = "";
-    paintModeUI();
   });
 
   var CHIPS = [
@@ -7620,11 +7531,6 @@
     loadStatus(pw).then(function (d) {
       paintData();
       reportStatusLoad();
-      var boot = $("boot");
-      if (boot) {
-        boot.classList.add("gone");
-        setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 500);
-      }
       addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
       loadTasks();
@@ -7654,40 +7560,9 @@
     });
   }
 
-  /* 잠금 화면 · 잠금 버튼 연결 */
-  lockForm = $("lock-form");
-  lockInput = $("lock-input");
+  /* 잠금 화면 · Google 로그인 · 잠금 버튼 연결 */
   lockBtn = $("lock-submit");
   lockErr = $("lock-error");
-
-  function tryUnlock() {
-    if (lockBusy) return;
-    var pw = (lockInput.value || "").trim();
-    if (!pw) { lockMessage("비밀번호를 입력해 주세요."); lockInput.focus(); return; }
-    lockBusy = true;
-    lockBtn.disabled = true;
-    lockBtn.textContent = "확인 중…";
-    verifyPass(pw, function (ok, payload) {
-      lockBusy = false;
-      lockBtn.disabled = false;
-      lockBtn.textContent = "잠금 해제";
-      if (!ok) {
-        lockMessage(payload === "network" || payload === "timeout"
-          ? "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요."
-          : "비밀번호가 맞지 않습니다.");
-        try { lockInput.select(); } catch (e) {}
-        return;
-      }
-      setPass(pw);
-      hideLock();
-      if (!officeStarted) { officeStarted = true; startOffice(pw); }
-      else loadStatus(pw).then(paintData);
-    });
-  }
-
-  if (lockForm) {
-    lockForm.addEventListener("submit", function (e) { e.preventDefault(); tryUnlock(); });
-  }
   var lockTool = $("lock-btn");
   if (lockTool) {
     lockTool.addEventListener("click", function () {
@@ -7701,7 +7576,7 @@
     /* 저장된 비밀번호가 있으면 서버 검증을 먼저 받고 연다 */
     if (lockBtn) { lockBtn.disabled = true; lockBtn.textContent = "세션 확인 중…"; }
     lockMessage("저장된 세션을 확인하고 있습니다…");
-    verifyPass(getPass(), function (ok, payload) {
+    verifyPass(function (ok, payload) {
       try { delete document.documentElement.dataset.reauth; } catch (e) {}
       if (lockBtn) { lockBtn.disabled = false; lockBtn.textContent = "잠금 해제"; }
       if (ok) { officeStarted = true; startOffice(getPass()); }
@@ -7724,7 +7599,7 @@
     try { token = sessionStorage.getItem(OFFICE_SESSION_KEY) || ""; } catch (e) {}
     if (!token) { lockMessage("Google 세션을 브라우저에 저장하지 못했습니다."); return; }
     lockMessage("Google 계정 확인 중…");
-    verifyPass("google-session", function (ok, payload) {
+    verifyPass(function (ok, payload) {
       if (!ok) {
         lockMessage(typeof payload === "string" && payload.indexOf("google-session: ") === 0
           ? "로그인 확인 실패: " + payload.slice(16)

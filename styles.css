@@ -175,22 +175,6 @@ html[data-theme="light"] .tool:hover { background: #e2eaf6; }
 }
 canvas#office { display: block; width: 100%; height: 100%; }
 
-.stage-top {
-  position: absolute; top: 8px; right: 10px; left: 10px;
-  display: flex; justify-content: flex-end;
-  pointer-events: none;
-  z-index: 3;
-}
-.hint {
-  font-size: 10.5px; letter-spacing: .01em;
-  color: #c7d7ea;
-  background: rgba(8, 13, 21, .62);
-  border: 1px solid rgba(120, 160, 210, .22);
-  border-radius: 999px;
-  padding: 4px 9px;
-  backdrop-filter: blur(4px);
-}
-
 .live {
   position: absolute; left: 22px; bottom: 20px;
   margin: 0; padding: 0; list-style: none;
@@ -560,7 +544,6 @@ html[data-layout="mobile"] .ms-timeline li {
 }
 html[data-layout="mobile"] .ms-timeline li:last-child { border-bottom: 0; }
 html[data-layout="mobile"] .ms-timeline time { font-family: var(--mono); font-size: 9.5px; color: var(--muted-2); flex: 0 0 34px; }
-html[data-layout="mobile"] .stage-top { display: none; }
 html[data-layout="mobile"] .toast { bottom: 96px; }
 
 /* 모바일 미리보기용 프레임 (데스크톱에서 ?layout=mobile 로 확인할 때) */
@@ -692,69 +675,6 @@ html[data-theme="light"] .tm-card { background: #ffffff; border-color: #d3dded; 
 html[data-theme="light"] .tm-result { background: #f4f8fd; }
 
 /* ---------------- 브레인 자문실 · 스마트 분기 입력바 ---------------- */
-
-.mode-btn {
-  flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 5px 9px;
-  border-radius: 8px;
-  border: 1px solid #2b425c;
-  background: #142234;
-  color: #b9dcff;
-  font-family: var(--sans);
-  font-size: 11.5px; font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: none;
-  transition: background .15s ease, border-color .15s ease, color .15s ease;
-}
-.mode-btn[data-mode="brain"] {
-  background: rgba(122, 162, 255, .18);
-  border-color: rgba(122, 162, 255, .55);
-  color: #b9ceff;
-}
-.mode-btn[data-mode="pickle"] {
-  background: rgba(111, 227, 192, .16);
-  border-color: rgba(111, 227, 192, .5);
-  color: #9ff0d6;
-}
-html[data-theme="light"] .mode-btn {
-  background: #eef4fc; border-color: #c4d5eb; color: #1b4b72;
-}
-html[data-theme="light"] .mode-btn[data-mode="brain"] {
-  background: #e7eeff; border-color: #95b2f8; color: #2447a6;
-}
-html[data-theme="light"] .mode-btn[data-mode="pickle"] {
-  background: #e3f7ef; border-color: #6bc8aa; color: #14634b;
-}
-
-.route-hint {
-  flex: 0 0 auto;
-  font-size: 10.5px; font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(122, 162, 255, .15);
-  border: 1px solid rgba(122, 162, 255, .35);
-  color: #b7cdff;
-  white-space: nowrap;
-}
-.route-hint[data-target="pickle"] {
-  background: rgba(111, 227, 192, .14);
-  border-color: rgba(111, 227, 192, .38);
-  color: #9ef0d6;
-}
-html[data-theme="light"] .route-hint {
-  background: #eaf0ff; border-color: #aec4fb; color: #2749a8;
-}
-html[data-theme="light"] .route-hint[data-target="pickle"] {
-  background: #e3f8ef; border-color: #77d1b2; color: #15664d;
-}
-
-.cmd-form button#cmd-send[data-target="brain"] {
-  background: linear-gradient(180deg, #9db8ff, #6b8ff5);
-  color: #07122b;
-  box-shadow: 0 2px 0 #3450a3;
-}
 
 .panel.brain-wide { flex: 0 0 420px; }
 
@@ -920,8 +840,6 @@ html[data-theme="light"] .b-act.pickle { border-color: #6bc8aa; color: #126249; 
 .b-empty-guide strong { color: var(--text); }
 
 html[data-layout="mobile"] .panel.brain-wide { flex: initial; max-height: 78%; }
-html[data-layout="mobile"] .mode-btn { padding: 4px 7px; font-size: 10.5px; }
-html[data-layout="mobile"] .route-hint { display: none; }
 html[data-layout="mobile"] .cmd-form button#cmd-send { padding: 7px 11px; font-size: 11.5px; }
 
 /* ---------------- 접속 잠금 ---------------- */
@@ -1001,19 +919,6 @@ html[data-theme="light"] #lock-input { background: #fff; }
 /* ---------------- 사내 토론 (🗣️) ---------------- */
 
 .live li.debate { border-left-color: #c9a2ff; }
-.route-hint[data-target="debate"] {
-  background: rgba(201, 162, 255, .16);
-  border-color: rgba(201, 162, 255, .42);
-  color: #e2d0ff;
-}
-html[data-theme="light"] .route-hint[data-target="debate"] {
-  background: #f3ecff; border-color: #c3a6f5; color: #5a2fa8;
-}
-.cmd-form button#cmd-send[data-target="debate"] {
-  background: linear-gradient(180deg, #d3b8ff, #a97ff0);
-  color: #1a0f33;
-  box-shadow: 0 2px 0 #6b45b5;
-}
 
 .d-topic {
   margin-top: 11px;
@@ -1422,9 +1327,6 @@ html[data-theme="light"] .sd-notes pre { background: #e6eef8; }
 /* 카카오톡형 단체방 — 기존 브레인 자문실 스타일과 분리 */
 .gc-head { align-items: center; }
 .gc-room-avatar { font-size: 24px; }
-.gc-room-status { display:flex; align-items:center; gap:7px; margin:10px 0 5px; color:var(--muted); font-size:10px; }
-.gc-room-status .live-dot { width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px rgba(91,224,138,.13); }
-.gc-thread { display:flex; flex-direction:column; gap:14px; padding:12px 2px 22px; }
 .gc-turn { display:flex; flex-direction:column; gap:9px; }
 .gc-user-row { display:flex; justify-content:flex-end; align-items:flex-end; gap:6px; }
 .gc-user-bubble { max-width:min(78%, 520px); padding:9px 12px; border-radius:14px 14px 3px 14px; background:#f8df65; color:#302a12; font-size:13px; line-height:1.5; overflow-wrap:anywhere; box-shadow:0 1px 2px rgba(0,0,0,.12); }
@@ -1449,7 +1351,6 @@ html[data-theme="light"] .sd-notes pre { background: #e6eef8; }
 .gc-empty strong { color:var(--text); font-size:13px; }
 .gc-empty p { margin:0; font-size:11px; }
 @media (max-width:560px) {
-  .gc-thread { gap:12px; padding-left:0; padding-right:0; }
   .gc-user-bubble { max-width:84%; }
   .gc-agent-row { max-width:98%; }
 }
@@ -1469,7 +1370,6 @@ html[data-view="dash"] .stage-wrap {
   gap: 10px;
 }
 html[data-view="dash"] .live { display: none; }
-html[data-view="dash"] .stage-top { display: none; }
 html[data-view="dash"] .stage {
   flex: 0 0 132px;
   min-height: 132px;
@@ -1983,7 +1883,6 @@ html[data-theme="light"] .uwon-bubble.me { background: #ffe08a; }
 .gc-feed::-webkit-scrollbar, .gc-board-list::-webkit-scrollbar { width: 8px; }
 .gc-feed::-webkit-scrollbar-thumb, .gc-board-list::-webkit-scrollbar-thumb { background: #2a3a4d; border-radius: 8px; }
 .gc-thread-list { display: flex; flex-direction: column; gap: 14px; }
-.gc-thread-list .gc-thread { padding: 0; }
 
 .gc-composer { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px 10px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, .025), transparent); }
 .gc-targets { display: flex; gap: 5px; margin-bottom: 6px; overflow-x: auto; scrollbar-width: none; }

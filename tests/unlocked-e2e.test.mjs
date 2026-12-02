@@ -226,13 +226,39 @@ async function setupMockRoutes(page) {
       });
       return;
     }
+    if (pathname.endsWith("/api/office/market-quotes")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true,
+          provider: "테스트 시세",
+          updatedAt: "2026-12-01T13:13:00+09:00",
+          indices: [
+            { name: "S&P 500", value: 7344.73, currency: "USD" },
+            { name: "나스닥", value: 24479.21, currency: "USD" }
+          ],
+          watchlist: [
+            { name: "SK하이닉스", value: 1237000, currency: "KRW" },
+            { name: "엔비디아", value: 152.55, currency: "USD" }
+          ],
+          availableCounts: { indices: 2, watchlist: 2 }
+        })
+      });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json; charset=utf-8",
       headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)" })
+      body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS })
     });
   });
+  /* 테스트 origin은 Google OAuth 허용 목록에 없다. GSI 스크립트는 빈 스텁으로 대체한다. */
+  await page.route("https://accounts.google.com/**", route => route.fulfill({
+    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
+  }));
 }
 
 let sharedServer = null;
@@ -263,8 +289,14 @@ async function openContext(viewport = { width: 1280, height: 800 }) {
 }
 
 async function unlockPage(page) {
-  await page.fill("#lock-input", TEST_PASS);
-  await page.click("#lock-submit");
+  /* 잠금 화면은 PIN 입력란 대신 Google 로그인 버튼만 남았다(e5cd790).
+     로그인 콜백이 저장하는 세션 키를 그대로 주입하고 새로고침하면,
+     앱이 그 세션을 백엔드(/api/office/status 목)에 확인하고 잠금을 푼다. */
+  await page.evaluate(() => {
+    sessionStorage.setItem("jabis-office-google-session", "e2e-google-token");
+    sessionStorage.setItem("jabis-office-pass", "google-session");
+  });
+  await page.reload({ waitUntil: "networkidle" });
   await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
   await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
   await page.waitForSelector("#boot", { state: "detached" });
@@ -275,6 +307,8 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
     const { context, page, errors } = await openContext(viewport);
     try {
       await unlockPage(page);
+      /* 잠금 해제 직후 앱은 실시간 시세(/api/office/market-quotes)로 시장 카드를 덮어쓴다. */
+      await page.waitForFunction(() => /지수 2개/.test(document.getElementById("dash-market-summary").textContent));
       const dash = await page.evaluate(() => {
         const text = id => (document.getElementById(id) || {}).textContent || "";
         return {
@@ -323,7 +357,7 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
       assert.equal(dash.paused, 1);
       assert.equal(dash.indices, 2);
       assert.equal(dash.watchlist, 2);
-      assert.match(dash.summary, /테스트 증시 요약/);
+      assert.match(dash.summary, /지수 2개 \/ 종목 2개 조회/);
       assert.ok(dash.overflow <= 1, `가로 넘침 ${dash.overflow}px`);
       assert.deepEqual(errors, []);
     } finally {
@@ -410,21 +444,28 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
   }
 });
 
-test("canvas animation loop pauses while locked and resumes after unlock", async () => {
+test("화면 밖 스테이지에서는 캔버스 루프가 돌지 않고, 다시 보이면 재개된다", async () => {
   const { context, page, errors } = await openContext();
   try {
-    const lockedStats1 = await page.evaluate(() => window.__office.stats());
-    await page.waitForTimeout(150);
-    const lockedStats2 = await page.evaluate(() => window.__office.stats());
-    assert.equal(lockedStats1.animating, false);
-    assert.equal(lockedStats2.animating, false);
-    assert.equal(lockedStats1.frames, lockedStats2.frames);
+    const lockedStats = await page.evaluate(() => window.__office.stats());
+    assert.equal(lockedStats.animating, false);
 
     await unlockPage(page);
-    await page.waitForFunction(() => {
-      const s = window.__office.stats();
-      return s.animating === true && s.frames > 0;
+    /* 맵이 1×1로 숨겨진 지금 UI에서는 잠금 해제 뒤에도 프레임을 그리지 않는다. */
+    await page.waitForTimeout(300);
+    const hiddenStats = await page.evaluate(() => window.__office.stats());
+    const hiddenBox = await page.locator("#stage").boundingBox();
+    assert.ok(hiddenBox && hiddenBox.width <= 2 && hiddenBox.height <= 2, "스테이지는 화면 밖 1×1이어야 합니다");
+    assert.equal(hiddenStats.animating, false, "숨겨진 스테이지는 렌더 루프를 돌리지 않아야 합니다");
+    assert.equal(hiddenStats.frames, 0, "숨겨진 스테이지에서 프레임이 그려졌습니다");
+
+    /* 스테이지가 화면에 보이는 상태가 되면(크기 변화) 루프가 살아난다. */
+    await page.addStyleTag({
+      content: ".stage.legacy-render-host { position: fixed !important; left: 0 !important; top: 0 !important; flex: 0 0 auto !important; width: 320px !important; height: 220px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; opacity: 1 !important; }"
     });
+    await page.waitForFunction(() => window.__office.stats().frames > 0, null, { timeout: 5000 });
+    const visibleStats = await page.evaluate(() => window.__office.stats());
+    assert.equal(visibleStats.animating, true, "보이는 스테이지에서는 렌더 루프가 돌아야 합니다");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -495,6 +536,34 @@ test("all chat input streams relay messages, final verdict, and dispatches actio
     await page.click("#panel-body [data-work-dispatch]");
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("작업함"));
     assert.equal(sheetPosts.length, 1);
+    assert.equal(sheetPosts[0].task, "블로그 1주차 초안 작성해줘");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("결재 카드 버튼은 피드를 다시 그린 뒤에도 시트에 작업을 보낸다 (H2)", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    const sheetPosts = [];
+    await page.route("https://script.google.com/**", async route => {
+      if (route.request().method() === "POST") sheetPosts.push(JSON.parse(route.request().postData() || "{}"));
+      await route.fallback();
+    });
+    await page.fill("#cmd-input", "결재 카드 버튼 재렌더링 확인");
+    await page.click("#cmd-send");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
+    assert.equal(await page.locator("#panel-body [data-work-dispatch]").count(), 1);
+
+    /* 작업함 필터를 누르면 gcPaint가 피드 노드를 통째로 새로 만든다.
+       예전에는 이때 버튼 바인딩이 끊겨 클릭이 먹통이었다. */
+    await page.click('#panel-body [data-gc-filter="done"]');
+    await page.waitForFunction(() => document.querySelector('#gc-board-filters [data-gc-filter="done"]')?.getAttribute("aria-pressed") === "true");
+    await page.click("#panel-body [data-work-dispatch]");
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("작업함 등록 요청"));
+    assert.equal(sheetPosts.length, 1, "다시 그린 뒤에도 버튼이 시트 POST를 보내야 합니다");
     assert.equal(sheetPosts[0].task, "블로그 1주차 초안 작성해줘");
     assert.deepEqual(errors, []);
   } finally {
