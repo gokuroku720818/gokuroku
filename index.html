@@ -311,7 +311,7 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
-<script src="app.js?v=20261202googleauth3"></script>
+<script src="app.js?v=20261202googleauth4"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
@@ -351,7 +351,12 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
           sessionStorage.setItem("jabis-office-google-session", data.token);
           sessionStorage.setItem("jabis-office-pass", "google-session");
           showError("로그인 완료 · 비서실에 연결하고 있습니다…");
+          window.__officeAuthEventHandled = false;
           window.dispatchEvent(new Event("office-google-authenticated"));
+          /* 오래된 앱 캐시 등으로 이벤트 수신기가 없을 때는 저장된 세션을 앱 시작 시 검증하도록 재시작 */
+          setTimeout(function () {
+            if (!window.__officeAuthEventHandled) location.reload();
+          }, 900);
         } catch (e) {
           showError(e && e.message ? e.message : "인증 서버에 연결하지 못했습니다.");
           if (box) box.style.opacity = "1";
