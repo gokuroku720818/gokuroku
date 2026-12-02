@@ -2995,6 +2995,10 @@
   var tasksFail = 0;      /* 연속 실패 횟수 — 2회부터 '연결 지연'으로 알린다 */
   var seenTaskState = {};
   var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
+  var gcFilter = "all";     /* all | jarvis | uwon | done — 피클 대화 화면 작업함 보드 필터 */
+  var gcOwner = "jarvis";   /* jarvis | uwon | brain — 피클 대화 입력 대상 */
+  var gcTab = "chat";       /* chat | board — 좁은 화면 서브 탭 */
+  var pendingChat = [];     /* 전송 직후 시트 반영 전까지 보여 주는 말풍선 */
 
   /* 지시 대상: 기본은 자비스. 우현피클을 고르면 Task 앞에 [우현피클] 을 붙여 보낸다.
      자비스 워커는 이 접두사(또는 시트 I열 담당자)가 붙은 행을 건너뛰고, 우현피클이 처리한다. */
@@ -3092,6 +3096,7 @@
           }
         });
         seenTaskState = next;
+        reconcilePendingChat();
         paintTasks();
         if (done) done(true, payload);
         return;
@@ -3256,6 +3261,16 @@
 
   function bindTaskRows(root) {
     if (!root) return;
+    var openers = root.querySelectorAll("[data-task-open]");
+    for (var o = 0; o < openers.length; o++) {
+      (function (el) {
+        el.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openTaskDetail(Number(el.getAttribute("data-task-open")));
+        });
+      })(openers[o]);
+    }
     var rows = root.querySelectorAll("[data-task]");
     for (var i = 0; i < rows.length; i++) {
       (function (el) {
@@ -3308,7 +3323,10 @@
       "|f" + (tasksFail >= 2 ? 1 : 0);
     if (sig === taskSig) return;
     taskSig = sig;
-    if (sel) renderPanel();
+    if (!sel) return;
+    /* 피클 대화 화면은 입력 중인 초안을 지키려고 피드·보드만 다시 그린다 */
+    if (sel.type === "groupchat") { gcPaint(); return; }
+    renderPanel();
   }
 
   var taskModal = $("task-modal");
@@ -3734,7 +3752,7 @@
       bindBrainPanelEvents();
     } else if (sel.type === "groupchat") {
       panelBody.innerHTML = groupChatHTML();
-      bindBrainPanelEvents();
+      bindGroupChatEvents();
     } else if (sel.type === "selfdev") {
       panelBody.innerHTML = selfdevHTML();
       bindSelfdevPanelEvents();
@@ -3750,7 +3768,15 @@
     if (isMobile && sel.type !== "brain" && sel.type !== "groupchat") panel.scrollTop = 0;
   }
 
+  var gcRedirecting = false;
+  /* 좁은·넓은 화면 모두 '피클 대화'는 전용 화면으로 연다(다른 화면에서 패널로 뜨지 않게) */
   function openPanel(target) {
+    if (target && target.type === "groupchat" && !gcRedirecting && document.documentElement.dataset.view !== "chat") {
+      gcRedirecting = true;
+      showScreen("chat");
+      gcRedirecting = false;
+      return;
+    }
     var opener = document.activeElement;
     panelOpener = opener && opener !== document.body && opener !== document.documentElement ? opener : null;
     sel = target;
@@ -3766,6 +3792,7 @@
   }
 
   function closePanel() {
+    var closed = sel;
     var wasOpen = !panel.hidden || panel.classList.contains("open");
     panel.classList.remove("open");
     panel.classList.remove("brain-wide");
@@ -3777,6 +3804,11 @@
     }
     sel = null;
     renderPanel();
+    /* 피클 대화 화면에서 다른 패널(작업함 등)을 닫으면 대화 화면으로 돌아온다 */
+    if (closed && closed.type !== "groupchat" && document.documentElement.dataset.view === "chat") {
+      showScreen("chat");
+      return;
+    }
     /* 포커스가 패널 안(또는 body)에 남아 있을 때만 연 곳으로 되돌린다. */
     var back = panelOpener;
     panelOpener = null;
@@ -3846,6 +3878,8 @@
     if (taskModal && !taskModal.hidden) return;
     if (toolsMenu && !toolsMenu.hidden) return;
     if (panel.hidden && !panel.classList.contains("open")) return;
+    /* 피클 대화 화면 자체는 ESC로 닫지 않는다(상단 탭으로 이동) — 다른 패널만 닫힌다 */
+    if (sel && sel.type === "groupchat" && document.documentElement.dataset.view === "chat") return;
     var t = ev.target;
     var editing = t && t !== panel && panel.contains(t) &&
       (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
@@ -3872,7 +3906,7 @@
     var root=document.documentElement;
     root.dataset.view=name==="chat"?"chat":name==="news"?"news":"dash";
     document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-screen")===name);});
-    if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});if(input)input.focus();}
+    if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});var gi=document.getElementById("gc-input");if(gi)setTimeout(function(){gi.focus();},30);else if(input)input.focus();}
     else if(!panel.hidden||panel.classList.contains("open"))closePanel();
     if(stage)stage.classList.remove("expanded");
     if(workHome)workHome.hidden=name!=="dashboard";
@@ -4522,55 +4556,489 @@
     return html;
   }
 
-  function groupChatThreadHTML() {
-    if (!workItems.length) return '<div class="gc-empty"><div class="gc-empty-icon">🥒</div><strong>피클 비서실이 대기 중입니다.</strong><p>안건을 입력하면 담당 비서들이 서로 의견을 주고받으며 반박·보완한 뒤 피클이 최종 결론을 보고합니다. (<code>@전원</code>으로 8인 전체회의 소집)</p><div class="gc-quick"><span>최신 자료 조사</span><span>코드·오류 수정</span><span>문서·블로그 기획</span><span>일정·계획 정리</span></div></div>';
-    var html = '<div class="gc-thread" id="gc-thread">';
-    workItems.slice().reverse().forEach(function(t) {
-      var msgs = Array.isArray(t.messages) ? t.messages : [];
-      html += '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '"><div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + (t.round > 1 ? " · 🔥 심화 " + t.round : "") + '</span></div>';
-      if (t.worker || t.searchCount || t.obsidianCount) {
-        html += '<div class="gc-meta-badges">';
-        if (t.worker) html += '<span class="gc-meta-badge">👥 ' + esc(t.worker) + '</span>';
-        if (t.searchCount) html += '<span class="gc-meta-badge">📰 웹 ' + t.searchCount + '건</span>';
-        if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + t.obsidianCount + '건</span>';
-        html += '</div>';
-      }
-      if (msgs.length) {
-        html += '<div class="gc-relay-list">';
-        msgs.forEach(function(m) {
-          var meta = BRAIN_MEMBERS.find(function(x){ return x.id === m.speaker; }) || { color: "#8b9bb4", emoji: "🤖" };
-          var parsed = splitModelNotice(m.text || "");
-          var badge = modelLabelHTML(m.text || "", m.model || m.provider || "");
-          html += '<div class="gc-msg-card" style="border-left-color:' + meta.color + '"><div class="gc-msg-head"><strong>' + esc(m.emoji || meta.emoji) + ' ' + esc(m.name || m.speaker) + '</strong><span class="gc-msg-role">' + esc(m.role || "") + '</span><span class="gc-msg-model">' + badge + '</span></div><div class="gc-work-result">' + brainBodyHTML(parsed.text || m.text || "") + '</div></div>';
-        });
-        html += '</div>';
-      }
-      if (t.status === "running") html += '<div class="gc-thinking-row">' + esc(t.thinkingText || "비서실 팀이 의견을 조율 중입니다…") + '</div>';
-      if (t.error) html += '<div class="gc-error">' + esc(t.error) + '</div>';
-      if (t.result || t.status === "done") {
-        var vParsed = splitModelNotice(t.result || "");
-        html += '<div class="gc-verdict-card"><div class="gc-verdict-head"><span>🥒 피클 최종 결재</span><span class="gc-work-status ' + esc(t.status || "done") + '">' + esc(t.verdictModel || "최종 결론") + '</span></div>';
-        if (t.result) html += '<div class="gc-work-result">' + brainBodyHTML(vParsed.text || t.result) + '</div>';
-        html += '<div class="gc-pickle-worker">담당: ' + esc(t.worker || t.agent || "총괄") + (t.role ? " · " + esc(t.role) : "") + '</div>';
-        if (t.crux) html += '<div class="gc-verdict-crux"><strong>🎯 후속 쟁점:</strong> ' + esc(t.crux) + '</div>';
-        if (t.actionTask) html += '<div class="gc-verdict-task"><strong>📋 추천 실행안:</strong> ' + esc(t.actionTask) + '</div>';
-        html += '</div>';
-      }
-      if (t.review) html += '<div class="gc-work-review"><strong>독립 검증</strong>' + brainBodyHTML(t.review) + '</div>';
-      if (t.status === "done" && t.result) {
-        html += '<div class="gc-work-actions"><button type="button" class="b-act pickle" data-work-dispatch="' + esc(t.id) + '">📋 작업함 등록</button><button type="button" class="b-act" data-work-deeper="' + esc(t.id) + '"' + (workBusy ? " disabled" : "") + '>🔥 심화 재논의</button><button type="button" class="b-act" data-work-save="' + esc(t.id) + '">💾 옵시디언 보관</button></div>';
-      }
-      html += '</section>';
-    });
-    return html + '</div>';
+  /* ── 시간 정렬 키 ──────────────────────────────────────────────
+     시트 CreatedAt("2026-12-02 16:07:00", KST)과 로컬 작업 id(wk-<ms>)를
+     같은 축으로 세워 대화 피드에 시간순으로 섞는다. */
+  function taskStampMs(t) {
+    var s = String((t && t.CreatedAt) || "");
+    var m = s.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5], +(m[6] || 0));
+    var d = Date.parse(s);
+    return isNaN(d) ? 0 : d;
   }
+  function workStampMs(it) {
+    var parts = String((it && it.id) || "").split("-");
+    var n = Number(parts[1]);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function gcFilteredTasks() {
+    if (gcFilter === "jarvis") return tasks.filter(function (t) { return !isPartnerTask(t); });
+    if (gcFilter === "uwon") return tasks.filter(isPartnerTask);
+    if (gcFilter === "done") return tasks.filter(function (t) { return t.Status === "done"; });
+    return tasks;
+  }
+
+  /* 시트에 들어가기 전(전송 중) 말풍선 — 보낸 즉시 대화에 나타난다 */
+  function gcPendingTurnHTML(p) {
+    var partner = p.target === "uwon";
+    var name = partner ? "우현피클" : "자비스";
+    var html = '<section class="gc-turn gc-task-turn gc-pending">';
+    html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(p.text) + '</div><span class="gc-time">' + esc(hhmm()) + " · " + esc(name) + '</span></div>';
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + (partner ? "🩷" : "🤖") + '</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:' + (partner ? "#e88db7" : "#7fd4ff") + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : "작업함 등록 중") + '</span></span>' +
+      '<div class="gc-agent-bubble gc-wait">' + (p.failed ? "작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요." : "작업함에 넣는 중이에요…") +
+      (p.failed ? "" : '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span>') + '</div></div></div>';
+    return html + '</section>';
+  }
+
+  /* 작업함 시트의 한 행 → 지시 말풍선 + 답변 말풍선 */
+  function gcTaskTurnHTML(t) {
+    var partner = isPartnerTask(t);
+    var reply = taskReplyText(t), result = taskResultText(t);
+    var body = reply || result;
+    var name = partner ? "우현피클" : "자비스";
+    var persona = partner ? "#e88db7" : "#7fd4ff";
+    var html = '<section class="gc-turn gc-task-turn" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시와 답변 상세 보기">';
+    html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(taskTitle(t)) + '</div><span class="gc-time">' + esc(fmtTaskTime(t.CreatedAt)) + " · " + esc(name) + '</span></div>';
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + (partner ? "🩷" : "🤖") + '</span><div class="gc-agent-content">';
+    html += '<span class="gc-agent-name" style="color:' + persona + '">' + esc(name) + ' <span>' + esc(statusLabel(t.Status)) + " · " + esc(roomName(t.Room)) + '</span></span>';
+    if (body) {
+      var flat = String(body).replace(/\s+/g, " ").trim();
+      html += '<div class="gc-agent-bubble">' + esc(flat.length > 420 ? flat.slice(0, 420) + "…" : flat) + '</div>';
+      if (result) html += '<button type="button" class="gc-open-result" data-task-open="' + esc(t.Id) + '">📄 결과물 전문 보기</button>';
+    } else if (t.Status === "pending" || t.Status === "running") {
+      html += '<div class="gc-agent-bubble gc-wait">' +
+        esc(partner ? "🩷 우현피클이 확인하면 여기에 답이 도착합니다." : "작업함에 접수됐어요. 처리가 끝나면 답변이 여기로 도착합니다.") +
+        '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
+    } else if (t.Status === "failed") {
+      html += '<div class="gc-agent-bubble gc-wait">처리하지 못했어요. 작업함에서 상태를 확인해 주세요.</div>';
+    } else {
+      html += '<div class="gc-agent-bubble gc-wait">답변 본문이 시트에 저장되지 않았어요.</div>';
+    }
+    return html + '</div></div></section>';
+  }
+
+  /* 비서실 릴레이 숙의 한 건 → 발화 카드 + 🥒 피클 최종 결재 카드 */
+  function gcWorkTurnHTML(t) {
+    var msgs = Array.isArray(t.messages) ? t.messages : [];
+    var html = '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '">' +
+      '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + (t.round > 1 ? " · 🔥 심화 " + t.round : "") + '</span></div>';
+    if (t.worker || t.searchCount || t.obsidianCount) {
+      html += '<div class="gc-meta-badges">';
+      if (t.worker) html += '<span class="gc-meta-badge">👥 ' + esc(t.worker) + '</span>';
+      if (t.searchCount) html += '<span class="gc-meta-badge">📰 웹 ' + t.searchCount + '건</span>';
+      if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + t.obsidianCount + '건</span>';
+      html += '</div>';
+    }
+    if (msgs.length) {
+      html += '<div class="gc-relay-list">';
+      msgs.forEach(function (m) {
+        var meta = BRAIN_MEMBERS.find(function (x) { return x.id === m.speaker; }) || { color: "#8b9bb4", emoji: "🤖" };
+        var parsed = splitModelNotice(m.text || "");
+        var badge = modelLabelHTML(m.text || "", m.model || m.provider || "");
+        html += '<div class="gc-msg-card" style="border-left-color:' + meta.color + '"><div class="gc-msg-head"><strong>' +
+          esc(m.emoji || meta.emoji) + ' ' + esc(m.name || m.speaker) + '</strong><span class="gc-msg-role">' + esc(m.role || "") +
+          '</span><span class="gc-msg-model">' + badge + '</span></div><div class="gc-work-result">' + brainBodyHTML(parsed.text || m.text || "") + '</div></div>';
+      });
+      html += '</div>';
+    }
+    if (t.status === "running") html += '<div class="gc-thinking-row">' + esc(t.thinkingText || "비서실 팀이 의견을 조율 중입니다…") + '</div>';
+    if (t.error) html += '<div class="gc-error">' + esc(t.error) + '</div>';
+    if (t.result || t.status === "done") {
+      var vParsed = splitModelNotice(t.result || "");
+      html += '<div class="gc-verdict-card"><div class="gc-verdict-head"><span>🥒 피클 최종 결재</span><span class="gc-work-status ' + esc(t.status || "done") + '">' + esc(t.verdictModel || "최종 결론") + '</span></div>';
+      if (t.result) html += '<div class="gc-work-result">' + brainBodyHTML(vParsed.text || t.result) + '</div>';
+      html += '<div class="gc-pickle-worker">담당: ' + esc(t.worker || t.agent || "총괄") + (t.role ? " · " + esc(t.role) : "") + '</div>';
+      if (t.crux) html += '<div class="gc-verdict-crux"><strong>🎯 후속 쟁점:</strong> ' + esc(t.crux) + '</div>';
+      if (t.actionTask) html += '<div class="gc-verdict-task"><strong>📋 추천 실행안:</strong> ' + esc(t.actionTask) + '</div>';
+      html += '</div>';
+    }
+    if (t.review) html += '<div class="gc-work-review"><strong>독립 검증</strong>' + brainBodyHTML(t.review) + '</div>';
+    if (t.status === "done" && t.result) {
+      html += '<div class="gc-work-actions"><button type="button" class="b-act pickle" data-work-dispatch="' + esc(t.id) + '">📋 작업함 등록</button>' +
+        '<button type="button" class="b-act" data-work-deeper="' + esc(t.id) + '"' + (workBusy ? " disabled" : "") + '>🔥 심화 재논의</button>' +
+        '<button type="button" class="b-act" data-work-save="' + esc(t.id) + '">💾 옵시디언 보관</button></div>';
+    }
+    return html + '</section>';
+  }
+
+  function gcEmptyHTML() {
+    return '<div class="gc-empty"><div class="gc-empty-icon">🥒</div><strong>피클 비서실이 대기 중입니다.</strong>' +
+      '<p>아래 입력창에서 <b>🤖 자비스</b>·<b>🩷 우현피클</b>을 부르면 작업함에 등록되고, 답변이 이 대화로 돌아옵니다.</p>' +
+      '<p><b>🧠 비서실 브레인</b>을 고르면 담당 비서들이 서로 반박·보완한 뒤 🥒 피클이 최종 결론을 냅니다. (<code>@전원</code>으로 전체회의)</p>' +
+      '<div class="gc-quick"><span>오늘 일정</span><span>증시 브리핑</span><span>블로그 조회수</span><span>광주 날씨</span></div></div>';
+  }
+
+  /* 대화 피드 — 시트 작업(지시→답변)과 비서실 숙의를 시간순으로 합친다 */
+  function gcFeedHTML() {
+    var rows = [];
+    tasks.forEach(function (t) { rows.push({ ts: taskStampMs(t), seq: 1, html: gcTaskTurnHTML(t) }); });
+    pendingChat.forEach(function (p) { rows.push({ ts: p.at, seq: 2, html: gcPendingTurnHTML(p) }); });
+    workItems.forEach(function (it) { rows.push({ ts: workStampMs(it), seq: 3, html: gcWorkTurnHTML(it) }); });
+    if (!rows.length) return gcEmptyHTML();
+    rows.sort(function (a, b) { return (a.ts - b.ts) || (a.seq - b.seq); });
+    if (rows.length > 40) rows = rows.slice(-40);
+    return rows.map(function (r) { return r.html; }).join("");
+  }
+
+  function gcBoardCardHTML(t) {
+    var partner = isPartnerTask(t);
+    var reply = taskReplyText(t), result = taskResultText(t);
+    var preview = String(reply || result || "").replace(/\s+/g, " ").trim();
+    var html = '<article class="gc-task-card ' + esc(t.Status || "pending") + (partner ? " is-partner" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 결과물 상세 보기">';
+    html += '<div class="gc-tc-top"><span class="gc-tc-owner">' + (partner ? "🩷 우현피클" : "🤖 자비스") + '</span>' +
+      '<span class="gc-tc-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
+      '<span class="gc-tc-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span></div>';
+    html += '<p class="gc-tc-title">' + esc(taskTitle(t)) + '</p>';
+    html += preview
+      ? '<p class="gc-tc-reply">' + esc(preview.length > 160 ? preview.slice(0, 160) + "…" : preview) + '</p>'
+      : '<p class="gc-tc-reply muted">' + (t.Status === "done" ? "답변 본문이 시트에 저장되지 않았습니다." : (partner ? "🩷 우현피클 답변 대기 중" : "답변 대기 중")) + '</p>';
+    html += '<div class="gc-tc-foot"><span class="gc-tc-id">#' + esc(t.Id) + " · " + esc(roomName(t.Room)) + '</span>';
+    html += result ? '<button type="button" class="gc-tc-open" data-task-open="' + esc(t.Id) + '">📄 결과물 전문</button>' : '<span class="gc-tc-hint">답변 보기 ›</span>';
+    return html + '</div></article>';
+  }
+
+  function gcBoardHTML() {
+    var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (Number(b.Id) - Number(a.Id)); });
+    if (!list.length) {
+      return '<p class="gc-board-empty">' + (tasks.length ? "이 필터에 해당하는 작업이 없습니다." : "아직 작업함이 비어 있습니다. 왼쪽 대화창에서 지시를 보내 보세요.") + '</p>';
+    }
+    return list.map(gcBoardCardHTML).join("");
+  }
+
+  function gcBoardFiltersHTML() {
+    var jarvis = 0, uwon = 0, done = 0;
+    tasks.forEach(function (t) {
+      if (isPartnerTask(t)) uwon++; else jarvis++;
+      if (t.Status === "done") done++;
+    });
+    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", jarvis], ["uwon", "🩷 우현피클", uwon], ["done", "✅ 완료", done]];
+    return defs.map(function (d) {
+      var on = gcFilter === d[0];
+      return '<button type="button" class="gc-filter' + (on ? " is-on" : "") + '" data-gc-filter="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + ' <b>' + d[2] + '</b></button>';
+    }).join("");
+  }
+
+  function gcStatusText() {
+    if (!tasksLoaded) return tasksFail ? "작업함 연결 지연 · 다시 시도합니다" : "작업함 불러오는 중…";
+    var open = tasks.filter(function (t) { return t.Status === "pending" || t.Status === "running"; }).length;
+    var stamp = tasksStamp();
+    return "작업함 " + tasks.length + "건" + (open ? " · 처리 중 " + open + "건" : " · 대기 없음") + (stamp ? " · " + stamp + " 갱신" : "") + (tasksFail >= 2 ? " · 연결 지연" : "");
+  }
+
+  var GC_OWNER_HINT = {
+    jarvis: "🤖 자비스 · 구글 시트 작업함에 등록하고 처리 결과를 이 대화로 가져옵니다",
+    uwon: "🩷 우현피클 · 우현피클 작업함으로 전달합니다 (자비스는 처리하지 않아요)",
+    brain: "🧠 비서실 브레인 · 8명 릴레이 토론 후 🥒 피클 최종 결재를 바로 받습니다"
+  };
+  var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
 
   function groupChatHTML() {
     var cfg = loadBrainCfg(), st = brainStatusSummary();
-    return '<div class="p-head gc-head"><span class="p-avatar gc-room-avatar">🥒</span><div class="p-title"><h2>피클 비서</h2><p>피클에게 직접 지시하고 답변받기</p></div><div class="b-head-actions"><button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기">🧹</button><button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 설정">⚙️</button><button class="p-close" id="p-close" type="button">✕</button></div></div>' +
-      '<div class="gc-room-status"><span class="live-dot"></span>' + esc(st.label) + ' · 비서실 연쇄 숙의</div><div class="gc-workflow"><span>안건 접수</span><i>→</i><span>비서 릴레이 토론</span><i>→</i><span>🥒 피클 최종 결재</span></div>' +
-      '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>' +
-      '<div class="gc-work-hint">피클에게 안건을 주시면 정예 비서 TF가 서로 반박·보완하고 피클이 최종 결재를 내립니다. (<code>@전원</code>으로 전체회의)</div><div id="b-thread-wrap">' + groupChatThreadHTML() + '</div>';
+    var html = '<div class="gc-shell" data-gc-tab="' + esc(gcTab) + '">';
+    html += '<div class="p-head gc-head gc-app-bar"><span class="p-avatar gc-room-avatar">🥒</span>' +
+      '<div class="p-title"><h2>피클 비서<span class="gc-live" aria-hidden="true"><i></i>LIVE</span></h2>' +
+      '<p>피클에게 직접 지시하고 답변받기 · 작업함 결과물 실시간 관제</p></div>' +
+      '<div class="gc-app-actions">' +
+      '<button type="button" class="b-icon-btn" id="gc-refresh" title="작업함 새로고침" aria-label="작업함 새로고침">⟳</button>' +
+      '<button type="button" class="b-icon-btn" id="b-clear-btn" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>' +
+      '<button type="button" class="b-icon-btn" id="b-cfg-btn" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>' +
+      '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
+    html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
+      '<span class="gc-workflow"><span>안건 접수</span><i>→</i><span>비서 릴레이 토론</span><i>→</i><span>🥒 피클 최종 결재</span></span></div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN<input id="b-pin" type="password" value="' + esc(cfg.pin) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
+    html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 화면 전환">' +
+      '<button type="button" role="tab" class="gc-subtab' + (gcTab === "chat" ? " is-on" : "") + '" data-gc-tab-btn="chat" aria-selected="' + (gcTab === "chat" ? "true" : "false") + '">💬 피클 대화</button>' +
+      '<button type="button" role="tab" class="gc-subtab' + (gcTab === "board" ? " is-on" : "") + '" data-gc-tab-btn="board" aria-selected="' + (gcTab === "board" ? "true" : "false") + '">📋 작업함 결과물 <b id="gc-board-count">' + tasks.length + '</b></button></div>';
+    html += '<div class="gc-split-layout">';
+    html += '<section class="gc-chat-col" aria-label="피클 대화 피드">';
+    html += '<div class="gc-feed" id="gc-feed"><div class="gc-thread-list" id="b-thread-wrap">' + gcFeedHTML() + '</div></div>';
+    html += '<div class="gc-composer">';
+    html += '<div class="gc-targets" role="group" aria-label="지시 대상 선택">';
+    [["jarvis", "🤖 자비스"], ["uwon", "🩷 우현피클"], ["brain", "🧠 비서실 브레인"]].forEach(function (d) {
+      var on = gcOwner === d[0];
+      html += '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-owner="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + '</button>';
+    });
+    html += '</div><form class="gc-input-row" id="gc-form" autocomplete="off">' +
+      '<label class="sr" for="gc-input">피클에게 보낼 메시지</label>' +
+      '<textarea id="gc-input" rows="1" maxlength="1000" placeholder="' + esc(gcOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요." : gcOwner === "brain" ? "🧠 비서실에 물어볼 안건을 적어 주세요." : "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.") + '"></textarea>' +
+      '<button type="submit" id="gc-send">전송</button></form>' +
+      '<p class="gc-hint" id="gc-hint">' + esc(GC_OWNER_HINT[gcOwner] || GC_OWNER_HINT.jarvis) + '</p>' +
+      '<div class="gc-chips" id="gc-chips" role="group" aria-label="빠른 요청">' +
+      GC_CHIPS.map(function (c) { return '<button type="button" class="gc-chip" data-gc-chip="' + esc(c) + '">' + esc(c) + '</button>'; }).join("") + '</div>';
+    html += '</div></section>';
+    html += '<section class="gc-board-col" aria-label="작업함 결과물">';
+    html += '<div class="gc-board-head"><h3>📋 작업함 결과물 <span id="gc-board-total">' + tasks.length + '</span></h3>' +
+      '<button type="button" class="gc-board-refresh" id="gc-board-refresh">⟳ 새로고침</button></div>';
+    html += '<div class="gc-board-filters" id="gc-board-filters">' + gcBoardFiltersHTML() + '</div>';
+    html += '<div class="gc-board-list" id="gc-board-list">' + gcBoardHTML() + '</div>';
+    html += '<p class="gc-board-foot" id="gc-board-foot">' + esc(tasksFootText()) + '</p>';
+    html += '</section></div>';
+    return html + '</div>';
+  }
+
+  /* 화면 전체를 다시 그리지 않고 피드·보드만 갱신한다(입력 중인 초안 보존) */
+  function gcPaint() {
+    if (!sel || sel.type !== "groupchat") return;
+    var feedBox = document.getElementById("gc-feed");
+    var near = feedBox ? (feedBox.scrollHeight - feedBox.scrollTop - feedBox.clientHeight < 140) : true;
+    var thread = document.getElementById("b-thread-wrap");
+    if (thread) { thread.innerHTML = gcFeedHTML(); bindTaskRows(thread); }
+    var board = document.getElementById("gc-board-list");
+    if (board) { board.innerHTML = gcBoardHTML(); bindTaskRows(board); }
+    var filt = document.getElementById("gc-board-filters");
+    if (filt) { filt.innerHTML = gcBoardFiltersHTML(); bindGcFilterButtons(filt); }
+    var st = document.getElementById("gc-status");
+    if (st) st.innerHTML = '<span class="live-dot"></span>' + esc(gcStatusText());
+    var tot = document.getElementById("gc-board-total"), cnt = document.getElementById("gc-board-count");
+    if (tot) tot.textContent = tasks.length;
+    if (cnt) cnt.textContent = tasks.length;
+    var foot = document.getElementById("gc-board-foot");
+    if (foot) foot.textContent = tasksFootText();
+    if (feedBox && near) feedBox.scrollTop = feedBox.scrollHeight;
+  }
+
+  function paintGcOwnerUI() {
+    var pills = document.querySelectorAll("[data-gc-owner]");
+    for (var i = 0; i < pills.length; i++) {
+      var on = pills[i].getAttribute("data-gc-owner") === gcOwner;
+      pills[i].classList.toggle("is-on", on);
+      pills[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var hint = document.getElementById("gc-hint");
+    if (hint) hint.textContent = GC_OWNER_HINT[gcOwner] || GC_OWNER_HINT.jarvis;
+    var field = document.getElementById("gc-input");
+    if (field) {
+      field.placeholder = gcOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
+        : gcOwner === "brain" ? "🧠 비서실에 물어볼 안건을 적어 주세요."
+        : "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.";
+    }
+  }
+
+  function setGcOwner(next) {
+    if (next !== "jarvis" && next !== "uwon" && next !== "brain") return;
+    gcOwner = next;
+    if (next === "jarvis" || next === "uwon") {
+      taskOwner = next;
+      try { localStorage.setItem(TASK_OWNER_KEY, next); } catch (e) {}
+      if (cmdOwnerHint) paintOwnerUI();
+    }
+    paintGcOwnerUI();
+  }
+
+  function setGcTab(next) {
+    gcTab = next === "board" ? "board" : "chat";
+    var shell = document.querySelector(".gc-shell");
+    if (shell) shell.setAttribute("data-gc-tab", gcTab);
+    var tabs = document.querySelectorAll("[data-gc-tab-btn]");
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute("data-gc-tab-btn") === gcTab;
+      tabs[i].classList.toggle("is-on", on);
+      tabs[i].setAttribute("aria-selected", on ? "true" : "false");
+    }
+    if (gcTab === "chat") {
+      var feedBox = document.getElementById("gc-feed");
+      if (feedBox) setTimeout(function () { feedBox.scrollTop = feedBox.scrollHeight; }, 20);
+      var field = document.getElementById("gc-input");
+      if (field) field.focus();
+    }
+  }
+
+  function bindGcFilterButtons(root) {
+    if (!root) return;
+    var btns = root.querySelectorAll("[data-gc-filter]");
+    for (var i = 0; i < btns.length; i++) {
+      (function (el) {
+        el.addEventListener("click", function () {
+          var v = el.getAttribute("data-gc-filter");
+          gcFilter = (v === "jarvis" || v === "uwon" || v === "done") ? v : "all";
+          gcPaint();
+          blip(720, 0.04);
+        });
+      })(btns[i]);
+    }
+  }
+
+  /* 시트 작업함에 넣는 낙관적 말풍선 — 실패하면 그 자리에서 실패로 바꾼다 */
+  function gcSendMessage(raw) {
+    var text = String(raw || "").trim();
+    if (!text) return;
+    if (gcOwner === "brain") {
+      askWork(text);
+      return;
+    }
+    var partner = gcOwner === "uwon";
+    var rule = matchRule(text);
+    var item = {
+      id: "gcp-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+      text: text, target: gcOwner, at: Date.now(), failed: false
+    };
+    pendingChat.push(item);
+    if (pendingChat.length > 6) pendingChat.shift();
+    gcPaint();
+    var feedBox = document.getElementById("gc-feed");
+    if (feedBox) feedBox.scrollTop = feedBox.scrollHeight;
+    postTask(partner ? PARTNER_TAG + " " + text : text, rule.room, function (ok) {
+      if (!ok) {
+        item.failed = true;
+        addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
+        pushToast("작업함 전송 실패 · 연결을 확인해 주세요");
+        gcPaint();
+        return;
+      }
+      addLive(partner ? "🩷 우현피클 작업함에 접수됨 (처리 대기 중)" : "작업함에 접수됨 (처리 대기 중)", "task");
+      pushToast(partner ? "🩷 우현피클에게 전달했어요 · 답변이 오면 이 대화에 표시됩니다" : "작업함에 접수했어요 · 답변이 오면 이 대화에 표시됩니다");
+      loadTasks();
+      setTimeout(function () { loadTasks(); }, 4000);
+      setTimeout(function () { loadTasks(); }, 15000);
+    });
+  }
+
+  /* 시트에 같은 지시 행이 나타나면 전송 중 말풍선을 걷어 낸다 */
+  function reconcilePendingChat() {
+    if (!pendingChat.length) return;
+    var now = Date.now();
+    pendingChat = pendingChat.filter(function (p) {
+      if (p.failed) return now - p.at < 45000;
+      var want = p.text.replace(/\s+/g, " ").trim();
+      var partner = p.target === "uwon";
+      for (var i = 0; i < tasks.length; i++) {
+        var t = tasks[i];
+        if (isPartnerTask(t) !== partner) continue;
+        if (taskTitle(t).replace(/\s+/g, " ").trim() === want) return false;
+      }
+      return now - p.at < 180000;
+    });
+  }
+
+  function gcAutoGrow(field) {
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = Math.min(110, field.scrollHeight) + "px";
+  }
+
+  function bindGroupChatEvents() {
+    var closeBtn = document.getElementById("gc-close");
+    if (closeBtn) closeBtn.addEventListener("click", function () { showScreen("dashboard"); blip(660, 0.04); });
+
+    function refreshBoard() {
+      var rb = document.getElementById("gc-board-refresh");
+      if (rb) { rb.disabled = true; rb.textContent = "갱신 중…"; }
+      loadTasks(function () {
+        if (rb) { rb.disabled = false; rb.textContent = "⟳ 새로고침"; }
+        gcPaint();
+      });
+      blip(720, 0.04);
+    }
+    var gcRefresh = document.getElementById("gc-refresh");
+    if (gcRefresh) gcRefresh.addEventListener("click", refreshBoard);
+    var boardRefresh = document.getElementById("gc-board-refresh");
+    if (boardRefresh) boardRefresh.addEventListener("click", refreshBoard);
+
+    var form = document.getElementById("gc-form");
+    var field = document.getElementById("gc-input");
+    if (form && field) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var v = field.value;
+        if (!v.trim()) { field.focus(); return; }
+        field.value = "";
+        gcAutoGrow(field);
+        gcSendMessage(v);
+        blip(820, 0.05);
+      });
+      field.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+          ev.preventDefault();
+          if (field.value.trim()) form.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
+      });
+      field.addEventListener("input", function () { gcAutoGrow(field); });
+    }
+
+    var chips = document.querySelectorAll("[data-gc-chip]");
+    for (var i = 0; i < chips.length; i++) {
+      (function (b) {
+        b.addEventListener("click", function () {
+          var v = b.getAttribute("data-gc-chip");
+          gcSendMessage(v);
+          blip(820, 0.05);
+        });
+      })(chips[i]);
+    }
+
+    var pills = document.querySelectorAll("[data-gc-owner]");
+    for (var j = 0; j < pills.length; j++) {
+      (function (b) {
+        b.addEventListener("click", function () {
+          setGcOwner(b.getAttribute("data-gc-owner"));
+          if (field) field.focus();
+          blip(760, 0.04);
+        });
+      })(pills[j]);
+    }
+
+    var tabs = document.querySelectorAll("[data-gc-tab-btn]");
+    for (var k = 0; k < tabs.length; k++) {
+      (function (b) {
+        b.addEventListener("click", function () {
+          setGcTab(b.getAttribute("data-gc-tab-btn"));
+          blip(700, 0.04);
+        });
+      })(tabs[k]);
+    }
+
+    bindGcFilterButtons(document.getElementById("gc-board-filters"));
+
+    /* ⚙️ 연결 설정 · 🧹 대화 비우기 — 브레인 패널과 같은 동작 */
+    var cfgBtn = document.getElementById("b-cfg-btn");
+    if (cfgBtn) cfgBtn.addEventListener("click", function () {
+      brainCfgOpen = !brainCfgOpen;
+      var box = document.getElementById("b-cfg-box");
+      if (box) box.hidden = !brainCfgOpen;
+    });
+    var clearBtn = document.getElementById("b-clear-btn");
+    if (clearBtn) clearBtn.addEventListener("click", function () {
+      if (workBusy) { pushToast("업무 처리 중에는 기록을 비울 수 없습니다"); return; }
+      workItems = [];
+      saveWorkItems();
+      gcPaint();
+      pushToast("업무 기록을 비웠습니다.");
+    });
+    var saveCfgBtn = document.getElementById("b-cfg-save");
+    if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
+      var urlEl = document.getElementById("b-api-url");
+      var pinEl = document.getElementById("b-pin");
+      var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
+      var nextPin = pinEl ? pinEl.value.trim() : "";
+      saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
+      pushToast("연결 테스트 중…");
+      pingBrainStatus(function (ok, st) {
+        if (ok && st.pinValid) {
+          brainCfgOpen = false;
+          var box = document.getElementById("b-cfg-box");
+          if (box) box.hidden = true;
+          pushToast("✅ 브레인 서버 연결 확인!");
+        } else if (ok && !st.pinValid) {
+          pushToast("⚠ PIN이 일치하지 않습니다");
+        } else {
+          pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
+        }
+      });
+    });
+    var resetCfgBtn = document.getElementById("b-cfg-reset");
+    if (resetCfgBtn) resetCfgBtn.addEventListener("click", function () {
+      var urlEl = document.getElementById("b-api-url");
+      if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
+    });
+
+    bindBrainActButtons(panelBody);
+    bindWorkButtons(panelBody || panel);
+    gcAutoGrow(field);
+
+    var feedBox = document.getElementById("gc-feed");
+    if (feedBox) setTimeout(function () { feedBox.scrollTop = feedBox.scrollHeight; }, 20);
   }
 
   function findTurnById(id) {
@@ -4660,7 +5128,9 @@
   }
 
   function refreshBrainPanel() {
-    if (!sel || (sel.type !== "brain" && sel.type !== "groupchat")) return;
+    if (!sel) return;
+    if (sel.type === "groupchat") { gcPaint(); return; }
+    if (sel.type !== "brain") return;
     var wrap = document.getElementById("b-thread-wrap");
     if (!wrap) { renderPanel(); return; }
     var inner = panel.querySelector(".panel-inner") || panel;
@@ -4673,7 +5143,7 @@
     }
     var cfgBox = document.getElementById("b-cfg-box");
     if (cfgBox) cfgBox.hidden = !brainCfgOpen;
-    wrap.innerHTML = sel.type === "groupchat" ? groupChatThreadHTML() : brainThreadHTML();
+    wrap.innerHTML = brainThreadHTML();
     bindBrainActButtons(wrap);
     bindWorkButtons(wrap);
     if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
@@ -6293,6 +6763,11 @@
       }
     }
     if (cmdOwnerHint) cmdOwnerHint.textContent = OWNER_HINT[taskOwner] || OWNER_HINT.jarvis;
+    /* 피클 대화 입력창의 대상 토글도 같이 맞춘다(브레인을 고른 상태는 건드리지 않는다) */
+    if (gcOwner !== "brain" && gcOwner !== taskOwner) {
+      gcOwner = taskOwner;
+      paintGcOwnerUI();
+    }
     if (input) {
       input.placeholder = taskOwner === "uwon"
         ? "🩷 우현피클에게 맡길 일을 적어 주세요."
