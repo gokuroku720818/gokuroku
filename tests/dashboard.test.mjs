@@ -32,10 +32,12 @@ test("대시보드 KPI·위젯 자리가 index.html에 모두 있다", () => {
     "dash-trend", "dash-top-posts", "dash-rankings", "dash-shorts", "dash-yt-meta",
     "dash-indices", "dash-watchlist", "dash-market-summary",
     "dash-open-tasks", "dash-routine-list",
-    "dash-tasks-btn", "dash-map-btn", "dash-brain-btn",
-    "home-map-btn", "home-return-btn"
+    "dash-tasks-btn", "dash-brain-btn", "home-work-btn", "home-news-btn"
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} 가 index.html에 없습니다`);
+  }
+  for (const screen of ["dashboard", "chat", "news"]) {
+    assert.match(html, new RegExp(`data-screen="${screen}"`), `${screen} 화면 버튼이 없습니다`);
   }
 });
 
@@ -45,17 +47,15 @@ test("홍보 문구형 업무 홈(접수·배정·실행·검증)은 남아 있�
   assert.doesNotMatch(html, /시키신 일을 끝내는 비서실/);
 });
 
-test("기본 화면은 대시보드이고 오피스 맵은 버튼으로 전환한다", () => {
+test("기본 화면은 대시보드이며 대화·뉴스는 독립 화면으로 전환한다", () => {
   assert.match(html, /<html[^>]*data-view="dash"/);
-  const map = bodyOf(app, "function showOfficeMap(");
-  assert.match(map, /dataset\.view = "map"/);
-  assert.match(map, /workHome\.hidden = true/);
-  assert.match(map, /classList\.add\("expanded"\)/);
-  const back = bodyOf(app, "function showDashboard(");
-  assert.match(back, /dataset\.view = "dash"/);
-  assert.match(back, /workHome\.hidden = false/);
-  /* hidden 속성이 .work-home.dash{display:flex} 에 지면 맵 전환이 화면에서 사라진다(회귀 방지) */
-  assert.match(css, /\.work-home\[hidden\]\s*\{\s*display:\s*none !important;\s*\}/);
+  assert.match(app, /function showScreen\(name\)/);
+  assert.match(app, /root\.dataset\.view=name==="chat"\?"chat":name==="news"\?"news":"dash"/);
+  assert.match(html, /id="stage"[^>]*class="stage legacy-render-host"/);
+  assert.match(css, /\.stage\.legacy-render-host\s*\{/);
+  assert.match(css, /html\[data-view="chat"\] #work-home/);
+  assert.match(css, /html\[data-view="news"\] #dash-news/);
+  assert.doesNotMatch(html, /id="(?:dash-map-btn|home-map-btn|home-return-btn)"/);
 });
 
 test("현황을 새로 받으면 대시보드도 다시 그린다", () => {
