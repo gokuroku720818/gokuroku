@@ -193,7 +193,7 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       });
     }
   });
-  await page.route("https://ai-debate-room-lm4j.onrender.com/**", async route => {
+  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
     const req = route.request();
     const pathname = new URL(req.url()).pathname;
     if (pathname.endsWith("/api/office/council")) {
@@ -541,7 +541,7 @@ test("unified work endpoint failure shows an error instead of false success", as
   const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
-    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/council", async route => {
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
       await route.fulfill({
         status: 503,
         contentType: "application/json; charset=utf-8",
@@ -572,7 +572,7 @@ test("all chat input streams relay messages, final verdict, and dispatches actio
     await unlockPage(page);
     const requests = [];
     const sheetPosts = [];
-    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/council", async route => {
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
       requests.push(JSON.parse(route.request().postData() || "{}"));
       await route.fallback();
     });
@@ -657,7 +657,7 @@ test("끊긴 업무 스트림은 실패로 정리되고 다음 지시를 막지 
   try {
     await unlockPage(page);
     let councilCalls = 0;
-    await page.route("https://ai-debate-room-lm4j.onrender.com/api/office/council", async route => {
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
       councilCalls += 1;
       /* 첫 요청은 verdict/done 없이 스트림이 끝난다 — 예전에는 workBusy가
          running에 잠긴 채 남아 다음 지시가 "업무 처리 중"으로 막혔다. */
@@ -757,7 +757,7 @@ test("brain PIN and history migrate to sessionStorage and clear on lock", async 
       if (!sessionStorage.getItem("__seeded")) {
         sessionStorage.setItem("__seeded", "1");
         localStorage.setItem("jabis-office-brain-cfg-v1", JSON.stringify({
-          apiUrl: "https://ai-debate-room-lm4j.onrender.com",
+          apiUrl: "https://ai-debate-room-us.onrender.com",
           pin: "secret-pin"
         }));
         localStorage.setItem("jabis-office-brain-hist-v1", JSON.stringify([

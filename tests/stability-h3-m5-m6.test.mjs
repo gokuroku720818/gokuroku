@@ -121,7 +121,7 @@ async function mockRoutes(page, options = {}) {
     if (cb) await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: `${cb}(${json});` });
     else await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" }, body: json });
   });
-  await page.route("https://ai-debate-room-lm4j.onrender.com/**", route => {
+  await page.route("https://ai-debate-room-us.onrender.com/**", route => {
     const pathname = new URL(route.request().url()).pathname;
     if (options.hangMarket && pathname.endsWith("/api/office/market-quotes")) {
       /* 응답도 없고 끊지도 않는 서버 — 타임아웃이 없으면 버튼이 영구 잠긴다(M-3) */

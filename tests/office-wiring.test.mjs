@@ -79,6 +79,20 @@ test("배포마다 앱 스크립트 버전과 서비스워커 캐시 이름을 �
   assert.match(sw, /var CACHE = CACHE_PREFIX \+ "v\d+";/);
 });
 
+test("브레인 서버 기본 주소는 app.js·index.html이 같고 옛 주소는 자동 이관한다", () => {
+  const appDefault = app.match(/var DEFAULT_BRAIN_API = "([^"]+)"/);
+  const htmlDefault = html.match(/var API = "([^"]+)"/);
+  assert.ok(appDefault, "app.js에서 DEFAULT_BRAIN_API를 찾지 못했습니다");
+  assert.ok(htmlDefault, "index.html에서 브레인 API 상수를 찾지 못했습니다");
+  assert.equal(appDefault[1], htmlDefault[1], "app.js와 index.html의 기본 서버 주소가 다릅니다");
+  assert.match(appDefault[1], /^https:\/\/[a-z0-9-]+\.onrender\.com$/, "기본 주소가 onrender.com HTTPS 주소가 아닙니다");
+  const legacy = app.match(/var LEGACY_BRAIN_APIS = \[([^\]]+)\]/);
+  assert.ok(legacy, "LEGACY_BRAIN_APIS를 찾지 못했습니다");
+  assert.ok(!legacy[1].includes(appDefault[1]), "현재 기본 주소가 옛 주소 목록에 들어 있습니다");
+  assert.ok(legacy[1].includes("https://ai-debate-room-lm4j.onrender.com"),
+    "싱가포르 시절 주소가 옛 주소 목록에 있어야 저장된 설정이 새 주소로 이관됩니다");
+});
+
 test("drawAvatar3D 내부 그라디언트는 매 프레임 addColorStop을 누적하지 않는다", () => {
   const drawBody = bodyOf(app, "function drawAvatar3D(");
   assert.match(app, /function addStops\(/);
