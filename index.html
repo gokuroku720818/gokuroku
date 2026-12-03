@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc45" />
+<link rel="stylesheet" href="styles.css?v=20261204gc46" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -211,6 +211,16 @@
         </div>
         <p class="dash-foot">보관한 업무 <strong id="work-home-count">0</strong>건 · <span id="dash-foot-note">비식별 정보만 표시합니다</span></p>
       </section>
+
+      <section class="dash-card" id="dash-briefings" aria-labelledby="dash-briefings-title">
+        <header class="dash-card-head">
+          <h2 id="dash-briefings-title">🗞️ 지난 브리핑</h2>
+          <div class="dash-market-actions"><span class="dash-tag" id="dash-brief-tag">—</span><button type="button" class="dash-market-refresh" id="dash-brief-refresh">⟳</button></div>
+        </header>
+        <div class="brief-dates" id="dash-brief-dates" role="group" aria-label="브리핑 날짜"></div>
+        <div class="brief-body" id="dash-brief-body" aria-live="polite"><p class="dash-empty">아카이브를 확인하고 있습니다…</p></div>
+        <p class="dash-foot" id="dash-brief-note">옵시디언 볼트 아카이브 · 매일 08:00 모닝 브리핑</p>
+      </section>
     </div>
   </section>
       <section class="dash-card news-board" id="dash-news" aria-labelledby="dash-news-title">
@@ -349,7 +359,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc45"></script>
+<script src="app.js?v=20261204gc46"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
