@@ -979,6 +979,72 @@ test("tasks panel keeps the last success time and reports a stalled connection a
   }
 });
 
+test("작업함 담당 필터가 비었을 때 '작업 없음'이라고 잘못 알리지 않는다", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    /* 픽스처에는 자비스 작업 1건뿐 — 릴레이 필터는 0건이다. */
+    await page.click('#panel-body [data-task-filter="relay"]');
+    await page.waitForSelector('#panel-body [data-task-filter="relay"].is-on');
+    const all = await page.textContent('#panel-body [data-task-filter="all"]');
+    assert.match(all, /1/, "전체 건수는 그대로 보여야 합니다");
+    const relay = await page.textContent('#panel-body [data-task-filter="relay"]');
+    assert.match(relay, /0/);
+    const body = await page.textContent("#panel-body");
+    assert.match(body, /이 담당의 처리 중 작업은 없습니다/, body.slice(0, 400));
+    assert.match(body, /이 담당의 완료된 작업은 없습니다/);
+    /* 진짜 작업이 없을 때(전체)의 문구는 그대로 남는다 */
+    assert.doesNotMatch(body, /완료된 작업이 아직 없습니다/);
+    await page.click('#panel-body [data-task-filter="all"]');
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("대시보드 수동 새로고침은 실제 결과대로 알린다 — 실패를 '갱신했습니다'라고 하지 않는다", async () => {
+  const { context, page, errors } = await openContext();
+  try {
+    await unlockPage(page);
+    await page.waitForSelector("#dash-refresh-btn");
+    const before = await page.textContent("#dash-open-count");
+
+    /* 현황(status.enc.json)과 작업함(Apps Script)을 모두 실패시킨다. */
+    const failStatus = route => route.fulfill({
+      status: 500, contentType: "application/json; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: false })
+    });
+    await page.route("**/data/status.enc.json*", failStatus);
+    await page.route("https://script.google.com/**", failStatus);
+
+    await page.click("#dash-refresh-btn");
+    /* 실패는 토스트가 아니라 피드에도 남는다 — 시세 토스트에 덮여도 사라지지 않는 신호. */
+    await page.waitForFunction(
+      () => /새로고침 일부 실패/.test(document.getElementById("live-log").textContent),
+      null, { timeout: 8000 }
+    );
+    const feed = await page.textContent("#live-log");
+    assert.match(feed, /현황/);
+    assert.match(feed, /작업함/);
+
+    /* 거짓 성공 문구를 쓰지 않는다 */
+    const toast = await page.textContent("#toast");
+    assert.doesNotMatch(toast, /대시보드 · 작업함 · 시세를 갱신했습니다/, toast);
+
+    /* 실패한 새로고침이 기존 KPI 값을 지우지 않는다(마지막 값 유지) */
+    assert.equal(await page.textContent("#dash-open-count"), before);
+
+    /* 버튼은 다시 눌릴 수 있는 상태로 풀린다 */
+    await page.waitForFunction(() => !document.getElementById("dash-refresh-btn").disabled, null, { timeout: 8000 });
+    assert.deepEqual(errors.filter(message => !/status of 500/.test(message)), []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("작업함 읽기는 스크립트가 알려 오면 비밀번호를 URL에 싣지 않고 POST 본문으로 보낸다 (M3)", async () => {
   const { context, page, errors, seen } = await openContext(undefined, [], { readViaPost: true });
   try {
