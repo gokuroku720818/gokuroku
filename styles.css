@@ -1597,17 +1597,24 @@ html[data-view="dash"] #dash-news{display:none!important}
 html[data-view="news"] #work-home{display:none!important}
 html[data-view="news"] #dash-news{display:block!important;flex:1 1 auto;min-height:0;overflow:auto}
 html[data-view="news"] .stage-wrap{display:block;overflow:auto}
-html[data-view="chat"] #work-home,html[data-view="chat"] #dash-news{display:none!important}
+html[data-view="chat"] #work-home,html[data-view="chat"] #dash-news,html[data-view="kakao"] #work-home,html[data-view="kakao"] #dash-news{display:none!important}
 html[data-view="chat"] .stage-wrap{display:block!important;min-height:0} html[data-view="chat"] .live{display:none!important}
+html[data-view="kakao"] .stage-wrap{display:block!important;min-height:0} html[data-view="kakao"] .live{display:none!important}
 html[data-view="chat"] .panel{position:fixed;inset:var(--chrome-h,112px) 12px 12px;z-index:20;width:auto;max-width:none;max-height:none;border-radius:14px;transform:none!important;visibility:visible;display:flex!important;overflow:hidden}
+html[data-view="kakao"] .panel{position:fixed;inset:var(--chrome-h,112px) 12px 12px;z-index:20;width:auto;max-width:none;max-height:none;border-radius:14px;transform:none!important;visibility:visible;display:flex!important;overflow:hidden}
 html[data-view="chat"] .panel::before{display:none}
+html[data-view="kakao"] .panel::before{display:none}
 html[data-view="chat"] .panel-inner{display:flex;flex-direction:column;width:100%;max-width:1240px;height:100%;margin:0 auto;padding:10px 12px 12px;overflow:hidden}
+html[data-view="kakao"] .panel-inner{display:flex;flex-direction:column;width:100%;max-width:1240px;height:100%;margin:0 auto;padding:10px 12px 12px;overflow:hidden}
 /* U-3 — 피클 대화 화면에서는 패널이 화면을 채운다. 모바일 max-height(78%) 때문에
    하단이 비어 보이던 자리를 없엔다. */
 html[data-view="chat"] .panel.brain-wide { max-height: none; }
+html[data-view="kakao"] .panel.brain-wide { max-height: none; }
 html[data-view="chat"] .cmd,html[data-view="chat"] .mstatus{display:none!important}
+html[data-view="kakao"] .cmd,html[data-view="kakao"] .mstatus{display:none!important}
 html[data-view="chat"] .backdrop{display:none!important}
-@media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:var(--chrome-h,106px) 6px 6px}}
+html[data-view="kakao"] .backdrop{display:none!important}
+@media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:var(--chrome-h,106px) 6px 6px}html[data-view="kakao"] .panel{inset:var(--chrome-h,106px) 6px 6px}}
 
 
 /* 화면 분리 UI의 내부 렌더러 호스트: 앱의 기존 캔버스 루프만 유지하고 맵은 노출하지 않는다. */
@@ -2034,6 +2041,7 @@ html[data-layout="mobile"] .gc-subbar .gc-workflow { display: none; }
 html[data-layout="mobile"] .gc-app-bar .p-title p { font-size: 10px; }
 html[data-layout="mobile"] .gc-target { font-size: 10px; padding: 4px 8px; }
 html[data-layout="mobile"][data-view="chat"] .panel-inner { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+html[data-layout="mobile"][data-view="kakao"] .panel-inner { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
 html[data-layout="mobile"] .gc-app-bar .p-avatar { width: 38px; height: 38px; font-size: 20px; }
 @media (max-width: 600px) {
   .gc-board-head { padding: 9px 10px 5px; }
@@ -2145,4 +2153,111 @@ html[data-layout="mobile"] #group-chat-btn { display: none; }
 @media (max-width: 600px) {
   .gc-subbar .gc-workflow { gap: 4px; font-size: 9px; }
   .gc-work-card { padding: 9px; }
+}
+
+/* =========================================================
+   💬 카톡 탭 (카카오톡 브릿지) — 방 목록 + 말풍선 대화 (2026-12-03)
+   데스크톱 2단 · 모바일 목록↔대화 전환. 색·간격은 기존 변수만 쓴다.
+   ========================================================= */
+
+.panel-inner.b-panel > .kt-shell { flex: 1 1 auto; min-height: 0; }
+.kt-shell { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
+.kt-head { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 4px 2px 8px; border-bottom: 1px solid var(--line); }
+.kt-logo { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; font-size: 20px; background: linear-gradient(160deg, #fbe34a22, #7fd4ff18); border: 1px solid var(--line); }
+.kt-head-t { min-width: 0; flex: 1 1 auto; }
+.kt-head-t h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 16px; }
+.kt-head-t p { margin: 2px 0 0; color: var(--muted); font-size: 10.5px; }
+.kt-chip { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); font-size: 10px; font-weight: 600; }
+.kt-chip.is-error { border-color: #c0564f; color: #ff9a9a; }
+.kt-head-actions { display: flex; align-items: center; gap: 6px; }
+
+.kt-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 288px minmax(0, 1fr); gap: 10px; }
+.kt-rooms-col { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.kt-search { flex: 0 0 auto; padding: 8px 8px 6px; border-bottom: 1px solid var(--line); }
+.kt-search input { width: 100%; min-height: 38px; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .04); color: var(--text); font: inherit; font-size: 12.5px; }
+.kt-search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kt-rooms { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; }
+.kt-rooms::-webkit-scrollbar, .kt-thread::-webkit-scrollbar { width: 8px; }
+.kt-rooms::-webkit-scrollbar-thumb, .kt-thread::-webkit-scrollbar-thumb { background: #2a3a4d; border-radius: 8px; }
+
+.kt-room { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 56px; padding: 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.kt-room:hover { background: rgba(255, 255, 255, .05); }
+.kt-room.is-on { background: rgba(127, 212, 255, .12); border-color: rgba(127, 212, 255, .45); }
+.kt-room-face { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: var(--card-2); font-size: 15px; }
+.kt-room-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kt-room-main strong { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kt-room-main em { font-style: normal; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kt-room-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.kt-room-meta time { color: var(--muted-2); font-size: 9.5px; font-family: var(--mono); }
+.kt-badge { min-width: 17px; padding: 1px 5px; border-radius: 999px; background: #e8564f; color: #fff; font-size: 9.5px; font-weight: 800; text-align: center; }
+
+.kt-chat-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.kt-room-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(255, 255, 255, .03), transparent); }
+.kt-back { display: none; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .05); color: var(--text); font-size: 16px; cursor: pointer; }
+.kt-room-title { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
+.kt-room-title strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kt-room-title span { color: var(--muted-2); font-size: 10px; }
+.kt-star { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .05); color: var(--warn); font-size: 16px; cursor: pointer; line-height: 1; }
+.kt-sum-btn { min-height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid rgba(127, 212, 255, .45); background: rgba(127, 212, 255, .10); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.kt-star:disabled, .kt-sum-btn:disabled { opacity: .45; cursor: default; }
+
+.kt-sum { flex: 0 0 auto; padding: 0; }
+.kt-sum:empty { display: none; }
+.kt-sum-card { margin: 8px 10px 0; padding: 10px 12px; border: 1px solid rgba(127, 212, 255, .35); border-left: 3px solid var(--accent); border-radius: 10px; background: linear-gradient(180deg, rgba(127, 212, 255, .07), transparent); max-height: 32vh; overflow-y: auto; }
+.kt-sum-card.busy { color: var(--muted); font-size: 11.5px; }
+.kt-sum-card.busy p { margin: 0; }
+.kt-sum-card header { display: flex; align-items: baseline; gap: 7px; margin-bottom: 5px; }
+.kt-sum-card header strong { font-size: 12px; color: var(--accent); }
+.kt-sum-card header span { color: var(--muted-2); font-size: 9.5px; }
+.kt-sum-card header button { margin-left: auto; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.kt-sum-card div { font-size: 12px; line-height: 1.6; }
+.kt-sum-card p { margin: 0 0 5px; }
+.kt-sum-card p:last-child { margin-bottom: 0; }
+
+.kt-thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 7px; scrollbar-width: thin; }
+.kt-day { align-self: center; margin: 6px 0 2px; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); font-size: 10px; }
+.kt-row { display: flex; align-items: flex-end; gap: 5px; max-width: 100%; }
+.kt-row.in { justify-content: flex-start; }
+.kt-row.out { justify-content: flex-end; }
+.kt-in { display: flex; flex-direction: column; gap: 2px; max-width: min(78%, 520px); min-width: 0; }
+.kt-who { padding-left: 2px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.kt-row time { flex: 0 0 auto; color: var(--muted-2); font-size: 9px; font-family: var(--mono); }
+.kt-row.in time { order: 2; }
+.kt-bubble { padding: 8px 11px; border-radius: 3px 13px 13px 13px; background: var(--card-2); border: 1px solid var(--line); color: var(--text); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kt-row.out .kt-bubble { border-radius: 13px 13px 3px 13px; background: #f8df65; border-color: #e8c94f; color: #302a12; }
+.kt-blank { margin: auto; padding: 26px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; color: var(--muted); }
+.kt-blank span { font-size: 30px; }
+.kt-blank strong { color: var(--text); font-size: 13px; }
+.kt-blank p { max-width: 340px; margin: 0; font-size: 11.5px; line-height: 1.6; }
+.kt-empty { margin: 0; padding: 16px 12px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+
+.kt-form { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 7px; padding: 8px 10px calc(9px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.kt-form textarea { flex: 1 1 auto; min-height: 40px; max-height: 120px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .04); color: var(--text); font: inherit; font-size: 13px; line-height: 1.45; resize: none; }
+.kt-form textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kt-form button { flex: 0 0 auto; min-width: 62px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: #06202e; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.kt-form button:disabled { opacity: .45; cursor: default; }
+.kt-queue { flex: 0 0 auto; margin: 0; padding: 0 12px 8px; color: var(--muted-2); font-size: 10px; }
+html[data-theme="light"] .kt-room:hover { background: #eef4fb; }
+html[data-theme="light"] .kt-search input, html[data-theme="light"] .kt-form textarea { background: #fff; }
+html[data-theme="light"] .kt-bubble { background: #f2f6fc; }
+
+/* 좁은 화면 — 목록 ↔ 대화 한 화면씩 */
+@media (max-width: 760px) {
+  .kt-body { grid-template-columns: minmax(0, 1fr); }
+  .kt-shell:not(.kt-open) .kt-chat-col { display: none; }
+  .kt-shell.kt-open .kt-rooms-col { display: none; }
+  .kt-back { display: grid; place-items: center; }
+  .kt-head-t p { display: none; }
+  .kt-rooms { padding: 6px 8px 10px; }
+  .kt-room { min-height: 60px; }
+  .kt-thread { padding: 10px 10px 14px; }
+  .kt-in { max-width: 82%; }
+  .kt-form textarea { font-size: 16px; }   /* iOS 자동 확대 방지 */
+  .kt-sum-card { margin: 6px 8px 0; max-height: 40vh; }
+}
+
+/* 320px대 — 네 번째 탭(💬 카톡)이 늘어도 상단 내비가 두 줄로 접히지 않게 압축한다 */
+@media (max-width: 380px) {
+  .office-nav { gap: 4px; }
+  .office-nav button { padding: 9px 3px; font-size: 10.5px; letter-spacing: -.02em; white-space: nowrap; }
 }

@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+/* 💬 카톡 탭 계약 — 브라우저는 오피스 세션(Bearer)으로 /api/office/kakao/* 프록시만 쓴다.
+   ⚠️ GET /api/kakao/outbox 는 발신 큐를 선점(claim)해 공기폰 메신저봇R 발송을 끊으므로
+   어떤 경로로도 호출하면 안 된다. 그 계약을 여기서 고정한다. */
+
+const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+
+test("💬 카톡 탭이 상단 내비게이션에 있고 카톡 화면으로 전환한다", () => {
+  assert.match(html, /data-screen="kakao"[^>]*>💬 카톡<\/button>/);
+  assert.match(app, /if\(name==="kakao"\)root\.dataset\.view="kakao"/);
+  assert.match(app, /openPanel\(\{type:"kakao",id:"kakao"\}\);ktOpen\(\)/);
+  assert.match(app, /sel\.type === "kakao"/);
+});
+
+test("카톡은 오피스 프록시만 호출하고 브릿지 키·선점 엔드포인트를 쓰지 않는다", () => {
+  for (const path of ["/api/office/kakao/status", "/api/office/kakao/inbox", "/api/office/kakao/send"]) {
+    assert.ok(app.includes(path), `${path} 를 쓰지 않습니다`);
+  }
+  assert.doesNotMatch(app, /"\/api\/kakao\//, "브릿지 키가 필요한 /api/kakao/* 를 직접 부르면 안 됩니다");
+  assert.doesNotMatch(app, /X-Bridge-Key/, "브릿지 키를 브라우저에 두면 안 됩니다");
+  assert.match(app, /outbox 는 조회가 아니라 발신 큐 '선점\(claim\)'/, "선점 금지 이유를 코드에 남겨야 합니다");
+  assert.match(app, /ktQueueText[\s\S]*outbox_counts/, "대기열은 status 의 outbox_counts 로만 표시합니다");
+});
+
+test("카톡 화면 구성 — 검색·⭐즐겨찾기·미확인 배지·말풍선·요약·전송", () => {
+  assert.match(app, /id="kt-search"/);
+  assert.match(app, /KT_FAV_KEY = "jabis-office-kakao-fav-v1"/);
+  assert.match(app, /if \(a\.fav !== b\.fav\) return a\.fav \? -1 : 1;/, "즐겨찾기가 맨 위로 정렬되어야 합니다");
+  assert.match(app, /class="kt-badge"/, "미확인 배지");
+  assert.match(app, /class="kt-row out"/, "보낸 말풍선(오른쪽)");
+  assert.match(app, /class="kt-row in"/, "받은 말풍선(왼쪽)");
+  assert.match(app, /class="kt-day"/, "날짜 구분선");
+  assert.match(app, /id="kt-form"/);
+  assert.match(app, /ktSummarize/);
+  assert.match(app, /\/api\/office\/chat/, "방 요약은 기존 브레인/제미나이 API를 쓴다");
+  assert.match(app, /KT_SEEN_KEY = "jabis-office-kakao-seen-v1"/);
+  assert.match(app, /KT_SENT_KEY = "jabis-office-kakao-sent-v1"/);
+});
+
+test("카톡 화면은 데스크톱 2단 · 모바일 목록↔대화 · safe-area를 지킨다", () => {
+  assert.match(css, /html\[data-view="kakao"\] \.panel\{position:fixed/);
+  assert.match(css, /\.kt-body \{[^}]*grid-template-columns: 288px minmax\(0, 1fr\)/);
+  assert.match(css, /\.kt-shell:not\(\.kt-open\) \.kt-chat-col \{ display: none; \}/);
+  assert.match(css, /\.kt-shell\.kt-open \.kt-rooms-col \{ display: none; \}/);
+  assert.match(css, /\.kt-form \{[^}]*env\(safe-area-inset-bottom\)/);
+  assert.match(css, /\.kt-room \{[^}]*min-height: 56px/);
+});
+
+test("캐시 버전은 index.html 과 sw.js 가 함께 올라간다", () => {
+  const htmlVersion = html.match(/app\.js\?v=(\w+)/)[1];
+  assert.equal(html.match(/styles\.css\?v=(\w+)/)[1], htmlVersion);
+  assert.match(sw, new RegExp(`\\./app\\.js\\?v=${htmlVersion}`));
+  assert.match(sw, new RegExp(`\\./styles\\.css\\?v=${htmlVersion}`));
+  const cacheVersion = Number(sw.match(/var CACHE = CACHE_PREFIX \+ "v(\d+)";/)[1]);
+  assert.ok(cacheVersion >= 123, `캐시 버전 v${cacheVersion}`);
+});
