@@ -6,10 +6,12 @@
  * 검사 대상은 세 가지다.
  *   1) 앱의 모든 HTML 대입 지점 `setHTML(el, 식)` — 인자 식 전체
  *   2) 이름이 *HTML 인 모든 빌더 함수 본문의 `return`·`+=`·`.push(...)` 식
- *   3) DOM 속성·스타일 쓰기 — `setAttribute(이름, 값)`, `x.href|src|action = 값`,
- *      `x.style.cssText = 값` (Round 6). 속성도 하나로 스크립트가 실행된다:
- *      href/src 의 javascript: URL, onclick 핸들러 문자열, cssText 의 url()/expression().
- *      종류별 검사 모드는 아래 DOM_WRITE_RULES 한 표에서 정한다.
+ *   3) DOM 속성·스타일 쓰기 — `setAttribute(이름, 값)`, `setAttributeNS(NS, 이름, 값)`,
+ *      `x.href|src|action = 값`, `x.style.cssText = 값`, `x.style.backgroundImage|background = 값`,
+ *      `x.style.setProperty("background-image"|"background", 값)` (Round 6·7).
+ *      속성도 하나로 스크립트가 실행된다: href/src 의 javascript: URL, onclick 핸들러 문자열,
+ *      cssText·이미지 계열 스타일의 url()/expression(). 종류별 검사 모드는 아래
+ *      DOM_WRITE_RULES 한 표에서 정한다.
  *
  * 규칙: 문자열로 이어 붙이는 값(잎)은 다음 중 하나여야 한다.
  *   - 문자열/숫자 리터럴
@@ -40,6 +42,17 @@ const CONST_TABLES = ["OWNER_META", "BRAIN_MEMBERS", "ROOM_LABEL", "MAP", "RELAY
      deny — 값을 넣는 것 자체가 코드 실행인 속성(이벤트 핸들러)
    url·css·html 이 아닌 속성(aria-*, data-*, title, class …)은 값을 넣어도 실행되지 않으므로 통과. */
 const URL_ATTRS = ["href", "src", "xlink:href", "action", "formaction", "poster", "cite", "background"];
+/* style.<이름> = 값 / style.setProperty("<이름>", 값) 중 값이 URL 을 실을 수 있는 스타일.
+   background 계열·이미지 계열·cursor 는 `url(…)` 을 받으므로 css 모드로 검사한다.
+   (Round 7: style.backgroundImage · style.setProperty("background-image"|"background", …)) */
+const CSS_URL_PROPS = [
+  "background", "backgroundImage", "borderImage", "borderImageSource",
+  "listStyleImage", "cursor", "maskImage", "WebkitMaskImage", "filter",
+];
+const CSS_URL_PROP_NAMES = [
+  "background", "background-image", "border-image", "border-image-source",
+  "list-style-image", "cursor", "mask-image", "-webkit-mask-image", "filter",
+];
 const DOM_WRITE_RULES = {
   attribute: [
     { what: "URL 속성", mode: "url", test: n => URL_ATTRS.includes(n) },
@@ -48,8 +61,11 @@ const DOM_WRITE_RULES = {
     { what: "이벤트 핸들러 속성", mode: "deny", test: n => /^on/.test(n) },
   ],
   property: [
-    { what: "URL 프로퍼티", mode: "url", test: n => URL_ATTRS.includes(n) || n === "formAction" },
+    /* `x.background = 값` 은 URL 속성, `x.style.background = 값` 은 스타일이다 — owner 로 가른다. */
+    { what: "URL 프로퍼티", mode: "url", test: (n, owner) => owner !== "style" && (URL_ATTRS.includes(n) || n === "formAction") },
     { what: "style.cssText", mode: "css", test: n => n === "cssText" },
+    /* x.style.backgroundImage = 값 — owner 가 style 일 때만 스타일 규칙을 적용한다. */
+    { what: "style 이미지 URL", mode: "css", test: (n, owner) => owner === "style" && CSS_URL_PROPS.includes(n) },
     { what: "srcdoc 프로퍼티", mode: "html", test: n => n === "srcdoc" },
   ],
 };
@@ -245,6 +261,11 @@ export function scanHtmlSinks(src) {
     return [t.slice(q + 1, colon), t.slice(colon + 1)];
   }
 
+  function isSafeUrlCall(part) {
+    const s = stripParens(part);
+    return !!(s[0] && s[0].type === "id" && s[0].val === "safeUrl" && s[1] && s[1].val === "(");
+  }
+
   function hasTopOp(t, vals) {
     let depth = 0;
     for (const u of t) {
@@ -263,7 +284,13 @@ export function scanHtmlSinks(src) {
     if (tern) { analyzeExpr(tern[0], ctx, mode); analyzeExpr(tern[1], ctx, mode); return; }
     for (const sep of ["+", "||"]) {
       const parts = splitTop(t, new Set([sep]));
-      if (parts.length > 1) { for (const p of parts) analyzeOperand(p, ctx, mode); return; }
+      if (parts.length > 1) {
+        /* css 모드의 `"url(" + safeUrl(x) + ")"` 는 안전한 조합이다 — safeUrl 이
+           http(s) 만 통과시키므로 url() 리터럴만으로 위반 처리하지 않는다. */
+        if (sep === "+" && mode === "css" && parts.some(isSafeUrlCall)) return;
+        for (const p of parts) analyzeOperand(p, ctx, mode);
+        return;
+      }
     }
     analyzeOperand(t, ctx, mode);
   }
@@ -485,14 +512,53 @@ export function scanHtmlSinks(src) {
       const owner = tokens[i - 3] && tokens[i - 3].type === "id" ? tokens[i - 3].val : "";
       if (SAFE_OWNERS.includes(owner)) continue;
       const prop = tokens[i - 1].val;
-      const rule = DOM_WRITE_RULES.property.find(r => r.test(prop));
+      const rule = DOM_WRITE_RULES.property.find(r => r.test(prop, owner));
       if (!rule) continue;
       domWrites.property++;
       applyRule(rule, tokens.slice(i + 1, stmtEnd(tokens, i + 1)), ctxAt(i, `.${prop}@${lineOf(tokens[i - 1].start)}`));
+    }
+
+    /* el.setAttributeNS(NS, "xlink:href", 값) — 이름은 두 번째 인자다. */
+    if (t.type === "id" && t.val === "setAttributeNS" && tokens[i + 1] && tokens[i + 1].val === "(" &&
+        !(tokens[i - 1] && tokens[i - 1].val === "function")) {
+      const args = splitTop(tokens.slice(i + 2, matchBracket(tokens, i + 1)), new Set([","]));
+      const ctx = ctxAt(i, `setAttributeNS@${lineOf(t.start)}`);
+      if (args.length !== 3) { report(ctx, "setAttributeNS 인자가 3개가 아닙니다", flat(args.flat())); continue; }
+      const key = stripParens(args[1]);
+      if (key.length !== 1 || !literalToken(key[0])) {
+        report(ctx, "setAttributeNS 속성 이름이 리터럴이 아닙니다 — 어떤 속성인지 검사할 수 없습니다", flat(args[1]));
+        continue;
+      }
+      domWrites.attribute++;
+      const name = unquote(key[0].val).toLowerCase();
+      const rule = DOM_WRITE_RULES.attribute.find(r => r.test(name));
+      if (rule) applyRule(rule, args[2], ctx);
+      continue;
+    }
+
+    /* el.style.setProperty("background-image"|"background", 값) — 이름이 리터럴이어야 검사할 수 있다.
+       URL 을 실을 수 있는 스타일만 css 모드로 보고, --cmd-h 같은 변수 설정은 통과시킨다. */
+    if (t.type === "id" && t.val === "setProperty" && tokens[i + 1] && tokens[i + 1].val === "(" &&
+        tokens[i - 1] && tokens[i - 1].val === "." &&
+        !(tokens[i - 2] && tokens[i - 2].val === "function")) {
+      const args = splitTop(tokens.slice(i + 2, matchBracket(tokens, i + 1)), new Set([","]));
+      const ctx = ctxAt(i, `style.setProperty@${lineOf(t.start)}`);
+      if (args.length < 2) { report(ctx, "style.setProperty 인자가 2개 미만입니다", flat(args.flat())); continue; }
+      const key = stripParens(args[0]);
+      if (key.length !== 1 || !literalToken(key[0])) {
+        report(ctx, "style.setProperty 속성 이름이 리터럴이 아닙니다 — 어떤 스타일인지 검사할 수 없습니다", flat(args[0]));
+        continue;
+      }
+      domWrites.property++;
+      const name = unquote(key[0].val).toLowerCase();
+      if (CSS_URL_PROP_NAMES.includes(name)) applyRule({ what: "style 이미지 URL", mode: "css" }, args[1], ctx);
     }
   }
 
   return { violations, setHtmlCalls: setHtmlCalls.length, builders: [...analyzed], domWrites };
 }
 
-export { SANITIZERS, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES, DOM_WRITE_RULES, DANGEROUS_URL };
+export {
+  SANITIZERS, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES, DOM_WRITE_RULES, DANGEROUS_URL,
+  CSS_URL_PROPS, CSS_URL_PROP_NAMES,
+};

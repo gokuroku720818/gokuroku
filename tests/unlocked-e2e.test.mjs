@@ -1626,6 +1626,11 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
     await page.locator(".kt-chip-reply").nth(1).click();
     assert.equal(await page.inputValue("#kt-input"), "조금 늦을 것 같아요.");
     assert.equal(await page.evaluate(() => (document.activeElement || {}).id), "kt-input", "칩을 누르면 입력창에 포커스");
+    /* 어느 후보가 입력창에 들어갔는지 칩에 남는다 — 다시 열어도 헷갈리지 않게 */
+    assert.match(await page.locator(".kt-chip-reply").nth(1).getAttribute("class"), /is-picked/);
+    assert.equal(await page.locator(".kt-chip-reply").nth(1).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".kt-chip-reply").nth(0).getAttribute("aria-pressed"), "false");
+    assert.match(await page.locator(".kt-chip-reply").nth(1).textContent(), /입력창에 넣음/);
     assert.equal(seen.kakao.some(i => i.method === "POST" && /\/api\/office\/kakao\/send/.test(i.url)), false, "답장 초안은 절대 자동 발송하면 안 됩니다");
 
     /* 📌 할 일 추출 → 🔄 릴레이 선택 → 작업함 등록(릴레이 1단계 접두사) */
@@ -1665,6 +1670,44 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
     await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "친가");
     assert.equal(await page.locator(".kt-chip-reply").count(), 0);
     assert.equal(await page.locator(".kt-todo").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("전송을 연타해도 같은 메시지는 한 번만 예약된다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  const sends = [];
+  try {
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/send", async route => {
+      let body = {};
+      try { body = JSON.parse(route.request().postData() || "{}"); } catch {}
+      sends.push(body);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: true, id: "kb_double_" + sends.length, status: "pending", room: body.room })
+      });
+    });
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForSelector("#kt-rooms .kt-room");
+    await page.click('[data-kt-room="아내♥"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "아내♥");
+
+    await page.fill("#kt-input", "한 번만 갈게");
+    await page.press("#kt-input", "Enter");
+    await page.press("#kt-input", "Enter");
+    await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length >= 1);
+    await page.waitForTimeout(600);
+    assert.equal(sends.length, 1, `같은 메시지가 ${sends.length}번 예약됐습니다`);
+    assert.equal(sends[0].msg, "한 번만 갈게");
+    assert.equal(await page.inputValue("#kt-input"), "", "예약되면 입력창은 비워진다");
+    assert.match(await page.locator("#kt-send").textContent(), /전송/);
+    assert.equal(await page.locator("#kt-send").isEnabled(), true);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
