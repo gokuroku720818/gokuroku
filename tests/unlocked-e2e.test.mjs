@@ -1887,3 +1887,69 @@ test("POST 읽기가 네트워크로 끊겨도 비밀번호를 URL로 싣는 GET
     await context.close();
   }
 });
+
+/* Round 12 레드팀 — offline→online 복귀 순간에 online 자동 재로드·수동 새로고침·깨우기 타이머가
+   겹쳐도 카톡 상태 요청이 두 벌 돌지 않고, 배지·오류 카드가 최신 상태로 수렴하는지 본다.
+   (예전 ktLoad 는 force 요청을 진행 중인 로드와 합치지 않아 같은 순간에 두 벌이 나갔다.) */
+test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌씩만 돌고 화면은 최신으로 끝난다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  const stat = { status: 0, active: 0, maxActive: 0, inbox: 0 };
+  const onRequest = req => {
+    const url = req.url();
+    if (!url.includes("/api/office/kakao/")) return;
+    if (url.includes("/status")) {
+      stat.status += 1;
+      stat.active += 1;
+      stat.maxActive = Math.max(stat.maxActive, stat.active);
+    } else if (url.includes("/inbox")) {
+      stat.inbox += 1;
+    }
+  };
+  const onDone = req => {
+    if (req.url().includes("/api/office/kakao/status")) stat.active = Math.max(0, stat.active - 1);
+  };
+  page.on("request", onRequest);
+  page.on("requestfinished", onDone);
+  page.on("requestfailed", onDone);
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForSelector("#kt-rooms .kt-room");
+    await page.waitForFunction(() => /연결됨/.test(document.getElementById("kt-chip").textContent));
+
+    /* 끊긴 회선: 목 라우트도 응답하지 못하게 막고 오프라인으로 만든다. */
+    const abortKakao = route => route.abort("internetdisconnected");
+    await page.route("**/api/office/kakao/**", abortKakao);
+    await context.setOffline(true);
+    await page.click("#kt-refresh");
+    await page.waitForSelector(".kt-fail", { timeout: 8000 });
+    assert.match(await page.textContent("#kt-chip"), /오프라인/);
+    assert.equal(await page.locator("#kt-wake").isVisible(), false, "끊긴 회선에서 '깨우는 중'이 남으면 안 됩니다");
+
+    /* 복귀 순간부터 요청을 센다 — online 자동 재로드 + 수동 새로고침을 거의 동시에 일으킨다.
+       응답을 잠깐 늦춰 두 로드가 반드시 겹치는 상황을 만든다(예전 코드면 두 벌이 동시에 돈다). */
+    await page.unroute("**/api/office/kakao/**", abortKakao);
+    await page.route("**/api/office/kakao/status", async route => {
+      await new Promise(resolve => setTimeout(resolve, 600));
+      await route.fallback();
+    });
+    stat.status = 0; stat.inbox = 0; stat.active = 0; stat.maxActive = 0;
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.click("#kt-refresh");
+
+    await page.waitForFunction(() => /연결됨/.test(document.getElementById("kt-chip").textContent), null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelectorAll(".kt-fail").length === 0, null, { timeout: 15000 });
+    await page.waitForTimeout(600);
+
+    assert.equal(stat.maxActive, 1, `동시에 ${stat.maxActive}벌의 카톡 status 요청이 돌았습니다`);
+    assert.ok(stat.status >= 1 && stat.status <= 3, `복귀 직후 status 요청 ${stat.status}건 — 겹친 새로고침은 한 번만 따라붙어야 합니다`);
+    assert.equal(await page.locator("#kt-rooms .kt-room").count(), 3, "복구 뒤에도 저장된 방 목록은 그대로여야 합니다");
+    assert.equal(await page.locator("#kt-chip").evaluate(el => el.classList.contains("is-error")), false, "복구됐는데 오류색 배지가 남았습니다");
+    assert.equal(await page.locator("#kt-wake").isVisible(), false, "복구 뒤 '깨우는 중'이 남았습니다");
+    assert.doesNotMatch(await page.textContent("#kt-queue"), /⚠/, "성공한 새로고침 뒤에 오류 문구가 남았습니다");
+    assert.deepEqual(errors.filter(message => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_ABORTED|Failed to fetch/.test(message)), []);
+  } finally {
+    await context.close();
+  }
+});
