@@ -4048,6 +4048,8 @@
   var KT_SUM_KEY = "jabis-office-kakao-summary-v1";
   var KT_POLL_MS = 20000;
   var KT_TIMEOUT_MS = 15000;
+  var KT_WAKE_TIMEOUT_MS = 12000;   /* 첫 시도 — 잠든 Render를 깨우는 데는 짧다 */
+  var KT_WAKE_WAIT_MS = 45000;      /* 두 번째 시도 — 깨는 중인 서버를 기다린다 */
   var KT_SUM_TIMEOUT_MS = 90000;
 
   function ktRead(key, fallback) {
@@ -4064,7 +4066,7 @@
     room: "", roomMessages: [], roomLoading: false, query: "", mobileOpen: false,
     fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
     sent: ktRead(KT_SENT_KEY, []), summary: ktRead(KT_SUM_KEY, {}),
-    summaryBusy: false, timer: 0
+    summaryBusy: false, timer: 0, waking: false
   };
 
   function ktMs(value) {
@@ -4202,6 +4204,7 @@
     return "⏳ 공기폰 발신 대기 " + waiting + "건" + (failed ? " · 실패 " + failed + "건" : "");
   }
   function ktChipText() {
+    if (ktState.waking) return "서버 깨우는 중…";
     if (ktState.error) return "연결 오류";
     if (!ktState.status) return ktState.loading ? "연결 중…" : "대기";
     return "연결됨 · 받은 " + (ktState.status.inbound_count || 0) + "/" + (ktState.status.max_inbound || 200) + "건";
@@ -4214,6 +4217,7 @@
       '<p>메신저봇R 브릿지로 받은 카톡 · 보낸 메시지는 공기폰이 전송합니다</p></div>' +
       '<div class="kt-head-actions"><button type="button" class="b-icon-btn" id="kt-refresh" title="새로고침" aria-label="카톡 새로고침">⟳</button>' +
       '<button type="button" class="p-close" id="kt-close" aria-label="카톡 닫기">✕</button></div></header>';
+    html += '<p class="kt-wake" id="kt-wake"' + (ktState.waking ? "" : " hidden") + '>⏳ Render 서버를 깨우는 중입니다 · 보통 20~40초 걸립니다</p>';
     html += '<div class="kt-body"><aside class="kt-rooms-col" aria-label="카톡방 목록"><div class="kt-search">' +
       '<label class="sr" for="kt-search">카톡방 검색</label><input id="kt-search" type="search" placeholder="방 이름 · 메시지 검색" value="' + esc(ktState.query) + '" autocomplete="off" /></div>' +
       '<div class="kt-rooms" id="kt-rooms">' + ktRoomsHTML() + "</div></aside>";
@@ -4243,6 +4247,8 @@
     }
     var rooms = document.getElementById("kt-rooms");
     if (rooms) rooms.innerHTML = ktRoomsHTML();
+    var blank = document.getElementById("kt-wake");
+    if (blank) blank.hidden = !ktState.waking;
     var sum = document.getElementById("kt-sum");
     if (sum) sum.innerHTML = ktSummaryHTML();
     var title = document.getElementById("kt-room-title");
@@ -4276,14 +4282,14 @@
     ktWrite(KT_SEEN_KEY, ktState.seen);
   }
 
-  function ktApi(path, options) {
+  function ktApi(path, options, timeoutMs) {
     var cfg = loadBrainCfg(), opts = options || {};
     var headers = { "Accept": "application/json" };
     officeAuthHeaders(headers);
     if (opts.body != null) headers["Content-Type"] = "application/json";
     opts.headers = headers;
     opts.cache = "no-store";
-    return fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + path, opts, KT_TIMEOUT_MS).then(function (resp) {
+    return fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + path, opts, timeoutMs || KT_TIMEOUT_MS).then(function (resp) {
       return resp.text().then(function (raw) {
         var json = null;
         try { json = raw ? JSON.parse(raw) : null; } catch (e) {}
@@ -4296,13 +4302,27 @@
     });
   }
 
+  /* Render 무료 서버는 15분 쉬면 잠에서 깨는 데 20~40초 걸린다.
+     짧게 먼저 찧어 보고, 응답이 없으면 '깨우는 중'으로 알린 뒤 더 길게 기다린다. */
+  function ktStatusOnce() {
+    return ktApi("/api/office/kakao/status", null, KT_WAKE_TIMEOUT_MS).catch(function (err) {
+      if (!err || err.name !== "AbortError") throw err;
+      ktState.waking = true;
+      ktPaint();
+      return ktApi("/api/office/kakao/status", null, KT_WAKE_WAIT_MS).then(function (st) {
+        ktState.waking = false;
+        return st;
+      });
+    });
+  }
+
   function ktLoad(opts) {
     if (!isUnlocked()) return;
     var force = !!(opts && opts.forceRoom);
     ktState.loading = true;
     if (!ktState.status) ktPaint();
-    return ktApi("/api/office/kakao/status")
-      .then(function (st) { ktState.status = st; return ktApi("/api/office/kakao/inbox?limit=200"); })
+    return ktStatusOnce()
+      .then(function (st) { ktState.status = st; ktState.waking = false; return ktApi("/api/office/kakao/inbox?limit=200"); })
       .then(function (res) {
         ktState.messages = Array.isArray(res.messages) ? res.messages : [];
         ktState.loadedAt = hhmm();
@@ -4318,6 +4338,7 @@
       })
       .catch(function (err) {
         ktState.loading = false;
+        ktState.waking = false;
         ktState.error = (err && err.message) || "카톡 브릿지에 연결하지 못했습니다";
         ktPaint();
       });

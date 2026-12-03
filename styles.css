@@ -2261,3 +2261,4 @@ html[data-theme="light"] .kt-bubble { background: #f2f6fc; }
   .office-nav { gap: 4px; }
   .office-nav button { padding: 9px 3px; font-size: 10.5px; letter-spacing: -.02em; white-space: nowrap; }
 }
+.kt-wake { flex: 0 0 auto; margin: 0; padding: 7px 11px; border-radius: 9px; background: rgba(255, 209, 102, .12); border: 1px solid rgba(255, 209, 102, .35); color: var(--warn); font-size: 11px; }

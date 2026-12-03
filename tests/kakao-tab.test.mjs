@@ -40,6 +40,9 @@ test("카톡 화면 구성 — 검색·⭐즐겨찾기·미확인 배지·말풍
   assert.match(app, /ktSummarize/);
   assert.match(app, /\/api\/office\/chat/, "방 요약은 기존 브레인/제미나이 API를 쓴다");
   assert.match(app, /KT_SEEN_KEY = "jabis-office-kakao-seen-v1"/);
+  assert.match(app, /KT_WAKE_WAIT_MS = 45000/, "잠든 Render를 기다리는 두 번째 시도");
+  assert.match(app, /err\.name !== "AbortError"/, "첫 시도가 끊기면 깨우는 중으로 다시 시도");
+  assert.match(app, /id="kt-wake"/, "서버 깨우는 중 안내");
   assert.match(app, /KT_SENT_KEY = "jabis-office-kakao-sent-v1"/);
 });
 
