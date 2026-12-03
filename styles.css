@@ -694,6 +694,33 @@ html[data-theme="light"] .tm-act { color: #145070; background: #eaf5ff; border-c
 .tm-saved { margin: 6px 0 0; font-family: var(--mono); font-size: 9.5px; color: var(--muted-2); word-break: break-all; }
 .tm-saved a { color: #9fd7ff; }
 html[data-theme="light"] .tm-saved a { color: #145070; }
+
+/* 📅 카톡 할 일 → 일정 등록 확인 시트 — 사용자가 '등록'을 눌러야만 접수된다. */
+.cal-card { width: min(420px, 100%); display: grid; gap: 10px; }
+.cal-field { display: grid; gap: 4px; font-size: 10.5px; font-weight: 700; color: var(--muted-2); }
+.cal-field input, .cal-field textarea {
+  width: 100%; box-sizing: border-box;
+  padding: 8px 10px; border-radius: 9px;
+  border: 1px solid #2a3a4d; background: rgba(9, 15, 24, .75);
+  color: inherit; font-family: inherit; font-size: 12.5px;
+}
+.cal-field textarea { resize: vertical; min-height: 54px; }
+.cal-field input:focus-visible, .cal-field textarea:focus-visible { outline: 2px solid #4a9fe0; outline-offset: 1px; }
+.cal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cal-err { margin: 0; font-size: 11px; font-weight: 700; color: #ffb4b4; }
+.cal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.tm-act.primary { background: rgba(91, 224, 138, .18); color: #8ff0b6; border-color: rgba(91, 224, 138, .45); }
+html[data-theme="light"] .cal-field input, html[data-theme="light"] .cal-field textarea { background: #f7fbff; border-color: #c7d8ea; }
+html[data-theme="light"] .tm-act.primary { background: #e4f7ec; color: #17663a; border-color: #9fd9b8; }
+.kt-todo-cal {
+  font-size: 10px; font-weight: 800; padding: 5px 8px; border-radius: 8px;
+  border: 1px solid rgba(127, 212, 255, .45); background: rgba(127, 212, 255, .12);
+  color: #9fd7ff; cursor: pointer; white-space: nowrap;
+}
+.kt-todo-cal:hover { background: rgba(127, 212, 255, .2); }
+.kt-todo-cal.is-done { border-color: rgba(91, 224, 138, .45); background: rgba(91, 224, 138, .14); color: #8ff0b6; }
+.kt-todo-cal[disabled] { opacity: .55; cursor: default; }
+html[data-theme="light"] .kt-todo-cal { color: #145070; background: #eaf5ff; border-color: #a9d4ee; }
 .tm-text { margin: 0; font-size: 12.5px; line-height: 1.62; }
 .tm-result {
   margin: 0; padding: 10px 11px; border-radius: 9px;

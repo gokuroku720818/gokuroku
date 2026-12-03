@@ -200,6 +200,35 @@ test("📌 할 일 추출은 담당 4종(자비스/명왕서브봇/우현피클/
   assert.match(css, /\.kt-todo-add \{/);
 });
 
+test("📅 할 일을 일정으로 등록할 때는 확인 시트에서 '등록'을 눌러야만 작업함에 접수한다", () => {
+  /* 목록 버튼은 모달만 열고, POST 는 ktSubmitCalendar 안에서만 나간다. */
+  const card = app.slice(app.indexOf("function ktDraftHTML"), app.indexOf("function ktPaintDraft"));
+  assert.match(card, /data-kt-todo-cal="' \+ i \+ '"/, "행마다 📅 일정 등록 버튼");
+  assert.match(card, /📅 일정 등록/, "버튼 문구");
+  assert.match(html, /id="cal-modal"/, "확인 모달 자리");
+  for (const id of ["cal-summary", "cal-date", "cal-time", "cal-memo", "cal-submit", "cal-cancel"]) {
+    assert.match(html, new RegExp(`id="${id}"`), `${id} 입력·버튼`);
+  }
+
+  const open = bodyOf(app, "function ktOpenCalendar");
+  assert.doesNotMatch(open, /postTask|fetch\(/, "모달을 여는 것만으로는 아무것도 보내지 않는다");
+  assert.match(open, /t\.when/, "추출된 날짜·시간으로 미리 채운다");
+
+  const submit = bodyOf(app, "function ktSubmitCalendar");
+  assert.match(submit, /postTask\(text, "ceo"/, "등록은 기존 작업함 경로");
+  assert.match(submit, /\[서브봇\] CALENDAR_ADD /, "서브봇 워커가 처리할 표식");
+  assert.match(submit, /JSON\.stringify\(payload\)/, "제목·날짜·시간·메모를 JSON 한 줄로");
+  assert.match(submit, /\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$/, "날짜 형식 검증");
+  assert.doesNotMatch(submit, /attendees|invite|초대/, "참석자 초대·외부 발송 없음");
+
+  /* 목록 클릭은 모달만 열고, 등록 클릭은 확인 시트로 간다 */
+  const bind = app.slice(app.indexOf("function bindKakaoEvents"), app.indexOf("function ktStartPolling"));
+  assert.match(bind, /data-kt-todo-cal/, "목록 클릭 배선");
+  assert.match(bind, /ktOpenCalendar\(/, "클릭은 모달 열기만");
+  assert.match(css, /\.kt-todo-cal \{/);
+  assert.match(css, /\.cal-field input/);
+});
+
 test("캐시 버전은 index.html 과 sw.js 가 함께 올라간다", () => {
   const htmlVersion = html.match(/app\.js\?v=(\w+)/)[1];
   assert.equal(html.match(/styles\.css\?v=(\w+)/)[1], htmlVersion);

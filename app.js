@@ -4185,7 +4185,7 @@
   /* ✨ 답장 초안 · 📌 할 일 추출 — 서버는 초안/후보만 만들고 발송은 절대 하지 않는다.
      replies 칩은 입력창에 텍스트만 채우고, todos 는 사용자가 고른 담당으로 작업함에 등록한다. */
   /* picked — 마지막에 입력창에 채운 초안 번호. 칩에 표시해 두어 어떤 후보가 들어갔는지 바로 보인다. */
-  var ktDraft = { replies: [], todos: [], busy: "", error: "", failed: "", target: {}, registered: {}, picked: -1 };
+  var ktDraft = { replies: [], todos: [], busy: "", error: "", failed: "", target: {}, registered: {}, calRegistered: {}, picked: -1 };
 
   /* 예전 버전은 발신 기록에 상태가 없었다. 최근 것만 '발송 예약'으로 살리고,
      오래된 기록은 서버 발신 이력(/api/office/kakao/outbox)이 대신한다. */
@@ -4426,6 +4426,7 @@
       html += '<ul class="kt-todos">';
       d.todos.forEach(function (t, i) {
         var done = !!d.registered[t.task];
+        var calDone = !!d.calRegistered[t.task];
         var target = ktTodoTarget(d.target[t.task]).key;
         var options = KT_TODO_TARGETS.map(function (o) {
           return '<option value="' + esc(o.key) + '"' + (target === o.key ? " selected" : "") + '>' + esc(o.label) + '</option>';
@@ -4434,7 +4435,10 @@
           '<div class="kt-todo-acts"><select data-kt-todo-target="' + i + '" aria-label="작업함 담당"' + (done ? " disabled" : "") + '>' +
           options + "</select>" +
           '<button type="button" class="kt-todo-add" data-kt-todo-add="' + i + '"' + (done || d.busy === "todo:" + i ? " disabled" : "") + '>' +
-          (done ? "✅ 접수됨" : d.busy === "todo:" + i ? "등록 중…" : "작업함 등록") + "</button></div></li>";
+          (done ? "✅ 접수됨" : d.busy === "todo:" + i ? "등록 중…" : "작업함 등록") + "</button>" +
+          '<button type="button" class="kt-todo-cal' + (calDone ? " is-done" : "") + '" data-kt-todo-cal="' + i + '"' +
+          (calDone ? " disabled" : "") + ' aria-label="일정으로 등록 — 확인창에서 날짜·시간을 고칩니다">' +
+          (calDone ? "📅 접수됨" : "📅 일정 등록") + "</button></div></li>";
       });
       html += "</ul></article>";
     }
@@ -4864,6 +4868,8 @@
   function ktClearDraft() {
     ktDraft.replies = []; ktDraft.todos = []; ktDraft.todoEmpty = false;
     ktDraft.busy = ""; ktDraft.error = ""; ktDraft.failed = ""; ktDraft.target = {}; ktDraft.registered = {};
+    ktDraft.calRegistered = {};
+    closeCalendar();
     ktPaintDraft();
   }
 
@@ -4919,6 +4925,7 @@
     var room = ktState.room;
     if (!room || ktDraft.busy) return;
     ktDraft.todos = []; ktDraft.todoEmpty = false; ktDraft.registered = {}; ktDraft.target = {};
+    ktDraft.calRegistered = {};
     ktDraft.error = ""; ktDraft.failed = ""; ktDraft.busy = "todos";
     ktPaint();
     ktApi("/api/office/kakao/extract-todos", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
@@ -4965,6 +4972,102 @@
     });
   }
 
+  /* 📅 카톡 할 일 → 일정 등록 확인 시트.
+     목록 버튼은 모달만 열고, 작업함 POST 는 시트의 '등록'을 눌렀을 때만 나간다(자동 등록 금지).
+     참석자 초대·외부 발송은 하지 않고, 서브봇 워커가 구글 캘린더에 넣는다. */
+  var calModal = document.getElementById("cal-modal");
+  var calState = { key: "", busy: false };
+
+  function kstToday() {
+    var k = kst();
+    return k.y + "-" + pad2(k.m) + "-" + pad2(k.d);
+  }
+
+  function calError(text) {
+    var el = document.getElementById("cal-err");
+    if (!el) return;
+    el.textContent = text || "";
+    el.hidden = !text;
+  }
+
+  /* 날짜·시간이 있는 후보면 그 값으로, 없으면 오늘 날짜·종일로 채운다(사용자가 고칠 수 있다). */
+  function ktOpenCalendar(index) {
+    var t = ktDraft.todos[index];
+    if (!t || !calModal || calState.busy) return;
+    var when = String(t.when || "");
+    var date = /^\d{4}-\d{2}-\d{2}/.test(when) ? when.slice(0, 10) : "";
+    var time = when.length >= 16 ? when.slice(11, 16) : "";
+    calState.key = t.task;
+    var titleEl = document.getElementById("cal-summary");
+    var dateEl = document.getElementById("cal-date");
+    var timeEl = document.getElementById("cal-time");
+    var memoEl = document.getElementById("cal-memo");
+    if (titleEl) titleEl.value = String(t.title || t.task).slice(0, 80);
+    if (dateEl) dateEl.value = date || kstToday();
+    if (timeEl) timeEl.value = time || "";
+    if (memoEl) memoEl.value = String(t.task).slice(0, 500);
+    calError("");
+    var submit = document.getElementById("cal-submit");
+    if (submit) submit.disabled = false;
+    calModal.hidden = false;
+    calModal.classList.add("open");
+    if (titleEl) titleEl.focus();
+  }
+
+  function closeCalendar() {
+    if (!calModal) return;
+    calState.key = "";
+    calModal.classList.remove("open");
+    calModal.hidden = true;
+  }
+
+  function ktSubmitCalendar() {
+    if (calState.busy || !calState.key) return;
+    var title = String((document.getElementById("cal-summary") || {}).value || "").trim();
+    var date = String((document.getElementById("cal-date") || {}).value || "").trim();
+    var time = String((document.getElementById("cal-time") || {}).value || "").trim();
+    var memo = String((document.getElementById("cal-memo") || {}).value || "").trim();
+    if (!title) { calError("제목을 적어 주세요."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { calError("날짜를 골라 주세요."); return; }
+    if (time && !/^\d{2}:\d{2}$/.test(time)) { calError("시간은 HH:MM 형식이어야 합니다."); return; }
+    var payload = { title: title.slice(0, 80), date: date, time: time, memo: memo.slice(0, 500) };
+    var text = "[서브봇] CALENDAR_ADD " + JSON.stringify(payload);
+    var key = calState.key;
+    calState.busy = true;
+    var submit = document.getElementById("cal-submit");
+    if (submit) { submit.disabled = true; submit.textContent = "접수 중…"; }
+    calError("");
+    postTask(text, "ceo", function (ok) {
+      calState.busy = false;
+      if (submit) { submit.disabled = false; submit.textContent = "📅 등록"; }
+      if (!ok) { calError("등록 요청을 보내지 못했습니다 · 연결을 확인해 주세요"); return; }
+      ktDraft.calRegistered[key] = true;
+      closeCalendar();
+      ktPaint();
+      loadTasks();
+      setTimeout(function () { loadTasks(); }, 4000);
+      pushToast("📅 일정 등록을 접수했어요 · 서브봇 워커가 캘린더에 넣습니다");
+      addLive("📅 일정 등록 접수 · " + title.slice(0, 40), "task");
+    });
+  }
+
+  if (calModal) {
+    calModal.addEventListener("click", function (ev) { if (ev.target === calModal) closeCalendar(); });
+    var calCloseBtn = document.getElementById("cal-close");
+    if (calCloseBtn) calCloseBtn.addEventListener("click", closeCalendar);
+    var calCancelBtn = document.getElementById("cal-cancel");
+    if (calCancelBtn) calCancelBtn.addEventListener("click", closeCalendar);
+    var calForm = document.getElementById("cal-form");
+    if (calForm) calForm.addEventListener("submit", function (ev) { ev.preventDefault(); ktSubmitCalendar(); });
+    /* ESC — 이 모달만 닫는다. 뒤의 작업 상세 모달·패널 핸들러는 그대로 둔다. */
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape" || ev.isComposing) return;
+      if (calModal.hidden) return;
+      ev.preventDefault();
+      closeCalendar();
+    });
+  }
+
   function bindKakaoEvents() {
     var shell = document.getElementById("kt-shell");
     if (!shell) return;
@@ -4988,6 +5091,8 @@
       if (replyChip) { ktFillReply(Number(replyChip.getAttribute("data-kt-reply"))); return; }
       var addBtn = t.closest("[data-kt-todo-add]");
       if (addBtn) { ktAddTodo(Number(addBtn.getAttribute("data-kt-todo-add"))); return; }
+      var calBtn = t.closest("[data-kt-todo-cal]");
+      if (calBtn) { ktOpenCalendar(Number(calBtn.getAttribute("data-kt-todo-cal"))); return; }
       if (t.closest("#kt-sum-clear")) { delete ktState.summary[ktState.room]; ktWrite(KT_SUM_KEY, ktState.summary); ktPaint(); return; }
       if (t.closest("#kt-older")) { ktLoadOlder(); blip(720, 0.04); return; }
       if (t.closest("#kt-older-retry")) { ktLoadOlder(); blip(720, 0.04); return; }
