@@ -22,7 +22,11 @@ import {
       `return`·`+=`·`.push()` 식을 토큰 단위로 훑어, 문자열에 이어 붙는 값이
       리터럴·esc/safeUrl/mdToHTML 계열·등록된 빌더·화이트리스트(반복 인덱스, 고정 문구 상수,
       고정 문구 헬퍼) 밖이면 실패한다. 새 렌더 지점이 생겨도 자동으로 검사 대상이 된다.
-   7. 화이트리스트는 리터럴 상수 표와 고정 문구 함수뿐이다 — 데이터를 담는 표는 올릴 수 없다. */
+   7. 화이트리스트는 리터럴 상수 표와 고정 문구 함수뿐이다 — 데이터를 담는 표는 올릴 수 없다.
+   8. **DOM 속성·스타일 전수 검사**: `setAttribute(이름, 값)`, `x.href|src = 값`, `x.style.cssText = 값`도
+      같은 검사기의 규칙표(`DOM_WRITE_RULES`)를 지난다. URL 속성은 `safeUrl()`을 거친 값(또는 안전한
+      리터럴·브라우저가 만든 blob URL)만, `style.cssText`는 리터럴·숫자만, `on*` 이벤트 핸들러 속성은
+      아예 값을 넣지 않는다. */
 
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 
@@ -170,6 +174,49 @@ test("모든 setHTML 인자와 *HTML 빌더가 escaping 없이 값을 붙이지 
     "escaping 없이 값이 HTML 로 들어가는 지점이 있습니다. esc()/safeUrl() 로 감싸거나,\n" +
     "고정 문구라면 tests/lib/html-sink-scan.mjs 의 화이트리스트에 근거와 함께 올리세요.\n\n" +
     lines.join("\n"));
+});
+
+/* ---------- 8. DOM 속성·스타일 주입 ---------- */
+
+test("앱의 속성·스타일 쓰기도 전부 규칙을 지난다 (전수 검사)", () => {
+  const result = scanHtmlSinks(app);
+  assert.ok(result.domWrites.attribute >= 25, `setAttribute 검사 지점이 ${result.domWrites.attribute}곳뿐입니다`);
+  assert.ok(result.domWrites.property >= 2, `속성 프로퍼티 쓰기 검사 지점이 ${result.domWrites.property}곳뿐입니다`);
+  const lines = result.violations.map(v => `- [${v.where}] ${v.message}\n    ${v.expr}`);
+  assert.equal(result.violations.length, 0, "속성·스타일로 값이 그대로 들어가는 지점이 있습니다.\n\n" + lines.join("\n"));
+});
+
+test("검사기는 URL·핸들러·cssText 주입을 실제로 잡아낸다", () => {
+  const cases = [
+    ["href 에 원본 값", 'function f(el, u) { el.setAttribute("href", u); }', 1],
+    ["src 에 원본 값", 'function f(img, u) { img.src = u; }', 1],
+    ["cssText 에 원본 값", 'function f(el, u) { el.style.cssText = u; }', 1],
+    ["onclick 핸들러", 'function f(el, u) { el.setAttribute("onclick", u); }', 1],
+    ["동적 속성 이름", 'function f(el, k, u) { el.setAttribute(k, u); }', 1],
+    ["javascript: 리터럴", 'function f(el) { el.setAttribute("href", "javascript:alert(1)"); }', 1],
+    ["data:text/html 리터럴", 'function f(el) { el.setAttribute("src", "data:text/html,<script>alert(1)</script>"); }', 1],
+    ["CSS url() 리터럴", 'function f(el) { el.style.cssText = "background: url(javascript:alert(1))"; }', 1],
+    ["srcdoc", 'function f(fr, u) { fr.setAttribute("srcdoc", u); }', 1],
+    ["safeUrl 을 거친 href", 'function f(el, u) { el.setAttribute("href", safeUrl(u)); }', 0],
+    ["고정 링크 리터럴", 'function f(el) { el.setAttribute("href", "#"); }', 0],
+    ["aria 속성", 'function f(el, u) { el.setAttribute("aria-label", u); }', 0],
+    ["dataset 은 속성이 아니다", 'function f(box, u) { box.dataset.src = u; }', 0],
+    ["고정 스타일 리터럴", 'function f(el) { el.style.cssText = "color: red"; }', 0],
+    ["브라우저가 만든 blob URL", 'function f(a, blob) { var url = URL.createObjectURL(blob); a.href = url; }', 0],
+  ];
+  for (const [label, src, expected] of cases) {
+    const result = scanHtmlSinks(src);
+    assert.equal(result.violations.length, expected,
+      `${label}: 위반 ${result.violations.length}건 (기대 ${expected}) — ${result.violations.map(v => v.message).join(" / ")}`);
+  }
+});
+
+test("실제 앱의 URL 쓰기는 safeUrl·blob URL 로만 이루어진다", () => {
+  assert.match(app, /a\.href\s*=\s*safeUrl\(rec\.url, "#"\)/);
+  assert.match(app, /a\.href\s*=\s*safeUrl\(x\.url\)/);
+  assert.match(app, /var url = URL\.createObjectURL\(blob\)[\s\S]{0,160}?a\.href = url;/);
+  assert.doesNotMatch(app, /\.(href|src)\s*=\s*(rec\.url|s\.url|x\.url|draft\.url|t\.url)/,
+    "서버·LLM 에서 온 URL 은 safeUrl 을 거쳐야 합니다");
 });
 
 /* ---------- 7. 화이트리스트 위생 ---------- */
