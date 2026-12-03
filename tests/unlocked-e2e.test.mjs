@@ -176,6 +176,7 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
     },
     ...extraTasks
   ];
+  let flakyPostFailed = false;
   await page.route("https://script.google.com/**", async route => {
     const req = route.request();
     const u = new URL(req.url());
@@ -188,6 +189,13 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       seen.post.push({ url: req.url(), body });
       if (body.action === "list") {
         if (options.readViaPost === "broken") payload = { ok: false, error: "unknown_action" };
+        else if (options.readViaPost === "flaky" && !flakyPostFailed) {
+          /* 첫 POST 읽기만 네트워크 단절로 끊는다 — 서버가 POST를 모르는 것과 구분해야 한다. */
+          flakyPostFailed = true;
+          seen.flaky = (seen.flaky || 0) + 1;
+          await route.abort("failed");
+          return;
+        }
         else if (options.readViaPost && body.pw === TEST_PASS) payload = { ok: true, tasks, read_via: "post" };
         else payload = { ok: false, error: "unauthorized" };
       } else {
@@ -1658,6 +1666,81 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
     assert.equal(await page.locator(".kt-chip-reply").count(), 0);
     assert.equal(await page.locator(".kt-todo").count(), 0);
     assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("방을 바꾼 뒤 도착한 답장 초안·할 일 응답은 새 방 화면에 표시하지 않는다", async () => {
+  const { context, page, errors } = await openContext();
+  let releaseDraft;
+  const draftGate = new Promise(resolve => { releaseDraft = resolve; });
+  const draftCalls = [];
+  try {
+    /* 초안 응답을 일부러 늦게 보낸다 — 그 사이 사용자가 방을 바꾸는 상황을 재현한다. */
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/suggest-replies", async route => {
+      let body = {};
+      try { body = JSON.parse(route.request().postData() || "{}"); } catch {}
+      draftCalls.push(body);
+      await draftGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true, room: body.room, sent: false, message_count: 2,
+          replies: [{ label: "짧은 확인", text: "네, 알겠습니다." }]
+        })
+      });
+    });
+
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForSelector("#kt-rooms .kt-room");
+    await page.click('[data-kt-room="아내♥"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "아내♥");
+
+    await page.click("#kt-suggest-btn");
+    assert.ok(await until(() => draftCalls.length === 1), "답장 초안 요청이 나가지 않았습니다");
+    /* 응답이 도착하기 전에 다른 방으로 이동 */
+    await page.click('[data-kt-room="친가"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "친가");
+    releaseDraft();
+    await page.waitForTimeout(600);
+
+    assert.equal(await page.locator(".kt-chip-reply").count(), 0, "늦게 온 초안이 새 방에 뜨면 안 됩니다");
+    assert.equal(await page.locator(".kt-draft-busy").count(), 0, "초안 대기 표시가 남으면 안 됩니다");
+    assert.deepEqual(errors, []);
+  } finally {
+    releaseDraft();
+    await context.close();
+  }
+});
+
+test("POST 읽기가 네트워크로 끊겨도 비밀번호를 URL로 싣는 GET으로 내려가지 않는다 (M3)", async () => {
+  const { context, page, errors, seen } = await openContext(undefined, [], { readViaPost: "flaky" });
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    const getsBeforeFailure = seen.get.length;
+    const postsBeforeFailure = seen.post.filter(item => item.body.action === "list").length;
+
+    /* 첫 POST 읽기는 route.abort 로 끊긴다 — 서버가 POST를 모르는 것이 아니다. */
+    await page.click("#refresh-btn");
+    assert.ok(await until(() => (seen.flaky || 0) === 1), "POST 읽기 단절을 주입하지 못했습니다");
+    await page.waitForTimeout(400);
+    assert.equal(seen.get.length, getsBeforeFailure, "일시적 네트워크 오류로 GET ?pw= 폴백이 일어나면 안 됩니다");
+
+    /* 다음 새로고침은 다시 POST로 성공한다 — 세션이 GET으로 내려앉지 않았다. */
+    await page.click("#refresh-btn");
+    await page.waitForSelector("#panel-body [data-task='101']");
+    assert.ok(
+      await until(() => seen.post.filter(item => item.body.action === "list").length > postsBeforeFailure + 1),
+      "다음 읽기가 POST로 재시도되지 않았습니다"
+    );
+    assert.equal(seen.get.length, getsBeforeFailure, "POST가 살아 있으면 GET ?pw=를 다시 쓰지 않습니다");
+    assert.deepEqual(errors.filter(message => !/ERR_FAILED|ERR_ABORTED|Failed to fetch|status of 500/.test(message)), []);
   } finally {
     await context.close();
   }

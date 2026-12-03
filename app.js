@@ -3231,6 +3231,12 @@
         applyTasksPayload(payload, done, seq);
         return;
       }
+      /* 네트워크 끊김·시간 초과는 'POST 미지원'의 증거가 아니다. 이때 GET ?pw= 로 내려가면
+         잠깐 끊긴 것 때문에 비밀번호가 URL·Referer·액세스 로그에 남는다. 다시 POST 로 시도한다. */
+      if (payload === "network" || payload === "timeout") {
+        tasksFailed(done, payload, seq);
+        return;
+      }
       /* 스크립트가 아직 POST 읽기를 모르면 이번 세션은 쿼리 경로로 돌아간다(호환). */
       tasksReadMode = "query";
       saveTasksReadMode();
@@ -4679,7 +4685,8 @@
     ktPaint();
   }
 
-  /* ✨ 답장 초안 — 서버는 후보만 만들고 발송하지 않는다. 받은 후보는 칩으로만 보여 준다. */
+  /* ✨ 답장 초안 — 서버는 후보만 만들고 발송하지 않는다. 받은 후보는 칩으로만 보여 준다.
+     응답이 늦게 오는 사이 사용자가 방을 바꿨다면, 다른 사람에게 보낼 초안이 새 방에 뜨지 않도록 버린다. */
   function ktSuggestReplies() {
     var room = ktState.room;
     if (!room || ktDraft.busy) return;
@@ -4687,6 +4694,7 @@
     ktPaint();
     ktApi("/api/office/kakao/suggest-replies", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
       .then(function (res) {
+        if (ktState.room !== room) return;   /* 방을 바꾸면 늦게 온 후보를 버린다 */
         ktDraft.busy = "";
         ktDraft.replies = (Array.isArray(res.replies) ? res.replies : []).filter(function (r) { return r && String(r.text || "").trim(); });
         if (!ktDraft.replies.length) ktDraft.error = "답장 후보를 받지 못했습니다. 다시 시도해 주세요.";
@@ -4694,6 +4702,7 @@
         if (ktDraft.replies.length) pushToast("✨ 답장 후보 " + ktDraft.replies.length + "개 · 칩을 눌러 입력창에 채우세요");
       })
       .catch(function (err) {
+        if (ktState.room !== room) return;
         ktDraft.busy = "";
         ktDraft.error = "❌ " + String((err && err.message) || "답장 초안을 만들지 못했습니다").slice(0, 90);
         ktPaint();
@@ -4711,7 +4720,8 @@
     blip(760, 0.04);
   }
 
-  /* 📌 할 일 추출 — 후보만 받아 두고, 작업함 등록은 행별 버튼으로 하나씩 한다. */
+  /* 📌 할 일 추출 — 후보만 받아 두고, 작업함 등록은 행별 버튼으로 하나씩 한다.
+     초안과 같은 이유로, 응답 전에 방을 바꿨다면 늦게 온 후보를 버린다. */
   function ktExtractTodos() {
     var room = ktState.room;
     if (!room || ktDraft.busy) return;
@@ -4720,6 +4730,7 @@
     ktPaint();
     ktApi("/api/office/kakao/extract-todos", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
       .then(function (res) {
+        if (ktState.room !== room) return;   /* 방을 바꾸면 늦게 온 후보를 버린다 */
         ktDraft.busy = "";
         ktDraft.todos = (Array.isArray(res.todos) ? res.todos : []).filter(function (t) { return t && String(t.task || "").trim(); });
         ktDraft.todoEmpty = !ktDraft.todos.length;
@@ -4727,6 +4738,7 @@
         if (ktDraft.todos.length) pushToast("📌 챙길 일 " + ktDraft.todos.length + "개 · 담당을 고르고 작업함에 넣으세요");
       })
       .catch(function (err) {
+        if (ktState.room !== room) return;
         ktDraft.busy = "";
         ktDraft.error = "❌ " + String((err && err.message) || "할 일을 뽑지 못했습니다").slice(0, 90);
         ktPaint();
