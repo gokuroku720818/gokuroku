@@ -95,6 +95,17 @@
     });
   }
 
+  /* 링크 href — 서버·시트에서 온 URL 은 http(s) 만 허용한다.
+     esc() 는 따음표만 막을 뿐 `javascript:`·`data:`·`vbscript:` 같은 스킴의 URL 은
+     클릭 한 번으로 실행된다. 공백·제어문자를 지운 값으로 스킴을 검사해
+     `java\tscript:` 처럼 쪼개 쓴 우회도 막는다. */
+  function safeUrl(u, fallback) {
+    var raw = String(u == null ? "" : u).trim();
+    var probe = raw.replace(/[\u0000-\u0020\u007f-\u009f]/g, "").toLowerCase();
+    if (/^https?:\/\//.test(probe)) return raw;
+    return fallback || "";
+  }
+
   /* ===================== 0-b. 접속 잠금 · Google 로그인 ===================== */
 
   var lockBtn = null, lockErr = null;
@@ -3623,7 +3634,7 @@
     saved.appendChild(document.createTextNode("💾 옵시디언 저장됨 · "));
     if (rec.url) {
       var a = document.createElement("a");
-      a.href = rec.url;
+      a.href = safeUrl(rec.url, "#");
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       a.textContent = rec.path || "노트 열기";
@@ -5923,7 +5934,7 @@
       html += '</div>';
     }
     if (t.obsidianPath) {
-      html += '<div class="gc-meta-badges"><a class="gc-meta-badge gc-obsidian-saved" href="' + esc(t.obsidianUrl || "#") + '" target="_blank" rel="noopener noreferrer">💾 ' + esc(t.obsidianPath) + '</a></div>';
+      html += '<div class="gc-meta-badges"><a class="gc-meta-badge gc-obsidian-saved" href="' + esc(safeUrl(t.obsidianUrl, "#")) + '" target="_blank" rel="noopener noreferrer">💾 ' + esc(t.obsidianPath) + '</a></div>';
     }
     if (msgs.length) {
       html += '<div class="gc-relay-list">';
@@ -8129,7 +8140,7 @@
       card.appendChild(meta);var title=document.createElement("h3");title.className="news-title";title.textContent=x.title;card.appendChild(title);
       if(x.summary){var p=document.createElement("p");p.className="news-summary";p.textContent=x.summary;card.appendChild(p);}
       [["핵심 변화",x.changed],["왜 중요한가",x.why],["확인할 점",x.check]].forEach(function(part){if(!part[1])return;var p=document.createElement("p");p.className="news-detail";var b=document.createElement("strong");b.textContent=part[0]+" · ";p.appendChild(b);p.appendChild(document.createTextNode(part[1]));card.appendChild(p);});
-      if(/^https?:\/\//i.test(x.url)){var a=document.createElement("a");a.className="news-link";a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="원문 보기 ↗";card.appendChild(a);}grid.appendChild(card);});
+      if(safeUrl(x.url)){var a=document.createElement("a");a.className="news-link";a.href=safeUrl(x.url);a.target="_blank";a.rel="noopener noreferrer";a.textContent="원문 보기 ↗";card.appendChild(a);}grid.appendChild(card);});
   }
   function loadNews(force){
     if(newsLoading||(!force&&newsLoaded))return;var grid=document.getElementById("news-grid"),stamp=document.getElementById("news-updated");if(!grid||!stamp)return;
