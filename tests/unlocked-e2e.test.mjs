@@ -1598,6 +1598,39 @@ test("💬 카톡 탭이 방 목록·미리보기·말풍선·전송 예약·방
   }
 });
 
+test("오프라인이 되면 카톡 머리가 '연결됨'을 내리고 원인·다시 시도를 보여 준다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForSelector("#kt-rooms .kt-room");
+    assert.match(await page.locator("#kt-chip").textContent(), /연결됨/);
+
+    /* 목(mock) 라우트는 오프라인에서도 응답하므로, 끊긴 회선처럼 요청 자체를 실패시킨다. */
+    const abortKakao = route => route.abort("internetdisconnected");
+    await page.route("**/api/office/kakao/**", abortKakao);
+    await context.setOffline(true);
+    const startedAt = Date.now();
+    await page.click("#kt-refresh");
+    await page.waitForFunction(() => /오프라인/.test(document.getElementById("kt-chip").textContent));
+    /* 끊긴 회선에서는 45초 '서버 깨우는 중'을 기다리지 않고 곧바로 원인을 보여 줘야 한다. */
+    await page.waitForSelector(".kt-fail", { timeout: 8000 });
+    assert.ok(Date.now() - startedAt < 8000, "오프라인 오류가 8초 안에 떠야 합니다");
+    assert.match(await page.locator(".kt-fail").first().textContent(), /오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다/);
+    assert.equal(await page.locator("#kt-chip").evaluate(el => el.classList.contains("is-error")), true, "오프라인 배지는 오류색이어야 합니다");
+    /* 저장된 방 목록은 그대로 남는다 — 끊겼다고 화면을 비우지 않는다. */
+    assert.equal(await page.locator("#kt-rooms .kt-room").count(), 3);
+
+    await page.unroute("**/api/office/kakao/**", abortKakao);
+    await context.setOffline(false);
+    /* online 핸들러가 스스로 다시 받는다 — 사용자가 '다시 시도'를 또 누를 필요가 없다. */
+    await page.waitForFunction(() => /연결됨/.test(document.getElementById("kt-chip").textContent), null, { timeout: 15000 });
+    assert.equal(await page.locator(".kt-fail").count(), 0, "연결되면 오류 카드가 사라져야 합니다");
+  } finally {
+    await context.close();
+  }
+});
+
 test("모바일 카톡 탭은 목록 ↔ 대화 전환이 되고 가로 넘침·터치 크기가 깨끗하다", async () => {
   const { context, page, errors } = await openContext({ width: 390, height: 844 });
   try {

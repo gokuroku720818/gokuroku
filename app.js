@@ -136,11 +136,17 @@
   }
 
   /* 부분 실패 — 성공이라 말하지 않고 실패한 항목 이름을 토스트와 하단 라이브 배너에 같이
-     남긴다. 토스트는 다음 알림에 덮여도 피드에는 남는다. 실패가 없으면 false. */
-  function reportPartialFailure(scope, failed) {
+     남긴다. 토스트는 다음 알림에 덮여도 피드에는 남는다. 실패가 없으면 false.
+
+     `staleText` 는 "화면에 남은 값"에 대한 보장 문구다. 마지막 값을 그대로 두는 화면
+     (대시보드 KPI·작업함 목록)에서만 넘긴다 — 넘기지 않으면 화면 상태를 단정하지 않고
+     실패한 항목 이름만 알린다. 시세처럼 매번 새로 받아야 하는 값을 나중에 이 헬퍼로
+     묶더라도, 없는 보장("마지막 값입니다")을 붙이지 않게 하기 위해서다. */
+  function reportPartialFailure(scope, failed, opts) {
     if (!failed || !failed.length) return false;
     var names = failed.join(" · ");
-    pushToast("⚠️ " + names + "을(를) 갱신하지 못했습니다 · 화면은 마지막 값입니다");
+    var stale = opts && opts.staleText ? String(opts.staleText) : "";
+    pushToast("⚠️ " + names + "을(를) 갱신하지 못했습니다" + (stale ? " · " + stale : ""));
     addLive(scope + " 일부 실패 · " + names, "warn");
     return true;
   }
@@ -4452,10 +4458,16 @@
     return text;
   }
   function ktChipText() {
+    /* 오프라인이면 화면에 남은 것은 저장된 대화다 — '연결됨'이라고 말하지 않는다. */
+    if (isOffline()) return "오프라인 · 저장된 대화";
     if (ktState.waking) return "서버 깨우는 중…";
     if (ktState.error) return "연결 오류";
     if (!ktState.status) return ktState.loading ? "연결 중…" : "대기";
     return "연결됨 · 받은 " + (ktState.status.inbound_count || 0) + "/" + (ktState.status.max_inbound || 200) + "건";
+  }
+  /* 네트워크가 끊긴 상태인지 — 문구·배지 색을 한 곳에서 같은 기준으로 정한다. */
+  function isOffline() {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
   }
   /* 알림 줄(대기열·브리지 경고)은 같은 규칙으로 채운다 — 문구가 없으면 숨긴다. */
   function ktSetNotice(id, text) {
@@ -4519,7 +4531,7 @@
     var star = document.getElementById("kt-star");
     if (star) { var on = ktState.fav.indexOf(ktState.room) >= 0; star.textContent = on ? "★" : "☆"; star.setAttribute("aria-pressed", on ? "true" : "false"); }
     var chip = document.getElementById("kt-chip");
-    if (chip) { chip.textContent = ktChipText(); chip.classList.toggle("is-error", !!ktState.error); }
+    if (chip) { chip.textContent = ktChipText(); chip.classList.toggle("is-error", !!ktState.error || isOffline()); }
     var queue = ktQueueText();
     ktSetNotice("kt-queue", ktState.error ? "⚠ " + ktState.error : queue);
     ktSetNotice("kt-bridge", ktBridgeNotice());
@@ -4551,9 +4563,7 @@
      Render 무료 서버는 잠들면 5xx·시간초과가 나므로 그 경우를 따로 안내한다. */
   function ktErrText(err, fallback) {
     var msg = String((err && err.message) || "").trim();
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      return "오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다";
-    }
+    if (isOffline()) return "오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다";
     if (err && err.name === "AbortError") return "응답이 너무 늦습니다 · 서버가 깨어나는 중일 수 있어요, 다시 시도해 주세요";
     var status = Number(err && err.status) || 0;
     if (status >= 500) return "서버가 잠시 응답하지 않습니다(콜드 스타트일 수 있음) · 잠시 뒤 다시 시도해 주세요";
@@ -4561,9 +4571,11 @@
     return (msg || fallback || "연결하지 못했습니다").slice(0, 120);
   }
 
-  /* 잠든 Render를 깨워 한 번 더 기다릴 가치가 있는 실패인지 — 시간초과·5xx·네트워크 자체 실패. */
+  /* 잠든 Render를 깨워 한 번 더 기다릴 가치가 있는 실패인지 — 시간초과·5xx·네트워크 자체 실패.
+     끊긴 회선이면 기다릴 서버가 없다: 45초 '깨우는 중'을 붙잡지 않고 곧바로 오프라인을 알린다. */
   function ktCanWake(err) {
     if (!err) return false;
+    if (isOffline()) return false;
     if (err.name === "AbortError") return true;
     var status = Number(err.status) || 0;
     if (status >= 500) return true;
@@ -8346,11 +8358,13 @@
           var missing = [];
           if (!statusOk) missing.push("현황");
           if (!tasksOk) missing.push("작업함");
-          reportPartialFailure("대시보드 새로고침", missing);
+          /* KPI·건수는 실패해도 지우지 않고 그대로 두므로 마지막 값 보장을 붙인다. */
+          reportPartialFailure("대시보드 새로고침", missing, { staleText: "화면은 마지막 값입니다" });
         }
         blip(720, 0.07);
       }).catch(function () {
-        pushToast("일부 항목을 새로고침하지 못했습니다.");
+        /* 끊긴 회선이면 '일부 항목'이 아니라 원인을 말한다 — 연결되면 online 핸들러가 다시 받는다. */
+        pushToast(isOffline() ? "오프라인입니다 · 인터넷이 연결되면 다시 시도해 주세요" : "일부 항목을 새로고침하지 못했습니다.");
       }).finally(function () {
         endDashBusy();
       });
@@ -8558,6 +8572,10 @@
     window.addEventListener("online", function () {
       if (!isUnlocked()) return;
       refreshAfterReconnect();
+    });
+    /* 끊긴 순간에도 카톡 머리의 '연결됨'이 남지 않게 바로 다시 그린다. */
+    window.addEventListener("offline", function () {
+      if (sel && sel.type === "kakao") ktPaint();
     });
   }
 
