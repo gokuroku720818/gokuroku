@@ -41,7 +41,8 @@ test("카톡 화면 구성 — 검색·⭐즐겨찾기·미확인 배지·말풍
   assert.match(app, /\/api\/office\/chat/, "방 요약은 기존 브레인/제미나이 API를 쓴다");
   assert.match(app, /KT_SEEN_KEY = "jabis-office-kakao-seen-v1"/);
   assert.match(app, /KT_WAKE_WAIT_MS = 45000/, "잠든 Render를 기다리는 두 번째 시도");
-  assert.match(app, /err\.name !== "AbortError"/, "첫 시도가 끊기면 깨우는 중으로 다시 시도");
+  assert.match(app, /function ktCanWake\(err\)/, "시간초과·5xx·네트워크 실패만 깨우기 재시도");
+  assert.match(app, /err\.name === "AbortError"\) return true/, "첫 시도가 끊기면 깨우는 중으로 다시 시도");
   assert.match(app, /id="kt-wake"/, "서버 깨우는 중 안내");
   assert.match(app, /KT_SENT_KEY = "jabis-office-kakao-sent-v1"/);
 });
@@ -195,4 +196,46 @@ test("작업함·상태 타이머는 한 벌만 살고, 응답·배지 문구 �
   assert.doesNotMatch(app, /queue\.hidden = !ktState\.error && !qt/, "ktPaint 의 손수 hidden 처리를 남기지 않습니다");
   assert.match(app, /ktSetNotice\("kt-queue"/);
   assert.match(app, /ktSetNotice\("kt-bridge"/);
+});
+
+/* ── Round 3: 네트워크 지연·오프라인·콜드 스타트에서도 무한 로딩/빈 화면 없이 복구 ── */
+
+test("카톡 방 목록이 실패하면 빈 목록 대신 원인과 원클릭 재시도를 보여 준다", () => {
+  assert.match(app, /function ktErrText\(err, fallback\)/, "실패 문장을 한 곳에서 만든다");
+  assert.match(app, /ktState\.listError = ktErrText\(err/, "목록 오류를 따로 기억");
+  assert.match(app, /class="kt-fail" role="alert"><p>⚠️ 카톡을 불러오지 못했습니다/);
+  assert.match(app, /id="kt-retry"/, "원클릭 재시도 버튼");
+  assert.match(app, /if \(ktState\.listError\) return html;/, "오류일 때 '아직 받은 카톡이 없습니다'로 대신하지 않는다");
+  assert.match(app, /if \(t\.closest\("#kt-retry"\)\) \{ ktState\.listError = "";/, "재시도는 오류를 지우고 다시 부른다");
+  assert.match(css, /\.kt-fail \{/, "오류 블록 스타일");
+  assert.match(css, /\.kt-retry \{/, "재시도 버튼 스타일");
+});
+
+test("대화·이전 대화 더 보기도 실패하면 그 자리에 원인과 재시도를 남긴다", () => {
+  assert.match(app, /ktState\.roomError = ktErrText\(err/, "방 대화 오류");
+  assert.match(app, /id="kt-room-retry"/, "방 대화 재시도 버튼");
+  const older = app.slice(app.indexOf("function ktLoadOlder"), app.indexOf("function ktSend"));
+  assert.match(older, /ktState\.olderLoading = false;/, "실패하면 로딩 상태를 반드시 푼다");
+  assert.match(older, /ktState\.olderError = ktErrText\(err/, "이전 대화 오류를 기억");
+  assert.match(app, /id="kt-older-retry"/, "이전 대화 재시도 버튼");
+  assert.match(app, /if \(ktState\.olderError\) \{/, "오류가 있으면 무한 로딩 버튼 대신 재시도를 그린다");
+  assert.match(css, /\.kt-older\.is-error \{/, "이전 대화 오류 스타일");
+});
+
+test("답장 초안·할 일 추출이 실패하면 그 자리에서 다시 시도할 수 있다", () => {
+  assert.match(app, /ktDraft\.failed = "replies"/);
+  assert.match(app, /ktDraft\.failed = "todos"/);
+  assert.match(app, /data-kt-draft-retry=/, "초안/할 일 카드의 재시도 버튼");
+  assert.match(app, /draftRetry\.getAttribute\("data-kt-draft-retry"\)/, "재시도 클릭 처리");
+  assert.match(app, /ktApi\("\/api\/office\/kakao\/suggest-replies"[\s\S]*KT_DRAFT_TIMEOUT_MS/, "초안은 콜드 스타트를 기다리는 타임아웃을 쓴다");
+  assert.match(app, /ktApi\("\/api\/office\/kakao\/extract-todos"[\s\S]*KT_DRAFT_TIMEOUT_MS/, "할 일 추출도 같은 타임아웃");
+});
+
+test("콜드 스타트 5xx·시간초과·오프라인에서 자동/원클릭 복구가 이어진다", () => {
+  assert.match(app, /function ktCanWake\(err\)/, "깨우기 재시도 판단");
+  assert.match(app, /if \(status >= 500\) return true;/, "5xx 콜드 스타트도 한 번 더 기다린다");
+  assert.match(app, /err\.status = status/, "HTTP 상태를 오류에 실어 5xx를 구분");
+  assert.match(app, /navigator\.onLine === false/);
+  assert.match(app, /오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다/);
+  assert.match(app, /if \(sel && sel\.type === "kakao"\) ktLoad\(\{ forceRoom: !!ktState\.room \}\)/, "online 복귀 시 카톡 자동 복구");
 });
