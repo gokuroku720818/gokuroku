@@ -24,9 +24,10 @@ function bodyOf(source, marker) {
   throw new Error(`${marker} 본문의 끝을 찾지 못했습니다`);
 }
 
-test("대기 행에만 취소 버튼이 붙고, 처리 중·완료 행에는 붙지 않는다", () => {
+test("대기·처리 중 행에 취소(중단) 버튼이 붙고, 끝난 행에는 붙지 않는다", () => {
   const item = bodyOf(app, "function taskItemHTML");
-  assert.match(item, /t\.Status === "pending" && !cancelling/, "pending 조건");
+  assert.match(item, /openState && !cancelling/, "대기·처리 중 공통 조건");
+  assert.match(item, /var openState = t\.Status === "pending" \|\| t\.Status === "running"/, "running 도 포함");
   assert.match(item, /data-task-cancel=/, "취소 버튼");
   assert.match(item, /취소 요청/, "요청 후 표시");
   assert.match(app, /function statusLabel/, "상태 문구");

@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc50" />
+<link rel="stylesheet" href="styles.css?v=20261204gc51" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -210,6 +210,17 @@
         <p class="dash-foot">보관한 업무 <strong id="work-home-count">0</strong>건 · <span id="dash-foot-note">비식별 정보만 표시합니다</span></p>
       </section>
 
+      <section class="dash-card" id="dash-events" aria-labelledby="dash-events-title">
+        <header class="dash-card-head">
+          <h2 id="dash-events-title">🎁 경품 이벤트 현황 <span class="dash-subtitle">(오공 · 우현 통합)</span></h2>
+          <div class="dash-market-actions"><span class="dash-tag" id="dash-events-tag">—</span><button type="button" class="dash-market-refresh" id="dash-events-refresh" aria-label="경품 이벤트 새로고침">⟳</button></div>
+        </header>
+        <div class="ev-filters" id="dash-events-filters" role="group" aria-label="담당 필터"></div>
+        <ul class="ev-summary" id="dash-events-summary" aria-label="진행 상태별 건수"></ul>
+        <ul class="ev-list" id="dash-events-list" aria-live="polite"></ul>
+        <p class="dash-foot" id="dash-events-note">시트 Events 탭 · 읽기 전용</p>
+      </section>
+
       <section class="dash-card" id="dash-briefings" aria-labelledby="dash-briefings-title">
         <header class="dash-card-head">
           <h2 id="dash-briefings-title">🗞️ 지난 브리핑</h2>
@@ -357,7 +368,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc50"></script>
+<script src="app.js?v=20261204gc51"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

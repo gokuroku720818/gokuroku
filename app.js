@@ -2646,15 +2646,19 @@
   function taskItemHTML(t) {
     var reply=taskReplyText(t), result=taskResultText(t);
     var kind=taskKind(t), meta=taskOwnerMeta(t);
-    var cancelling = isCancelRequested(t) && t.Status === "pending";
+    var openState = t.Status === "pending" || t.Status === "running";
+    var cancelling = isCancelRequested(t) && openState;
     var preview=reply||result;
     var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(kind==="jarvis"?"답변 대기 중":meta.label+" 답변 대기 중"))+'</span>';
     return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(kind==="uwon"?" is-partner":"")+(kind==="relay"?" is-relay":"")+(kind==="servant"?" is-servant":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
       '<span class="tr-status ' + esc(cancelling ? "canceled" : t.Status) + '">' + esc(cancelling ? "취소 요청" : statusLabel(t.Status)) + '</span>' +
       '<span class="tr-body"><span class="tr-title">' + (kind==="jarvis"?"":ownerBadgeHTML(kind)+" ") + esc(taskTitle(t)) + '</span>' +
       '<span class="tr-meta">' + esc(meta.name) + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
-      (t.Status === "pending" && !cancelling
-        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '" aria-label="이 작업 취소">취소</button>'
+      (openState && !cancelling
+        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
+          (t.Status === "running" ? "정말 중단?" : "정말 취소?") + '" aria-label="' +
+          (t.Status === "running" ? "이 작업 중단 요청" : "이 작업 취소") + '">✕ ' +
+          (t.Status === "running" ? "중단" : "취소") + '</button>'
         : '<span class="tr-go" aria-hidden="true">답변 보기 ›</span>') + '</li>';
   }
 
@@ -3021,7 +3025,7 @@
             cancelArm.id = id;
             clearTimeout(cancelArm.timer);
             cancelArm.timer = setTimeout(function () { cancelArm.id = ""; renderPanel(); }, 6000);
-            b.textContent = "정말 취소?";
+            b.textContent = b.getAttribute("data-cancel-arm") || "정말 취소?";
             b.classList.add("armed");
             return;
           }
@@ -3035,9 +3039,15 @@
 
   function cancelTask(id, btn) {
     var t = findTaskById(id);
-    if (!t || t.Status !== "pending") { pushToast("이미 처리가 시작되어 취소할 수 없습니다"); return; }
+    if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요"); return; }
+    var state = String(t.Status || "");
+    if (state !== "pending" && state !== "running") {
+      pushToast("이미 끝난 작업은 취소할 수 없습니다");
+      return;
+    }
     if (!taskIdOk(id)) { pushToast("작업 번호가 올바르지 않아 취소하지 않았습니다"); return; }
-    var endBusy = beginBusyButton(btn, "취소 요청 중…", "취소");
+    var running = state === "running";
+    var endBusy = beginBusyButton(btn, "요청 중…", running ? "✕ 중단" : "✕ 취소");
     postTask("[서브봇] TASK_CANCEL #" + String(id).trim(), "ceo", function (ok) {
       if (!ok) {
         endBusy();
@@ -3048,8 +3058,10 @@
       saveCancelRequested();
       renderPanel();
       refreshTasksSoon();
-      pushToast("🛑 취소 요청을 접수했어요 · 서브봇 워커가 곧 취소합니다");
-      addLive("🛑 작업 취소 요청 · " + taskTitle(t).slice(0, 40), "warn");
+      pushToast(running
+        ? "🛑 중단 요청을 접수했어요 · 이미 시작된 작업은 되돌리지 못할 수 있어요"
+        : "🛑 취소 요청을 접수했어요 · 워커가 곧 취소합니다");
+      addLive("🛑 작업 " + (running ? "중단" : "취소") + " 요청 · " + taskTitle(t).slice(0, 40), "warn");
     });
   }
 
@@ -5213,6 +5225,24 @@
   }
 
   /* 작업함 시트의 한 행 → 지시 말풍선 + 답변 말풍선 */
+  /* 대화 피드에서 바로 누르는 취소 — 잘못 보낸 메시지를 작업함까지 찾아가지 않고 되돌린다.
+     pending 은 실제 취소, running 은 중단 요청(이미 시작된 일은 워커가 거절할 수 있다). */
+  function gcCancelHTML(t) {
+    if (!t || (t.Status !== "pending" && t.Status !== "running")) return "";
+    var running = t.Status === "running";
+    if (isCancelRequested(t)) {
+      return '<div class="gc-task-actions"><span class="gc-cancel-note">🛑 ' +
+        (running ? "중단" : "취소") + ' 요청 접수됨 · 워커가 확인하면 상태가 바뀝니다</span></div>';
+    }
+    return '<div class="gc-task-actions">' +
+      '<button type="button" class="gc-cancel-btn" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
+      (running ? "정말 중단?" : "정말 취소?") + '" aria-label="' + (running ? "이 메시지 중단 요청" : "이 메시지 취소") + '">✕ ' +
+      (running ? "메시지 중단 요청" : "메시지 취소") + '</button>' +
+      '<span class="gc-cancel-hint">' +
+      (running ? "이미 시작된 작업은 되돌리지 못할 수 있어요" : "잘못 보냈을 때 바로 취소할 수 있어요") +
+      '</span></div>';
+  }
+
   function gcTaskTurnHTML(t) {
     var kind = taskKind(t);
     var meta = taskOwnerMeta(t);
@@ -5235,6 +5265,7 @@
         : meta.label + subject(meta.label) + " 확인하면 여기에 답이 도착합니다.";
       html += '<div class="gc-agent-bubble gc-wait">' + esc(waitText) +
         '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
+      html += gcCancelHTML(t);
     } else if (t.Status === "failed") {
       html += '<div class="gc-agent-bubble gc-wait">처리하지 못했어요. 작업함에서 상태를 확인해 주세요.</div>';
     } else {
@@ -7282,9 +7313,21 @@
   }
 
   function dashCount(value, unit) {
-    if (value === null || value === undefined || value === "" || isNaN(Number(value))) return "—";
-    var n = Number(value);
+    if (value === null || value === undefined || value === "" || typeof value === "boolean") return "—";
+    /* 스크립트가 "1,234" 처럼 쉼표·공백을 넣어 보내도 숫자로 읽는다(— 로 떨어지면 패치가 안 된 것처럼 보인다). */
+    var raw = String(value).replace(/[\s,_]/g, "");
+    var n = Number(raw);
+    if (!raw || isNaN(n) || !isFinite(n) || n < 0) return "—";
+    n = Math.round(n);
     return (n >= 1000 ? n.toLocaleString("en-US") : String(n)) + (unit || "");
+  }
+
+  /* 숫자는 단위와 함께, 이미 "1.1천회" 처럼 꾸며 보낸 값은 그대로 보여 준다. */
+  function dashStat(value, unit) {
+    if (value === null || value === undefined || value === "") return "—";
+    var text = String(value);
+    if (/^[\d\s,_]+$/.test(text)) return dashCount(text, unit);
+    return text;
   }
 
   function dashRows(id, rows, nameOf, valueOf) {
@@ -7500,6 +7543,170 @@
       briefs.markdown = "";
       loadBriefings(true, end);
     };
+  }
+
+  /* 🎁 경품 이벤트 현황 — 작업함 시트 `Events` 탭을 읽기 전용으로 옮긴 상태 파일
+     (`/api/office/events`)을 그린다. 오공·우현 통합 목록을 담당·상태로 걸러 본다. */
+  var evState = {
+    loaded: false, loading: false, at: 0, items: [], counts: {}, owners: {},
+    updated: "", error: "", owner: "all", status: "all"
+  };
+  var EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];
+  var EV_OWNER_CHOICES = [{ key: "all", label: "전체" }, { key: "오공", label: "오공" }, { key: "우현", label: "우현" }];
+
+  function loadEvents(force) {
+    if (!dashViewStart(evState, force)) return;
+    fetchDashJson("/api/office/events", function (j) {
+      evState.loading = false;
+      evState.at = Date.now();
+      if (j && j.ok === true && Array.isArray(j.items)) {
+        evState.items = j.items.filter(function (it) { return it && String(it.event || "").trim(); });
+        evState.counts = j.counts && typeof j.counts === "object" ? j.counts : {};
+        evState.owners = j.owners && typeof j.owners === "object" ? j.owners : {};
+        evState.updated = String(j.updated_at || "");
+        evState.loaded = true;
+        evState.error = "";
+      } else {
+        evState.error = "load";
+      }
+      paintEvents();
+    });
+  }
+
+  /* 담당 이름은 '오공'·'우현'으로 묶는다(시트에 '오공육공'·'김우현'처럼 적혀도 같은 사람). */
+  function evOwnerOf(item) {
+    var owner = String((item && item.owner) || "").trim();
+    if (!owner) return "기타";
+    if (owner.indexOf("오공") >= 0) return "오공";
+    if (owner.indexOf("우현") >= 0) return "우현";
+    return owner;
+  }
+
+  function evStatusOf(item) {
+    var status = String((item && item.status) || "").trim();
+    return EV_STATUS_ORDER.indexOf(status) >= 0 ? status : "기타";
+  }
+
+  function evRows() {
+    return evState.items.filter(function (item) {
+      if (evState.owner !== "all" && evOwnerOf(item) !== evState.owner) return false;
+      if (evState.status !== "all" && evStatusOf(item) !== evState.status) return false;
+      return true;
+    });
+  }
+
+  /* 보여 주는 순서 — 당첨 → 발표대기 → 응모완료 → 미당첨 → 기타, 같은 상태 안에서는 마감 임박 순. */
+  function evSort(rows) {
+    function rank(row) { var at = EV_STATUS_ORDER.indexOf(evStatusOf(row)); return at < 0 ? 99 : at; }
+    return rows.slice().sort(function (a, b) {
+      var diff = rank(a) - rank(b);
+      if (diff) return diff;
+      var da = String((a && a.deadline) || ""), db = String((b && b.deadline) || "");
+      if (da !== db) return (da || "9999").localeCompare(db || "9999");
+      return String((a && a.event) || "").localeCompare(String((b && b.event) || ""));
+    });
+  }
+
+  function evOwnerCount(key) {
+    if (key === "all") return evState.items.length;
+    var n = 0;
+    evState.items.forEach(function (item) { if (evOwnerOf(item) === key) n += 1; });
+    return n;
+  }
+
+  function evStatusCount(status) {
+    var n = 0;
+    evState.items.forEach(function (item) { if (evStatusOf(item) === status) n += 1; });
+    return n;
+  }
+
+  function evRowHTML(item) {
+    var status = evStatusOf(item);
+    var owner = evOwnerOf(item);
+    var url = safeUrl(item.link);
+    return '<li class="ev-row st-' + esc(status) + '">' +
+      '<span class="ev-status">' + esc(status) + '</span>' +
+      '<div class="ev-main"><strong class="ev-name">' + esc(item.event || "—") + '</strong>' +
+      '<span class="ev-meta">' + esc(owner +
+        (item.deadline ? " · 마감 " + shortWhen(String(item.deadline)) : "") +
+        (item.draw_date ? " · 발표 " + shortWhen(String(item.draw_date)) : "")) + '</span>' +
+      (item.note ? '<span class="ev-note">' + esc(item.note) + '</span>' : "") + '</div>' +
+      (url ? '<a class="ev-link" href="' + esc(safeUrl(item.link)) + '" target="_blank" rel="noopener noreferrer">응모 링크 ↗</a>' : "") +
+      '</li>';
+  }
+
+  function eventsHTML() {
+    if (!evState.loaded && !evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오는 중…");
+    if (evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요");
+    if (!evState.items.length) return emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 시트 Events 탭에 기록하면 여기에 쌓입니다");
+    var rows = evSort(evRows());
+    if (!rows.length) return emptyStateHTML("dash-empty", "이 조건에 맞는 이벤트가 없습니다");
+    return rows.map(evRowHTML).join("");
+  }
+
+  function evFiltersHTML() {
+    var ownerHTML = EV_OWNER_CHOICES.map(function (choice) {
+      var on = evState.owner === choice.key;
+      return '<button type="button" class="ev-filter' + (on ? " is-on" : "") + '" data-ev-owner="' + esc(choice.key) +
+        '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(choice.label) + ' <b>' + esc(evOwnerCount(choice.key)) + '</b></button>';
+    }).join("");
+    var total = evState.items.length;
+    return '<span class="ev-filter-label">담당</span>' + ownerHTML + '<span class="ev-total">전체 ' + esc(total) + '건</span>';
+  }
+
+  function evSummaryHTML() {
+    return EV_STATUS_ORDER.map(function (status) {
+      var count = evStatusCount(status);
+      if (!count && status === "기타") return "";
+      var on = evState.status === status;
+      return '<li><button type="button" class="ev-status-chip st-' + esc(status) + (on ? " is-on" : "") +
+        '" data-ev-status="' + esc(status) + '" aria-pressed="' + (on ? "true" : "false") +
+        '">' + esc(status) + ' <b>' + esc(count) + '</b></button></li>';
+    }).join("");
+  }
+
+  function bindEventsControls() {
+    var filters = document.getElementById("dash-events-filters");
+    if (filters) filters.onclick = function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-ev-owner]") : null;
+      if (!btn) return;
+      var key = btn.getAttribute("data-ev-owner");
+      evState.owner = key === "오공" || key === "우현" ? key : "all";
+      paintEvents();
+    };
+    var summary = document.getElementById("dash-events-summary");
+    if (summary) summary.onclick = function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-ev-status]") : null;
+      if (!btn) return;
+      var key = btn.getAttribute("data-ev-status");
+      if (EV_STATUS_ORDER.indexOf(key) < 0) key = "all";
+      /* 같은 상태를 다시 누르면 해제(전체) — 칩 하나로 걸렀다 풀 수 있게. */
+      evState.status = key === evState.status ? "all" : key;
+      paintEvents();
+    };
+    var refresh = document.getElementById("dash-events-refresh");
+    if (refresh) refresh.onclick = function () {
+      var end = beginBusyButton(refresh, "…", "⟳");
+      evState.loaded = false;
+      evState.error = "";
+      loadEvents(true);
+      setTimeout(end, 400);
+    };
+  }
+
+  function paintEvents() {
+    var list = document.getElementById("dash-events-list");
+    if (list) setHTML(list, eventsHTML());
+    var filters = document.getElementById("dash-events-filters");
+    if (filters) setHTML(filters, evFiltersHTML());
+    var summary = document.getElementById("dash-events-summary");
+    if (summary) setHTML(summary, evSummaryHTML());
+    var mine = evRows();
+    dashText("dash-events-tag", evState.items.length ? mine.length + "/" + evState.items.length + "건" : "—");
+    dashText("dash-events-note", evState.updated
+      ? "기준 " + evState.updated + " · 시트 Events 탭(읽기 전용)"
+      : "시트 Events 탭 · 읽기 전용");
+    bindEventsControls();
   }
 
   /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다.
@@ -7877,7 +8084,7 @@
         rankBox.appendChild(li);
       });
     }
-    dashText("dash-yt-meta", (yt.views28d || yt.subscribers) ? ("· 28일 " + (yt.views28d || "—") + " · 구독자 " + (yt.subscribers || "—")) : "");
+    dashText("dash-yt-meta", (yt.views28d || yt.subscribers) ? ("· 28일 " + dashStat(yt.views28d, "회") + " · 구독자 " + dashStat(yt.subscribers, "명")) : "");
     dashRankedList("dash-shorts", yt.topShorts, 3);
 
     /* 오늘의 증시 */
@@ -7915,8 +8122,10 @@
     dashText("dash-routines-tag", routineRows.length ? "가동 " + onCount + "/" + routineRows.length : "—");
     paintRoutines(routines);
     paintBriefings();
+    paintEvents();
     loadAutomations(false);
     loadBriefings(false);
+    loadEvents(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
   }
 
