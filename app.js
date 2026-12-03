@@ -3410,6 +3410,9 @@
     var list = filteredTasks();
     var open = list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
     var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed"; });
+    /* 담당 필터 때문에 비었는지, 정말 작업이 없는지 구분한다 —
+       "완료된 작업이 아직 없습니다"라고 하면 다른 담당의 작업은 있는데 없다고 알리는 셈이다. */
+    var filterEmpty = taskFilter !== "all" && !list.length && tasks.length > 0;
     var html = "";
     html += '<div class="p-head">';
     html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">📋</span>';
@@ -3420,7 +3423,7 @@
       ? (tasksFail >= 2 ? "작업함 연결 지연 · " + tasksStamp() + " 기준" : "작업함 연결됨")
       : "작업함 불러오는 중…";
     html += '<div class="p-state"><span class="live-dot"></span>' + stateText + "</div>";
-    html += '<p class="p-now">' + (open.length ? open.length + "건 처리 대기·진행 중" : "대기 중인 작업이 없습니다") + "</p>";
+    html += '<p class="p-now">' + (open.length ? open.length + "건 처리 대기·진행 중" : (filterEmpty ? "이 담당의 대기 중 작업 없음 · 전체 " + tasks.length + "건" : "대기 중인 작업이 없습니다")) + "</p>";
     html += taskFilterBarHTML();
 
     if (taskFilter === "uwon") {
@@ -3437,7 +3440,7 @@
       open.forEach(function (t) { html += taskItemHTML(t); });
       html += "</ul>";
     } else {
-      html += '<p class="p-hint">지금 대기하는 지시가 없습니다. 아래 입력창에 업무를 넣어 보세요.</p>';
+      html += '<p class="p-hint">' + (filterEmpty ? "이 담당의 처리 중 작업은 없습니다. 위 \"전체\"를 눌러 보세요." : "지금 대기하는 지시가 없습니다. 아래 입력창에 업무를 넣어 보세요.") + "</p>";
     }
     html += "</div>";
 
@@ -3447,7 +3450,7 @@
       done.slice(0, 12).forEach(function (t) { html += taskItemHTML(t); });
       html += "</ul>";
     } else {
-      html += '<p class="p-hint">완료된 작업이 아직 없습니다.</p>';
+      html += '<p class="p-hint">' + (filterEmpty ? "이 담당의 완료된 작업은 없습니다. 전체 " + tasks.length + "건은 위 \"전체\"에서 볼 수 있습니다." : "완료된 작업이 아직 없습니다.") + "</p>";
     }
     html += "</div>";
 
@@ -8287,18 +8290,32 @@
       dashRefreshButton.disabled = true;
       dashRefreshButton.textContent = "갱신 중…";
       pushToast("대시보드를 새로 불러오는 중…");
+      /* 실제 결과를 모아서 알린다 — 현황/작업함이 실패해도 "갱신했습니다"라고 하면
+         화면의 옛 KPI·건수를 방금 받은 값으로 오해한다(수동 새로고침 경계). */
+      var statusOk = false, tasksOk = false;
       Promise.all([
-        loadStatus(getPass()).then(function () {
+        loadStatus(getPass()).then(function (d) {
+          statusOk = !!d && statusLoad.mode === "live";
           paintData();
           reportStatusLoad(true);
         }),
         new Promise(function (resolve) {
-          loadTasks(function (ok) { resolve(ok); });
+          /* 같은 순간 다른 읽기가 먼저 시작돼 이 요청이 밀리면 'stale' 로 돌아온다.
+             그때는 그 응답이 화면을 채우므로 실패로 세지 않는다. */
+          loadTasks(function (ok, payload) { tasksOk = !!ok || payload === "stale"; resolve(); });
         })
       ]).then(function () {
         refreshMarketQuotes();
         if (typeof loadNews === "function") loadNews(true);
-        pushToast("대시보드 · 작업함 · 시세를 갱신했습니다.");
+        if (statusOk && tasksOk) {
+          pushToast("대시보드 · 작업함 · 시세를 갱신했습니다.");
+        } else {
+          var missing = [];
+          if (!statusOk) missing.push("현황");
+          if (!tasksOk) missing.push("작업함");
+          pushToast("⚠️ " + missing.join(" · ") + "을(를) 갱신하지 못했습니다 · 화면은 마지막 값입니다");
+          addLive("대시보드 새로고침 일부 실패 · " + missing.join(" · "), "warn");
+        }
         blip(720, 0.07);
       }).catch(function () {
         pushToast("일부 항목을 새로고침하지 못했습니다.");
