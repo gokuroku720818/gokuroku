@@ -108,6 +108,8 @@ test("✨ 답장 초안은 후보만 받아 입력창에 채우고 절대 자동
   assert.doesNotMatch(fill, /ktSend\(/, "칩을 눌러도 자동 전송하지 않습니다");
   assert.match(app, /확인하고 직접 전송하세요/);
   assert.match(css, /\.kt-chip-reply \{/);
+  /* 초안 카드가 대화창을 다 먹지 않게 전체 높이를 묶고, 그 안에서 스크롤한다 */
+  assert.match(css, /\.kt-draft \{[^}]*max-height: 40vh; overflow-y: auto/);
 });
 
 test("📌 할 일 추출은 담당(자비스/3대장 릴레이)을 골라 기존 작업함 경로로 접수한다", () => {
