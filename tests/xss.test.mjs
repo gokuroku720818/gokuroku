@@ -1,20 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import {
+  scanHtmlSinks, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES,
+} from "./lib/html-sink-scan.mjs";
 
-/* Round 4 레드팀 — XSS·DOM/URL 주입 회귀.
+/* Round 5 — XSS·DOM 주입 전수 검사.
 
-   카톡 방 이름·메시지·발신자, AI 답장 초안 칩, 할 일 카드, 작업함 시트 셀은 모두
-   서버(카톡·구글 시트·LLM)에서 온 값이다. 이 값이 innerHTML 문자열이나 href 속성으로
-   들어갈 때 실행 코드가 되면 안 된다.
+   카톡 방 이름·메시지·발신자, AI 답장 초안 칩, 할 일 카드, 작업함 시트 셀, 브레인 대화,
+   옵시디언 노트, 대시보드 수치까지 모두 서버(카톡·구글 시트·LLM)에서 온 값이다.
+   이 값이 innerHTML 문자열이나 href 속성으로 그대로 들어가면 실행 코드가 된다.
 
    이 파일이 고정하는 계약
    1. `esc()` 는 태그·따옴표를 모두 엔티티로 바꾼다.
-   2. `safeUrl()` 은 http(s) 외 스킴(javascript:·data:·vbscript:)을 막고,
-      공백·제어문자로 쪼갠 우회(`java\tscript:`)도 막는다.
+   2. `safeUrl()` 은 http(s) 외 스킴(javascript:·data:·vbscript:)과 공백·제어문자 우회를 막는다.
    3. 앱의 모든 데이터 href 는 `safeUrl` 을 거친다.
    4. 마크다운 변환기는 원문 HTML 을 먼저 이스케이프한다.
-   5. 카톡·작업함·초안·할 일 렌더러는 데이터 값을 `esc()` 로만 넣는다. */
+   5. 앱의 HTML 대입 지점은 `setHTML()` 하나뿐이고(파일 전체에서 innerHTML 대입 1곳),
+      `outerHTML`·`insertAdjacentHTML`·`document.write` 는 쓰지 않는다.
+   6. **전수 검사**: `setHTML()` 의 두 번째 인자와, 이름이 *HTML 인 모든 빌더 본문의
+      `return`·`+=`·`.push()` 식을 토큰 단위로 훑어, 문자열에 이어 붙는 값이
+      리터럴·esc/safeUrl/mdToHTML 계열·등록된 빌더·화이트리스트(반복 인덱스, 고정 문구 상수,
+      고정 문구 헬퍼) 밖이면 실패한다. 새 렌더 지점이 생겨도 자동으로 검사 대상이 된다.
+   7. 화이트리스트는 리터럴 상수 표와 고정 문구 함수뿐이다 — 데이터를 담는 표는 올릴 수 없다. */
 
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 
@@ -51,7 +59,7 @@ test("esc() 는 태그·따옴표를 모두 엔티티로 바꾼다", () => {
     const out = api.esc(payload);
     assert.ok(!out.includes("<"), `'<' 가 남았습니다: ${out}`);
     assert.ok(!out.includes(">"), `'>' 가 남았습니다: ${out}`);
-    assert.ok(!/["']/.test(out), `따옴표가 남아 속성을 빠져나갈 수 있습니다: ${out}`);
+    assert.ok(!/[\"']/.test(out), `따옴표가 남아 속성을 빠져나갈 수 있습니다: ${out}`);
   }
   assert.equal(api.esc('<img src=x onerror=alert(1)>'), "&lt;img src=x onerror=alert(1)&gt;");
   assert.equal(api.esc(null), "");
@@ -86,8 +94,7 @@ test("safeUrl() 은 javascript:·data:·vbscript: 를 막는다", () => {
     null,
     undefined,
   ]) {
-    assert.equal(api.safeUrl(bad, "#"), bad == null || String(bad).trim() === "" ? "#" : "#",
-      `차단되지 않았습니다: ${JSON.stringify(bad)}`);
+    assert.equal(api.safeUrl(bad, "#"), "#", `차단되지 않았습니다: ${JSON.stringify(bad)}`);
   }
 });
 
@@ -116,51 +123,101 @@ test("mdToHTML() 은 정상 서식은 그대로 살린다", () => {
   assert.match(html, /<code>코드<\/code>/);
 });
 
+/* ---------- 5. HTML 대입 단일 통로 ---------- */
+
+test("innerHTML 대입은 setHTML() 안 한 곳뿐이고, 다른 DOM 주입 API 는 쓰지 않는다", () => {
+  const sinks = app.match(/\.innerHTML\s*=/g) || [];
+  assert.equal(sinks.length, 1, `innerHTML 대입이 ${sinks.length}곳입니다 — 모두 setHTML() 로 보내야 합니다`);
+
+  const body = extractFn("setHTML");
+  assert.match(body, /el\.innerHTML = markup == null \? "" : String\(markup\)/,
+    "setHTML 은 null/undefined 를 빈 화면으로 만들고 나머지는 문자열로 바꿔 넣어야 합니다");
+  const inside = body.match(/\.innerHTML\s*=/g) || [];
+  assert.equal(inside.length, 1, "innerHTML 대입은 setHTML 본문 안에 있어야 합니다");
+
+  for (const banned of [/\.outerHTML\s*=/, /insertAdjacentHTML\s*\(/, /document\.write\s*\(/]) {
+    assert.doesNotMatch(app, banned, `금지된 DOM 주입 API: ${banned}`);
+  }
+});
+
+test("setHTML() 은 null 요소·null 마크업에서도 터지지 않는다", () => {
+  const setHTML = new Function(extractFn("setHTML") + "\nreturn setHTML;")();
+  assert.equal(setHTML(null, "<b>x</b>"), null, "없는 요소는 조용히 넘어간다");
+  assert.equal(setHTML(undefined, "<b>x</b>"), null);
+
+  const el = { innerHTML: "<i>이전</i>" };
+  setHTML(el, null);
+  assert.equal(el.innerHTML, "", "null 마크업은 빈 화면");
+  setHTML(el, undefined);
+  assert.equal(el.innerHTML, "");
+  setHTML(el, 0);
+  assert.equal(el.innerHTML, "0", "숫자도 문자열로 들어간다");
+  setHTML(el, "<b>본문</b>");
+  assert.equal(el.innerHTML, "<b>본문</b>");
+  assert.equal(setHTML(el, "<b>본문</b>"), el, "요소를 그대로 돌려준다");
+});
+
+/* ---------- 6. app.js 전체 전수 검사 ---------- */
+
+test("모든 setHTML 인자와 *HTML 빌더가 escaping 없이 값을 붙이지 않는다 (전수 검사)", () => {
+  const result = scanHtmlSinks(app);
+
+  assert.ok(result.setHtmlCalls >= 40, `HTML 대입 지점이 ${result.setHtmlCalls}곳뿐입니다 — 검사기가 파일을 잘못 읽었을 수 있습니다`);
+  assert.ok(result.builders.length >= 30, `검사한 *HTML 빌더가 ${result.builders.length}개뿐입니다`);
+
+  const lines = result.violations.map(v => `- [${v.where}] ${v.message}\n    ${v.expr}`);
+  assert.equal(result.violations.length, 0,
+    "escaping 없이 값이 HTML 로 들어가는 지점이 있습니다. esc()/safeUrl() 로 감싸거나,\n" +
+    "고정 문구라면 tests/lib/html-sink-scan.mjs 의 화이트리스트에 근거와 함께 올리세요.\n\n" +
+    lines.join("\n"));
+});
+
+/* ---------- 7. 화이트리스트 위생 ---------- */
+
+test("화이트리스트의 상수 표는 리터럴로만 정의되어 있다", () => {
+  for (const name of [...CONST_TABLES, ...CONST_TEXT]) {
+    const at = app.indexOf(`var ${name} =`);
+    assert.ok(at >= 0, `${name} 정의를 찾지 못했습니다`);
+    let depth = 0, end = at;
+    for (let i = app.indexOf("=", at) + 1; i < app.length; i++) {
+      const c = app[i];
+      if (c === "{" || c === "[") depth++;
+      else if (c === "}" || c === "]") { depth--; if (depth === 0) { end = i + 1; break; } }
+      else if (c === ";" && depth === 0) { end = i; break; }
+    }
+    const def = app.slice(at, end).replace(/\s+/g, " ");
+    /* 함수 호출·연결(+)·외부 값 참조 없이 문자열/숫자 리터럴만 있어야 한다 */
+    const stripped = def.replace(/(["'])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+    assert.doesNotMatch(stripped, /\(/, `${name} 에 함수 호출이 있습니다: ${def.slice(0, 120)}`);
+    assert.doesNotMatch(stripped, /\+/, `${name} 에 값 연결(+)이 있습니다: ${def.slice(0, 120)}`);
+  }
+});
+
+test("고정 문구 헬퍼는 app.js 에 실제로 있고, 데이터를 HTML 로 붙이지 않는다", () => {
+  for (const name of TEXT_HELPERS) {
+    assert.ok(app.includes(`function ${name}(`), `화이트리스트 헬퍼 ${name} 이(가) 없습니다`);
+  }
+  /* 반복 인덱스는 루프 변수 이름만 허용한다 */
+  for (const name of NUMERIC_NAMES) {
+    assert.ok(/^(i|j|k|n)$/.test(name), `반복 인덱스가 아닌 이름이 숫자 화이트리스트에 있습니다: ${name}`);
+  }
+});
+
 test("앱의 모든 데이터 href 는 safeUrl 을 거친다", () => {
-  const hrefAssignments = app.match(/href="' \+ [^+]+ \+ '"/g) || [];
+  const hrefAssignments = app.match(/href="' \+ [^+]+\+ '"/g) || [];
   for (const line of hrefAssignments) {
     assert.match(line, /safeUrl\(/, `safeUrl 없는 href 가 있습니다: ${line}`);
   }
-  assert.doesNotMatch(app, /href="' \+ esc\(t\.obsidianUrl/, "obsidianUrl 은 safeUrl 을 거쳐야 합니다");
+  assert.match(app, /a\.href = safeUrl\(rec\.url/, "옵시디언 저장 링크");
   assert.doesNotMatch(app, /\.href = rec\.url;/, "저장 결과 URL 도 safeUrl 을 거쳐야 합니다");
   assert.doesNotMatch(app, /\.href = x\.url;/, "뉴스 URL 도 safeUrl 을 거쳐야 합니다");
-  assert.match(app, /a\.href = safeUrl\(rec\.url/, "옵시디언 저장 링크");
-  assert.match(app, /data-obs-copy="' \+ esc\(/, "위키링크 칩 속성도 이스케이프");
 });
 
-test("카톡 방·발신자·메시지는 esc() 로만 innerHTML 에 들어간다", () => {
-  /* 방 목록: room 이름·마지막 메시지 */
-  assert.match(app, /data-kt-room="' \+ esc\(r\.room\) \+ '"/);
-  assert.match(app, /<strong>' \+ esc\(r\.room\) \+ "<\/strong><em>" \+ esc\(r\.text \|\| "대화 없음"\)/);
-  /* 대화 말풍선: 발신자·본문·오류 문구 */
-  assert.match(app, /<span class="kt-who">' \+ esc\(it\.sender\)/);
-  assert.match(app, /<div class="kt-bubble">' \+ esc\(it\.text\)/);
-  assert.match(app, /\(it\.error \? ' title="' \+ esc\(it\.error\)/);
-  assert.doesNotMatch(app, /kt-bubble">' \+ it\.text/, "메시지 본문을 그대로 넣으면 XSS");
-  assert.doesNotMatch(app, /kt-who">' \+ it\.sender/, "발신자를 그대로 넣으면 XSS");
-});
-
-test("답장 초안 칩·할 일 카드는 라벨과 본문을 모두 이스케이프한다", () => {
-  assert.match(app, /data-kt-reply="' \+ i \+ '"><b>' \+ esc\(r\.label\) \+ "<\/b><span>" \+ esc\(r\.text\)/);
-  assert.match(app, /<strong>' \+ esc\(t\.title\) \+ "<\/strong><span>" \+ esc\(t\.task\)/);
-  assert.doesNotMatch(app, /<b>' \+ r\.label/, "초안 라벨을 그대로 넣으면 XSS");
-  assert.doesNotMatch(app, /<strong>' \+ t\.title/, "할 일 제목을 그대로 넣으면 XSS");
-});
-
-test("작업함 시트 셀(제목·답변·결과·방·상태)은 이스케이프된다", () => {
-  assert.match(app, /esc\(taskTitle\(t\)\)/);
-  assert.match(app, /esc\(roomName\(t\.Room\)\)/);
-  assert.match(app, /esc\(statusLabel\(t\.Status\)\)/);
-  assert.match(app, /esc\(preview\.length > 160 \? preview\.slice\(0, 160\) \+ "…" : preview\)/);
-  assert.match(app, /'<p class="gc-tc-title">' \+ esc\(taskTitle\(t\)\)/);
-  assert.doesNotMatch(app, /<p class="gc-tc-title">' \+ taskTitle\(t\)/, "시트 제목을 그대로 넣으면 XSS");
-});
-
-test("AI 답장·요약 본문은 mdToHTML 로만 렌더링한다", () => {
+test("AI 답장·요약 본문은 mdToHTML/brainBodyHTML 로만 렌더링한다", () => {
   assert.match(app, /<div>' \+ mdToHTML\(s\.text\) \+ "<\/div><\/article>"/);
   assert.match(app, /brainBodyHTML\(r\.text \|\| ""\)/);
-  assert.doesNotMatch(app, /innerHTML = r\.text/, "LLM 답장을 innerHTML 에 직접 넣으면 XSS");
-  assert.doesNotMatch(app, /innerHTML = s\.text/, "요약 본문을 innerHTML 에 직접 넣으면 XSS");
+  assert.doesNotMatch(app, /setHTML\([^)]*,\s*r\.text\s*\)/, "LLM 답장을 그대로 HTML 로 넣으면 XSS");
+  assert.doesNotMatch(app, /setHTML\([^)]*,\s*s\.text\s*\)/, "요약 본문을 그대로 HTML 로 넣으면 XSS");
 });
 
 test("사용자 입력을 textContent 로만 넣는 곳도 유지된다", () => {

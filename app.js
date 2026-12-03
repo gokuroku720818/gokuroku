@@ -106,6 +106,16 @@
     return fallback || "";
   }
 
+  /* HTML 주입 단일 통로.
+     앱의 모든 innerHTML 대입은 이 함수 하나만 지난다(tests/xss.test.mjs 가 파일 전체를
+     훑어 다른 innerHTML 대입이 없는지 검사한다). 넘어오는 값은 esc()·safeUrl()·mdToHTML()
+     또는 등록된 *HTML 빌더가 만든 문자열이어야 하고, null/undefined 는 빈 화면이 된다. */
+  function setHTML(el, markup) {
+    if (!el) return null;
+    el.innerHTML = markup == null ? "" : String(markup);
+    return el;
+  }
+
   /* ===================== 0-b. 접속 잠금 · Google 로그인 ===================== */
 
   var lockBtn = null, lockErr = null;
@@ -3355,8 +3365,8 @@
     var html = '<div class="task-filter" role="group" aria-label="작업함 담당 필터">';
     defs.forEach(function (d) {
       var on = taskFilter === d[0];
-      html += '<button type="button" class="tf-pill' + (on ? " is-on" : "") + '" data-task-filter="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' +
-        d[1] + ' <b>' + d[2] + '</b></button>';
+      html += '<button type="button" class="tf-pill' + (on ? " is-on" : "") + '" data-task-filter="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+        esc(d[1]) + ' <b>' + esc(d[2]) + '</b></button>';
     });
     return html + "</div>";
   }
@@ -4234,7 +4244,7 @@
         '<span class="kt-room-face" aria-hidden="true">' + (r.fav ? "⭐" : "💬") + "</span>" +
         '<span class="kt-room-main"><strong>' + esc(r.room) + "</strong><em>" + esc(r.text || "대화 없음") + "</em></span>" +
         '<span class="kt-room-meta">' + (r.ms ? "<time>" + esc(ktTimeLabel(r.ms)) + "</time>" : "") +
-        (r.unread ? '<b class="kt-badge" aria-label="새 메시지 ' + r.unread + '건">' + (r.unread > 99 ? "99+" : r.unread) + "</b>" : "") +
+        (r.unread ? '<b class="kt-badge" aria-label="새 메시지 ' + esc(r.unread) + '건">' + (r.unread > 99 ? "99+" : esc(r.unread)) + "</b>" : "") +
         "</span></button>";
     }).join("");
   }
@@ -4370,7 +4380,7 @@
         var done = !!d.registered[t.task];
         var target = ktTodoTarget(d.target[t.task]).key;
         var options = KT_TODO_TARGETS.map(function (o) {
-          return '<option value="' + o.key + '"' + (target === o.key ? " selected" : "") + '>' + o.label + '</option>';
+          return '<option value="' + esc(o.key) + '"' + (target === o.key ? " selected" : "") + '>' + esc(o.label) + '</option>';
         }).join("");
         html += '<li class="kt-todo' + (done ? " is-done" : "") + '"><div class="kt-todo-main"><strong>' + esc(t.title) + "</strong><span>" + esc(t.task) + "</span></div>" +
           '<div class="kt-todo-acts"><select data-kt-todo-target="' + i + '" aria-label="작업함 담당"' + (done ? " disabled" : "") + '>' +
@@ -4385,7 +4395,7 @@
 
   function ktPaintDraft() {
     var box = document.getElementById("kt-draft");
-    if (box) box.innerHTML = ktDraftHTML();
+    if (box) setHTML(box, ktDraftHTML());
   }
 
   function ktQueueText() {
@@ -4459,15 +4469,15 @@
     var thread = document.getElementById("kt-thread");
     if (thread) {
       var near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160, keep = thread.scrollTop;
-      thread.innerHTML = ktThreadHTML();
+      setHTML(thread, ktThreadHTML());
       if (!near) thread.scrollTop = keep;
     }
     var rooms = document.getElementById("kt-rooms");
-    if (rooms) rooms.innerHTML = ktRoomsHTML();
+    if (rooms) setHTML(rooms, ktRoomsHTML());
     var blank = document.getElementById("kt-wake");
     if (blank) blank.hidden = !ktState.waking;
     var sum = document.getElementById("kt-sum");
-    if (sum) sum.innerHTML = ktSummaryHTML();
+    if (sum) setHTML(sum, ktSummaryHTML());
     ktPaintDraft();
     var title = document.getElementById("kt-room-title");
     if (title) title.textContent = ktState.room || "카톡";
@@ -4914,7 +4924,7 @@
     if (search) search.addEventListener("input", function () {
       ktState.query = search.value;
       var box = document.getElementById("kt-rooms");
-      if (box) box.innerHTML = ktRoomsHTML();
+      if (box) setHTML(box, ktRoomsHTML());
     });
     /* 할 일 행의 담당 선택은 다시 그려져도 유지되도록 상태에 기억한다. */
     shell.addEventListener("change", function (ev) {
@@ -4958,30 +4968,30 @@
 
   function renderPanel() {
     if (!sel) {
-      panelBody.innerHTML = '<p class="p-empty">방이나 비서를 누르면 상세 정보가 여기에 표시됩니다.</p>';
+      setHTML(panelBody, '<p class="p-empty">방이나 비서를 누르면 상세 정보가 여기에 표시됩니다.</p>');
       panelBody.classList.remove("b-panel");
       return;
     }
     if (sel.type === "agent") {
-      panelBody.innerHTML = agentHTML(sel.id);
+      setHTML(panelBody, agentHTML(sel.id));
       paintAvatarCanvas(charById(sel.id));
     } else if (sel.type === "tasks") {
-      panelBody.innerHTML = tasksHTML();
+      setHTML(panelBody, tasksHTML());
       bindTaskFilters();
     } else if (sel.type === "brain") {
-      panelBody.innerHTML = brainHTML();
+      setHTML(panelBody, brainHTML());
       bindBrainPanelEvents();
     } else if (sel.type === "groupchat") {
-      panelBody.innerHTML = groupChatHTML();
+      setHTML(panelBody, groupChatHTML());
       bindGroupChatEvents();
     } else if (sel.type === "kakao") {
-      panelBody.innerHTML = kakaoHTML();
+      setHTML(panelBody, kakaoHTML());
       bindKakaoEvents();
     } else if (sel.type === "selfdev") {
-      panelBody.innerHTML = selfdevHTML();
+      setHTML(panelBody, selfdevHTML());
       bindSelfdevPanelEvents();
     } else {
-      panelBody.innerHTML = roomHTML(sel.id);
+      setHTML(panelBody, roomHTML(sel.id));
     }
     bindTaskRows(panelBody);
     /* 브레인 자문실만 대화 영역을 스크롤시키고 입력바를 아래에 고정한다(M-4) */
@@ -5199,13 +5209,13 @@
     if (!el) return;
     /* 다시 그릴 때 사용자가 보던 스크롤 위치를 잃지 않는다(4차 회의 A-1 가드). */
     var keepTop = el.scrollTop || 0;
-    el.innerHTML = "";
+    setHTML(el, "");
     var gc = document.createElement("button");
     gc.type = "button";
     gc.setAttribute("data-ms", "groupchat");
-    gc.innerHTML = '<i style="background:#7fd4ff"></i>' +
+    setHTML(gc, '<i style="background:#7fd4ff"></i>' +
       '<span class="ms-room">🥒 피클 대화</span>' +
-      '<span class="ms-bubble">질문·업무 지시·답변</span>';
+      '<span class="ms-bubble">질문·업무 지시·답변</span>');
     el.appendChild(gc);
 
     chars.forEach(function (ch) {
@@ -5214,9 +5224,9 @@
       b.type = "button";
       b.setAttribute("data-ms", "room");
       b.setAttribute("data-room", ch.room);
-      b.innerHTML = '<i style="background:' + ch.pal.hair + '"></i>' +
+      setHTML(b, '<i style="background:' + esc(ch.pal.hair) + '"></i>' +
         '<span class="ms-room">' + esc(shortRoomName(ch.room)) + "</span>" +
-        '<span class="ms-bubble" data-b="' + ch.id + '"></span>';
+        '<span class="ms-bubble" data-b="' + esc(ch.id) + '"></span>');
       el.appendChild(b);
     });
 
@@ -5246,7 +5256,7 @@
         h += "<li><time>" + esc(t.time) + "</time><span>" + esc(t.text) + "</span></li>";
       });
       h += "</ul>";
-      box.innerHTML = h;
+      setHTML(box, h);
       el.appendChild(box);
     }
     if (keepTop) el.scrollTop = keepTop;
@@ -5276,7 +5286,7 @@
   function addLive(text, kind) {
     var li = document.createElement("li");
     li.className = kind || "";
-    li.innerHTML = "<time>" + hhmm() + "</time><span>" + esc(text) + "</span>";
+    setHTML(li, "<time>" + hhmm() + "</time><span>" + esc(text) + "</span>");
     liveEl.insertBefore(li, liveEl.firstChild);
     while (liveEl.children.length > 3) liveEl.removeChild(liveEl.lastChild);
   }
@@ -5742,11 +5752,11 @@
       html += '<div class="b-thread" id="b-thread">';
       brainTurns.forEach(function (t) {
         html += '<div class="b-turn" data-turn="' + esc(t.id) + '">';
-        html += '<div class="b-user"><span class="b-user-meta">' + esc(t.time) + (t.round > 1 ? " · 🔥 심화 라운드 " + t.round : "") + "</span>" + esc(t.question) + "</div>";
+        html += '<div class="b-user"><span class="b-user-meta">' + esc(t.time) + (t.round > 1 ? " · 🔥 심화 라운드 " + esc(t.round) : "") + "</span>" + esc(t.question) + "</div>";
         if (t.searchCount > 0 || t.obsidianCount > 0) {
           html += '<div class="b-badges">';
-          if (t.searchCount > 0) html += '<span class="b-badge">📰 실시간 웹·뉴스 ' + t.searchCount + "건</span>";
-          if (t.obsidianCount > 0) html += '<span class="b-badge">📚 내 옵시디언 노트 ' + t.obsidianCount + "건 참고</span>";
+          if (t.searchCount > 0) html += '<span class="b-badge">📰 실시간 웹·뉴스 ' + esc(t.searchCount) + "건</span>";
+          if (t.obsidianCount > 0) html += '<span class="b-badge">📚 내 옵시디언 노트 ' + esc(t.obsidianCount) + "건 참고</span>";
           html += "</div>";
         }
 
@@ -5765,7 +5775,7 @@
         if (!t.done) {
           BRAIN_MEMBERS.forEach(function (m) {
             if (replies.some(function (r) { return r.speaker === m.id; })) return;
-            html += '<div class="b-card ' + m.id + '" style="align-self:flex-start;width:fit-content;max-width:94%;padding:9px 12px;border-radius:3px 13px 13px 13px;background:rgba(255,255,255,.035);border-left:3px solid ' + m.color + ';opacity:.72"><div class="b-card-head"><span class="b-speaker">' + m.emoji + ' ' + m.name + '</span><span class="b-model">' + esc(m.role) + '</span></div><div class="b-loading">메시지를 읽고 답변을 준비하고 있습니다…</div></div>';
+            html += '<div class="b-card ' + esc(m.id) + '" style="align-self:flex-start;width:fit-content;max-width:94%;padding:9px 12px;border-radius:3px 13px 13px 13px;background:rgba(255,255,255,.035);border-left:3px solid ' + esc(m.color) + ';opacity:.72"><div class="b-card-head"><span class="b-speaker">' + esc(m.emoji) + ' ' + esc(m.name) + '</span><span class="b-model">' + esc(m.role) + '</span></div><div class="b-loading">메시지를 읽고 답변을 준비하고 있습니다…</div></div>';
           });
         }
         (t.memberErrors || []).forEach(function (e) {
@@ -5804,7 +5814,7 @@
     html += '<div class="p-state ' + (st.dot || "") + '" id="b-state"><span class="live-dot"></span>' + esc(st.label) + "</div>";
     html += '<div class="b-roster" style="display:flex;gap:7px;overflow-x:auto;padding:9px 2px 5px;white-space:nowrap">';
     BRAIN_MEMBERS.forEach(function (m) {
-      html += '<span title="' + esc(m.role) + '" style="display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid ' + m.color + '66;border-radius:999px;font-size:10px;flex:0 0 auto">' + m.emoji + ' ' + esc(m.name) + '</span>';
+      html += '<span title="' + esc(m.role) + '" style="display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid ' + esc(m.color) + '66;border-radius:999px;font-size:10px;flex:0 0 auto">' + esc(m.emoji) + ' ' + esc(m.name) + '</span>';
     });
     html += "</div>";
 
@@ -5925,12 +5935,12 @@
   function gcWorkTurnHTML(t) {
     var msgs = Array.isArray(t.messages) ? t.messages : [];
     var html = '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '">' +
-      '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + (t.round > 1 ? " · 🔥 심화 " + t.round : "") + '</span></div>';
+      '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + (t.round > 1 ? " · 🔥 심화 " + esc(t.round) : "") + '</span></div>';
     if (t.worker || t.searchCount || t.obsidianCount) {
       html += '<div class="gc-meta-badges">';
       if (t.worker) html += '<span class="gc-meta-badge">👥 ' + esc(t.worker) + '</span>';
-      if (t.searchCount) html += '<span class="gc-meta-badge">📰 웹 ' + t.searchCount + '건</span>';
-      if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + t.obsidianCount + '건</span>';
+      if (t.searchCount) html += '<span class="gc-meta-badge">📰 웹 ' + esc(t.searchCount) + '건</span>';
+      if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + esc(t.obsidianCount) + '건</span>';
       html += '</div>';
     }
     if (t.obsidianPath) {
@@ -6024,7 +6034,7 @@
     var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", counts.jarvis], ["servant", "🕵️ 서브봇", counts.servant], ["uwon", "🩷 우현피클", counts.uwon], ["relay", "🔄 3대장 릴레이", counts.relay], ["done", "✅ 완료", done]];
     return defs.map(function (d) {
       var on = gcFilter === d[0];
-      return '<button type="button" class="gc-filter' + (on ? " is-on" : "") + '" data-gc-filter="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + ' <b>' + d[2] + '</b></button>';
+      return '<button type="button" class="gc-filter' + (on ? " is-on" : "") + '" data-gc-filter="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + ' <b>' + esc(d[2]) + '</b></button>';
     }).join("");
   }
 
@@ -6160,8 +6170,8 @@
     RELAY_STEPS.forEach(function (a, i) {
       if (i) html += '<span class="gc-pipe-arrow" aria-hidden="true">→</span>';
       var cls = hold === a.stage ? " is-hold" : (hold > a.stage ? " is-past" : "");
-      html += '<div class="gc-pipe-step' + cls + '" role="listitem" data-pipe-agent="' + a.key + '">' +
-        '<span class="gc-pipe-emoji" aria-hidden="true">' + a.emoji + '</span>' +
+      html += '<div class="gc-pipe-step' + cls + '" role="listitem" data-pipe-agent="' + esc(a.key) + '">' +
+        '<span class="gc-pipe-emoji" aria-hidden="true">' + esc(a.emoji) + '</span>' +
         '<span class="gc-pipe-name">' + esc(a.name) + '<small>' + esc(a.role) + '</small></span>' +
         (hold === a.stage ? '<b class="gc-pipe-baton">바통</b>' : "") + '</div>';
     });
@@ -6183,8 +6193,8 @@
     var complete = !!body && !hold;
     var pill = hold ? "바통 보유 중" : complete ? "완료" : (live ? "대기 중" : "기록 없음");
     var cls = hold ? "hold" : complete ? "done" : "wait";
-    var html = '<div class="gc-relay-stage-row' + (hold ? " is-hold" : "") + '" data-relay-stage="' + agent.stage + '">' +
-      '<span class="gc-relay-avatar" aria-hidden="true">' + agent.emoji + '</span>' +
+    var html = '<div class="gc-relay-stage-row' + (hold ? " is-hold" : "") + '" data-relay-stage="' + esc(agent.stage) + '">' +
+      '<span class="gc-relay-avatar" aria-hidden="true">' + esc(agent.emoji) + '</span>' +
       '<div class="gc-relay-stage-body">' +
       '<div class="gc-relay-who"><strong>' + esc(agent.name) + '</strong>' +
       '<span class="gc-relay-role">' + esc(agent.role) + '</span>' +
@@ -6254,7 +6264,7 @@
     var defs = [["relay", "🤝 릴레이만"], ["all", "🗂 전체 에이전트 작업"]];
     return defs.map(function (d) {
       var on = gcAgentScope === d[0];
-      return '<button type="button" class="gc-agent-scope' + (on ? " is-on" : "") + '" data-gc-agent-scope="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + '</button>';
+      return '<button type="button" class="gc-agent-scope' + (on ? " is-on" : "") + '" data-gc-agent-scope="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + '</button>';
     }).join("");
   }
 
@@ -6262,7 +6272,7 @@
     var defs = [["relay", "🤝 3대장 릴레이"], ["subbot", "🍊 서브봇"], ["uwon", "🩷 우현피클"], ["jarvis", "🤖 자비스"]];
     return defs.map(function (d) {
       var on = gcRelayTarget === d[0];
-      return '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-relay-target="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + '</button>';
+      return '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-relay-target="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + '</button>';
     }).join("");
   }
 
@@ -6428,7 +6438,7 @@
     var box = document.getElementById("gc-obs-feed");
     if (!box) return;
     var near = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
-    box.innerHTML = obsidianFeedHTML();
+    setHTML(box, obsidianFeedHTML());
     bindObsidianFeed(box);
     if (near) box.scrollTop = box.scrollHeight;
     var cnt = document.getElementById("gc-obs-count");
@@ -6533,7 +6543,7 @@
     html += '<div class="gc-targets" role="group" aria-label="지시 대상 선택">';
     GC_TARGETS.forEach(function (d) {
       var on = gcOwner === d[0];
-      html += '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-owner="' + d[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + d[1] + '</button>';
+      html += '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-owner="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + '</button>';
     });
     html += '</div><form class="gc-input-row" id="gc-form" autocomplete="off">' +
       '<label class="sr" for="gc-input">피클에게 보낼 메시지</label>' +
@@ -6567,13 +6577,13 @@
     var thread = document.getElementById("b-thread-wrap");
     /* 피드에는 작업(숙의) 카드의 📋·🔥·💾 버튼도 함께 그려진다.
        다시 그린 뒤 bindWorkButtons를 빠뜨리면 버튼이 눌러도 아무 반응이 없다. */
-    if (thread) { thread.innerHTML = gcFeedHTML(); bindTaskRows(thread); bindWorkButtons(thread); }
+    if (thread) { setHTML(thread, gcFeedHTML()); bindTaskRows(thread); bindWorkButtons(thread); }
     var board = boardBox;
-    if (board) { board.innerHTML = gcBoardHTML(); bindTaskRows(board); }
+    if (board) { setHTML(board, gcBoardHTML()); bindTaskRows(board); }
     var filt = document.getElementById("gc-board-filters");
-    if (filt) { filt.innerHTML = gcBoardFiltersHTML(); bindGcFilterButtons(filt); }
+    if (filt) { setHTML(filt, gcBoardFiltersHTML()); bindGcFilterButtons(filt); }
     var st = document.getElementById("gc-status");
-    if (st) st.innerHTML = '<span class="live-dot"></span>' + esc(gcStatusText());
+    if (st) setHTML(st, '<span class="live-dot"></span>' + esc(gcStatusText()));
     var tot = document.getElementById("gc-board-total"), cnt = document.getElementById("gc-board-count");
     if (tot) tot.textContent = tasks.length;
     if (cnt) cnt.textContent = tasks.length;
@@ -6581,12 +6591,12 @@
     if (foot) foot.textContent = tasksFootText();
     /* 🤝 에이전트 채팅방 — 파이프라인·피드·배지도 같은 시점에 갱신한다 */
     var pipeWrap = document.getElementById("gc-agent-pipe-wrap");
-    if (pipeWrap) pipeWrap.innerHTML = relayPipelineHTML();
+    if (pipeWrap) setHTML(pipeWrap, relayPipelineHTML());
     var agentBox = document.getElementById("gc-agents-feed");
     if (agentBox) {
       /* 최신 릴레이가 위에 쌓이는 피드라 위쪽 위치를 지킨다. */
       var keepAgentTop = agentBox.scrollTop;
-      agentBox.innerHTML = agentsFeedHTML();
+      setHTML(agentBox, agentsFeedHTML());
       bindAgentFeed(agentBox);
       agentBox.scrollTop = keepAgentTop;
     }
@@ -7146,11 +7156,11 @@
     var stEl = document.getElementById("b-state");
     if (stEl) {
       stEl.className = "p-state " + (st.dot || "");
-      stEl.innerHTML = '<span class="live-dot"></span>' + esc(st.label);
+      setHTML(stEl, '<span class="live-dot"></span>' + esc(st.label));
     }
     var cfgBox = document.getElementById("b-cfg-box");
     if (cfgBox) cfgBox.hidden = !brainCfgOpen;
-    wrap.innerHTML = brainThreadHTML();
+    setHTML(wrap, brainThreadHTML());
     bindBrainActButtons(wrap);
     bindWorkButtons(wrap);
     var brainSend = document.getElementById("b-send");
@@ -7968,12 +7978,12 @@
   function dashRows(id, rows, nameOf, valueOf) {
     var box = document.getElementById(id);
     if (!box) return;
-    box.innerHTML = "";
+    setHTML(box, "");
     var list = Array.isArray(rows) ? rows : [];
-    if (!list.length) { box.innerHTML = '<li class="dash-empty">자료 없음</li>'; return; }
+    if (!list.length) { setHTML(box, '<li class="dash-empty">자료 없음</li>'); return; }
     list.forEach(function (row) {
       var li = document.createElement("li");
-      li.innerHTML = '<span class="nm">' + esc(nameOf(row)) + '</span><span class="vl">' + esc(valueOf(row)) + '</span>';
+      setHTML(li, '<span class="nm">' + esc(nameOf(row)) + '</span><span class="vl">' + esc(valueOf(row)) + '</span>');
       box.appendChild(li);
     });
   }
@@ -7981,15 +7991,15 @@
   function dashRankedList(id, rows, limit) {
     var box = document.getElementById(id);
     if (!box) return;
-    box.innerHTML = "";
+    setHTML(box, "");
     var list = Array.isArray(rows) ? rows.slice(0, limit || 5) : [];
-    if (!list.length) { box.innerHTML = '<li class="dash-empty">자료 없음</li>'; return; }
+    if (!list.length) { setHTML(box, '<li class="dash-empty">자료 없음</li>'); return; }
     list.forEach(function (row, i) {
       var li = document.createElement("li");
       var views = row && (row.views === 0 || row.views) ? dashCount(row.views, "회") : "";
-      li.innerHTML = '<span class="n">' + (i + 1) + '</span>' +
+      setHTML(li, '<span class="n">' + (i + 1) + '</span>' +
         '<span class="t">' + esc((row && row.title) || "—") + '</span>' +
-        (views ? '<span class="v">' + esc(views) + '</span>' : "");
+        (views ? '<span class="v">' + esc(views) + '</span>' : ""));
       box.appendChild(li);
     });
   }
@@ -7997,10 +8007,10 @@
   function paintTrend(rows) {
     var box = document.getElementById("dash-trend");
     if (!box) return;
-    box.innerHTML = "";
+    setHTML(box, "");
     var list = Array.isArray(rows) ? rows.slice(-8) : [];
     if (!list.length) {
-      box.innerHTML = '<p class="dash-empty">추이 자료 없음</p>';
+      setHTML(box, '<p class="dash-empty">추이 자료 없음</p>');
       box.removeAttribute("aria-label");
       return;
     }
@@ -8011,9 +8021,9 @@
       var pct = Math.max(6, Math.round((v / max) * 100));
       var bar = document.createElement("div");
       bar.className = "dash-bar" + (i === list.length - 1 ? " today" : "");
-      bar.innerHTML = '<b>' + esc(String(v)) + '</b>' +
+      setHTML(bar, '<b>' + esc(String(v)) + '</b>' +
         '<div class="dash-bar-track"><i style="height:' + pct + '%"></i></div>' +
-        '<span>' + esc((row && row.date) || "") + '</span>';
+        '<span>' + esc((row && row.date) || "") + '</span>');
       box.appendChild(bar);
     });
     box.setAttribute("aria-label", "최근 " + list.length + "일 일별 블로그 조회수 " +
@@ -8023,21 +8033,21 @@
   function paintOpenTasks(rows) {
     var box = document.getElementById("dash-open-tasks");
     if (!box) return;
-    box.innerHTML = "";
+    setHTML(box, "");
     var list = Array.isArray(rows) ? rows : [];
-    if (!list.length) { box.innerHTML = '<li class="dash-empty">열린 일이 없습니다</li>'; return; }
+    if (!list.length) { setHTML(box, '<li class="dash-empty">열린 일이 없습니다</li>'); return; }
     list.forEach(function (row) {
       if (!row) return;
-      var tone = row.tone === "warn" || row.tone === "info" || row.tone === "ok" ? row.tone : "todo";
+      var tone = row.tone === "warn" || row.tone === "info" || row.tone === "ok" ? esc(row.tone) : "todo";
       var li = document.createElement("li");
       li.className = tone;
-      li.innerHTML = '<span class="dot" aria-hidden="true"></span>' +
+      setHTML(li, '<span class="dot" aria-hidden="true"></span>' +
         '<div class="body"><span class="ttl">' + esc(row.title || "—") + '</span>' +
         (row.note ? '<span class="note">' + esc(row.note) + '</span>' : "") + '</div>' +
         '<div class="meta">' +
         (row.status ? '<span class="dash-badge ' + tone + '">' + esc(row.status) + '</span>' : "") +
         (row.due ? '<span class="dash-due">' + esc(row.due) + '</span>' : "") +
-        '</div>';
+        '</div>');
       box.appendChild(li);
     });
   }
@@ -8045,16 +8055,16 @@
   function paintRoutines(rows) {
     var box = document.getElementById("dash-routine-list");
     if (!box) return;
-    box.innerHTML = "";
+    setHTML(box, "");
     var list = Array.isArray(rows) ? rows : [];
-    if (!list.length) { box.innerHTML = '<li class="dash-empty">등록된 정기 자동화가 없습니다</li>'; return; }
+    if (!list.length) { setHTML(box, '<li class="dash-empty">등록된 정기 자동화가 없습니다</li>'); return; }
     list.forEach(function (row) {
       if (!row) return;
       var on = row.state !== "paused" && row.state !== "off";
       var li = document.createElement("li");
-      li.innerHTML = '<span class="nm">' + esc(row.name || "—") + '</span>' +
+      setHTML(li, '<span class="nm">' + esc(row.name || "—") + '</span>' +
         '<span class="sc">' + esc(row.schedule || "") + '</span>' +
-        '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>';
+        '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>');
       box.appendChild(li);
     });
   }
@@ -8132,7 +8142,7 @@
     var grid=document.getElementById("news-grid"),category=document.getElementById("news-category"),search=document.getElementById("news-search");if(!grid||!category||!search)return;
     var selected=category.value,q=search.value.trim().toLowerCase();
     var filtered=newsRows.filter(function(x){return(!selected||x.category===selected)&&(!q||[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase().indexOf(q)>=0);});
-    document.getElementById("news-count").textContent=filtered.length+"건";grid.innerHTML="";
+    document.getElementById("news-count").textContent=filtered.length+"건";setHTML(grid, "");
     if(!filtered.length){var empty=document.createElement("div");empty.className="news-state";empty.textContent=newsRows.length?"조건에 맞는 뉴스가 없습니다.":"시트에 표시할 뉴스가 없습니다.";grid.appendChild(empty);return;}
     filtered.slice(0,30).forEach(function(x){var card=document.createElement("article");card.className="news-card";
       var meta=document.createElement("div");meta.className="news-meta";
@@ -8150,10 +8160,10 @@
       .then(function(csv){var matrix=parseNewsCsv(csv);if(!matrix.length)throw new Error("빈 CSV");
         newsRows=normalizeNewsRows(matrix).sort(function(a,b){return newsDateValue(b.date)-newsDateValue(a.date);});
         var cats=Array.from(new Set(newsRows.map(function(x){return x.category;}).filter(Boolean))).sort(),select=document.getElementById("news-category"),prev=select.value;
-        select.innerHTML='<option value="">전체 분야</option>';cats.forEach(function(name){var o=document.createElement("option");o.value=name;o.textContent=name;select.appendChild(o);});
+        setHTML(select, '<option value="">전체 분야</option>');cats.forEach(function(name){var o=document.createElement("option");o.value=name;o.textContent=name;select.appendChild(o);});
         if(cats.indexOf(prev)>=0)select.value=prev;newsLoaded=true;renderNews();
         stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});renderWeeklyStats();restoreWeeklyResult();})
-      .catch(function(){if(!newsLoaded)grid.innerHTML='<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>';stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
+      .catch(function(){if(!newsLoaded)setHTML(grid, '<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>');stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
       .finally(function(){newsLoading=false;});
   }
   function setupNewsBoard(){
@@ -8173,8 +8183,8 @@
     var tokens=q.toLowerCase().match(/[가-힣a-z0-9]{2,}/g)||[],ranked=newsRows.map(function(x){var h=[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase();return{x:x,s:tokens.reduce(function(n,t){return n+(h.indexOf(t)>=0?1:0);},0)};}).filter(function(z){return z.s>0;}).sort(function(a,b){return b.s-a.s||newsDateValue(b.x.date)-newsDateValue(a.x.date);});
     var rows=(ranked.length?ranked.slice(0,10).map(function(z){return z.x;}):newsRecent(7).slice(0,8));if(!rows.length)return "";
     return "\n\n[피클오피스 뉴스브리핑 참고자료]\n"+rows.map(function(x,i){return(i+1)+". ["+(x.date||"날짜 미상")+" · "+(x.category||"기타")+" · "+(x.importance||"중요도 미기재")+"] "+x.title+(x.summary?"\n요약: "+x.summary:"")+(x.changed?"\n변화: "+x.changed:"")+(x.why?"\n의미: "+x.why:"")+(x.check?"\n확인: "+x.check:"")+(x.url?"\n원문: "+x.url:"");}).join("\n")+"\n관련된 내용만 근거로 사용하고 시트 자료와 일반 지식을 구분하세요. 없는 사실·수치·인과관계는 만들지 말고 날짜와 불확실성을 밝혀주세요.";}
-  function renderWeeklyStats(){var el=document.getElementById("news-weekly-stats");if(!el)return;var rows=newsRecent(7),counts={};rows.forEach(function(x){var k=x.category||"기타";counts[k]=(counts[k]||0)+1;});el.innerHTML="";var total=document.createElement("span");total.className="news-stat-main";total.textContent=rows.length+"건 수집";el.appendChild(total);Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];}).slice(0,4).forEach(function(k){var s=document.createElement("span");s.className="news-stat-chip";s.textContent=k+" "+counts[k];el.appendChild(s);});}
-  function renderWeeklyResult(text,stamp){var box=document.getElementById("news-weekly-result");if(!box)return;box.innerHTML="";var body=document.createElement("div");body.className="news-weekly-body";body.textContent=text;box.appendChild(body);var foot=document.getElementById("news-weekly-foot");if(foot)foot.textContent="AI 분석 · "+stamp+" · 최근 7일 시트 데이터 기준";}
+  function renderWeeklyStats(){var el=document.getElementById("news-weekly-stats");if(!el)return;var rows=newsRecent(7),counts={};rows.forEach(function(x){var k=x.category||"기타";counts[k]=(counts[k]||0)+1;});setHTML(el, "");var total=document.createElement("span");total.className="news-stat-main";total.textContent=rows.length+"건 수집";el.appendChild(total);Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];}).slice(0,4).forEach(function(k){var s=document.createElement("span");s.className="news-stat-chip";s.textContent=k+" "+counts[k];el.appendChild(s);});}
+  function renderWeeklyResult(text,stamp){var box=document.getElementById("news-weekly-result");if(!box)return;setHTML(box, "");var body=document.createElement("div");body.className="news-weekly-body";body.textContent=text;box.appendChild(body);var foot=document.getElementById("news-weekly-foot");if(foot)foot.textContent="AI 분석 · "+stamp+" · 최근 7일 시트 데이터 기준";}
   function restoreWeeklyResult(){try{var v=JSON.parse(localStorage.getItem("pickle-news-weekly-v1")||"null");if(v&&v.week===newsWeekKey()&&v.text)renderWeeklyResult(v.text,v.stamp);}catch(e){}}
   function generateWeeklyNewsDigest(){
     var rows=newsRecent(7);
@@ -8334,9 +8344,9 @@
     dashRankedList("dash-top-posts", blog.topPosts, 5);
     var rankBox = document.getElementById("dash-rankings");
     if (rankBox) {
-      rankBox.innerHTML = "";
+      setHTML(rankBox, "");
       var rankings = Array.isArray(blog.rankings) ? blog.rankings : [];
-      if (!rankings.length) rankBox.innerHTML = '<li class="dash-empty">순위 자료 없음</li>';
+      if (!rankings.length) setHTML(rankBox, '<li class="dash-empty">순위 자료 없음</li>');
       rankings.forEach(function (row) {
         var li = document.createElement("li");
         if (row && typeof row === "object") {
@@ -8363,19 +8373,18 @@
     var calEvents = Array.isArray(cal.events) ? cal.events : [];
     var calBox = document.getElementById("dash-cal-list");
     if (calBox) {
-      calBox.innerHTML = "";
+      setHTML(calBox, "");
       if (!calEvents.length) {
-        calBox.innerHTML = '<li class="dash-empty">연동된 일정이 없습니다</li>';
+        setHTML(calBox, '<li class="dash-empty">연동된 일정이 없습니다</li>');
       } else {
         calEvents.slice(0, 12).forEach(function (ev) {
           var li = document.createElement("li");
           var src = ev.source || "naver";
           var tone = src === "google" ? "ok" : src === "holiday" ? "warn" : "";
           var label = src === "google" ? "구글" : src === "holiday" ? "공휴일" : "네이버";
-          li.innerHTML =
-            '<span class="dash-badge ' + tone + '">' + esc(label) + '</span>' +
+          setHTML(li, '<span class="dash-badge ' + tone + '">' + esc(label) + '</span>' +
             '<span class="dash-todo-title">' + esc((ev.date ? ev.date.slice(5) + " " : "") + (ev.time && ev.time !== "종일" ? ev.time + " " : "") + (ev.title || "")) + '</span>' +
-            (ev.note ? '<span class="dash-due">' + esc(ev.note) + '</span>' : "");
+            (ev.note ? '<span class="dash-due">' + esc(ev.note) + '</span>' : ""));
           calBox.appendChild(li);
         });
       }

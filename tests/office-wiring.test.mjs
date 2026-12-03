@@ -233,10 +233,10 @@ test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시
 });
 
 test("피드 다시 그리기는 작업 카드의 📋·🔥·💾 버튼 핸들러를 다시 붙인다", () => {
-  /* gcPaint가 innerHTML로 피드를 교체하므로 bindWorkButtons를 같이 호출하지 않으면
+  /* gcPaint가 setHTML로 피드를 교체하므로 bindWorkButtons를 같이 호출하지 않으면
      💾 옵시디언 보관 버튼이 눌러도 아무 반응이 없다(2026-12-02 사용자 보고). */
   const paint = bodyOf(app, "function gcPaint(");
-  assert.match(paint, /thread\.innerHTML = gcFeedHTML\(\)/, "피드를 다시 그리는 지점이 바뀌었습니다");
+  assert.match(paint, /setHTML\(thread, gcFeedHTML\(\)\)/, "피드를 다시 그리는 지점이 바뀌었습니다");
   assert.match(paint, /bindWorkButtons\(thread\)/, "다시 그린 작업 카드에 버튼 핸들러를 붙이지 않습니다");
   const bind = bodyOf(app, "function bindWorkButtons(");
   assert.match(bind, /data-work-save/);
