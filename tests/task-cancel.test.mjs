@@ -46,6 +46,6 @@ test("한 번 누르면 확인만 하고, 두 번째 클릭에만 작업함에 �
   const cancel = bodyOf(app, "function cancelTask");
   assert.match(cancel, /postTask\("\[서브봇\] TASK_CANCEL #" \+ id, "ceo"/, "서브봇 접수 경로·표식");
   assert.match(cancel, /cancelRequested\[String\(id\)\] = Date\.now\(\)/, "시트 반영 전 화면 표시");
-  assert.match(cancel, /loadTasks\(\)/, "접수 뒤 작업함 다시 읽기");
+  assert.match(cancel, /refreshTasksSoon\(\)/, "접수 뒤 작업함 다시 읽기(공통 헬퍼)");
   assert.doesNotMatch(cancel, /fetch\(/, "Apps Script 직접 쓰기 없음");
 });
