@@ -51,7 +51,7 @@ test("오프라인이면 카톡 머리가 '연결됨' 대신 오프라인을 말
   assert.ok(chip.indexOf("isOffline()") < chip.indexOf("ktState.error"), "오프라인 판정이 오류 문구보다 앞서야 합니다");
   assert.match(app, /function isOffline\(\) \{\s*return typeof navigator !== "undefined" && navigator\.onLine === false;/);
   assert.match(app, /chip\.classList\.toggle\("is-error", !!ktState\.error \|\| isOffline\(\)\)/, "오프라인 배지도 오류색이어야 눈에 띕니다");
-  assert.match(app, /window\.addEventListener\("offline", function \(\) \{\s*if \(sel && sel\.type === "kakao"\) ktPaint\(\);/, "끊긴 순간 바로 다시 그려야 합니다");
+  assert.match(app, /window\.addEventListener\("offline", function \(\) \{\s*ktState\.waking = false;\s*if \(sel && sel\.type === "kakao"\) ktPaint\(\);/, "끊긴 순간 바로 다시 그려야 합니다");
   assert.match(app, /window\.addEventListener\("online", function \(\) \{\s*if \(!isUnlocked\(\)\) return;\s*refreshAfterReconnect\(\);/, "연결되면 카톡 화면이 스스로 복구해야 합니다");
   assert.match(app, /if \(isOffline\(\)\) return "오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다";/);
   const canWake = bodyOf(app, "function ktCanWake(");
@@ -217,7 +217,7 @@ test("카톡 폴링은 화면 생명주기를 따르고 겹친 요청을 한 벌
   assert.match(app, /if\(name!=="kakao"\)ktStopPolling\(\);/, "다른 화면으로 가면(피클 대화 포함) 카톡 폴링을 멈춥니다");
   assert.match(app, /if \(closed && closed\.type === "kakao"\) ktStopPolling\(\);/, "패널을 닫아도 멈춥니다");
   assert.match(app, /if \(!sel \|\| sel\.type !== "kakao"\) return;\s*ktLoad/, "패널이 없으면 폴링이 요청하지 않습니다");
-  assert.match(app, /if \(ktState\.loading && !force\) return;/, "겹친 ktLoad 는 진행 중인 한 벌에 합칩니다");
+  assert.match(app, /if \(ktState\.loading\) \{\s*if \(force\) ktState\.reloadQueued = true;\s*return ktState\.loadPromise \|\| Promise\.resolve\(\);/, "겹친 ktLoad 는 진행 중인 한 벌에 합칩니다");
   assert.match(app, /if \(room === ktState\.room && ktState\.roomLoading\) return;/, "같은 방을 두 번 불러오지 않습니다");
   assert.match(app, /if \(ktState\.timer\) return;\s*ktState\.timer = setInterval/, "폴링 타이머는 한 벌만 겁니다");
 });

@@ -2883,10 +2883,15 @@
   /* 현황 로드 상태 — 화면이 '실시간 / 저장된 사본 / 비었음'을 구분해 말할 수 있게 한다.
      1차 회의에서 미뤄 둔 '복호화·로드 실패 시 피드백 0' 항목을 2차에서 처리. */
   var statusLoad = { mode: "unknown", reason: "", at: 0 };
+  /* online 복귀·탭 전환·수동 새로고침이 겹치면 현황 요청이 두 벌 나간다.
+     나중에 시작한 로드의 결과만 반영해, 늦게 도착한 옛 응답이 화면을 되돌리지 않게 한다. */
+  var statusSeq = 0;
 
   function loadStatus(pw) {
     var key = pw || getPass();
     if (!key) return Promise.resolve(null);
+    statusSeq += 1;
+    var seq = statusSeq;
     var decryptKey = key === "google-session" ? statusDecryptKey : key;
     if (key === "google-session" && !decryptKey) {
       statusLoad = { mode: "empty", reason: "google-auth", at: Date.now() };
@@ -2904,6 +2909,7 @@
       })
       .then(function (env) { return decryptStatus(decryptKey, env); })
       .then(function (j) {
+        if (seq !== statusSeq) return data;  /* 더 새 로드가 이미 시작됐다 */
         data = j;
         statusLoad = fromCache
           ? { mode: "cached", reason: "sw-cache", at: Date.now() }
@@ -2911,6 +2917,7 @@
         return j;
       })
       .catch(function (err) {
+        if (seq !== statusSeq) return data;  /* 옛 요청의 실패가 새 성공을 지우면 안 된다 */
         var name = (err && err.name) || "";
         var msg = String((err && err.message) || err || "");
         var reason = "network";
@@ -4170,6 +4177,8 @@
     fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
     sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
     summaryBusy: false, timer: 0, waking: false,
+    /* 목록 로드 한 벌 — 진행 중 요청/따라붙을 새로고침 예약(online·수동·폴링 경합 방지) */
+    loadPromise: null, reloadQueued: false,
     sending: false  /* 예약 요청이 끝나기 전에 Enter 를 또 눌러도 같은 메시지가 두 번 가지 않게 */
   };
 
@@ -4625,14 +4634,19 @@
   }
 
   function ktLoad(opts) {
-    if (!isUnlocked()) return;
+    if (!isUnlocked()) return Promise.resolve();
     var force = !!(opts && opts.forceRoom);
-    /* 폴링·탭 전환·새로고침이 겹치면 요청이 두 벌 나간다. 진행 중인 한 벌에 합친다.
-       (사용자가 누른 새로고침(forceRoom)은 합치지 않고 그대로 보낸다.) */
-    if (ktState.loading && !force) return;
+    /* 폴링·탭 전환·새로고침·online 복귀가 겹치면 요청이 두 벌 나가 상태(깨우는 중·오류/연결됨)가
+       서로를 덮어썼다. 진행 중이면 새 요청을 만들지 않고, 강제 새로고침만 **끝난 뒤 한 번** 다시 받는다.
+       (예전엔 force 요청을 그대로 보내 같은 순간에 두 벌이 돌았다.) */
+    if (ktState.loading) {
+      if (force) ktState.reloadQueued = true;
+      return ktState.loadPromise || Promise.resolve();
+    }
     ktState.loading = true;
+    ktState.reloadQueued = false;
     if (!ktState.status) ktPaint();
-    return ktStatusOnce()
+    var run = ktStatusOnce()
       .then(function (st) {
         ktState.status = st;
         ktState.waking = false;
@@ -4663,7 +4677,15 @@
         ktState.listError = ktErrText(err, "카톡 방 목록을 불러오지 못했습니다");
         ktState.error = ktState.listError;
         ktPaint();
+      })
+      .then(function () {
+        /* 진행 중에 들어온 새로고침 요청은 한 번만 따라붙는다 — 연속해도 요청은 늘지 않는다. */
+        if (!ktState.reloadQueued) return;
+        ktState.reloadQueued = false;
+        return ktLoad({ forceRoom: true });
       });
+    ktState.loadPromise = run;
+    return run;
   }
 
   function ktLoadRoom(room) {
@@ -8573,8 +8595,10 @@
       if (!isUnlocked()) return;
       refreshAfterReconnect();
     });
-    /* 끊긴 순간에도 카톡 머리의 '연결됨'이 남지 않게 바로 다시 그린다. */
+    /* 끊긴 순간에도 카톡 머리의 '연결됨'이 남지 않게 바로 다시 그린다.
+       진행 중이던 깨우기 대기는 끝났다고 보여 주지 않는다(회선이 없으면 기다릴 서버도 없다). */
     window.addEventListener("offline", function () {
+      ktState.waking = false;
       if (sel && sel.type === "kakao") ktPaint();
     });
   }
