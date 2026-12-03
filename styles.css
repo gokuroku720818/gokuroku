@@ -626,7 +626,7 @@ html[data-theme="light"] .task-row { background: #f6f9fe; }
 .tm-chip.canceled { background: rgba(180, 180, 200, .18); color: #b9c2d0; }
 .tr-cancel {
   flex: 0 0 auto; align-self: center;
-  font-size: 10px; font-weight: 800; padding: 4px 8px; border-radius: 8px;
+  min-height: 28px; font-size: 11px; font-weight: 800; padding: 5px 9px; border-radius: 8px;
   border: 1px solid rgba(255, 120, 120, .38); background: rgba(255, 120, 120, .1);
   color: #ffb4b4; cursor: pointer; white-space: nowrap;
 }
@@ -1383,6 +1383,57 @@ html[data-theme="light"] .dash-badges li { color: #8a6412; }
 }
 .dash-empty { margin: 0; padding: 10px 2px; color: var(--muted); font-size: 11.5px; }
 
+/* 🎁 경품 이벤트 현황 — 담당·상태 필터 + 상태 배지 목록 */
+.dash-subtitle { color: var(--muted-2); font-size: 11px; font-weight: 500; }
+.ev-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ev-filter-label { color: var(--muted-2); font-size: 10px; }
+.ev-filter {
+  min-height: 28px; padding: 5px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  font-family: var(--sans); font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.ev-filter b { margin-left: 2px; font-family: var(--mono); font-size: 10px; color: var(--muted-2); }
+.ev-filter:hover { border-color: var(--accent); color: var(--text); }
+.ev-filter.is-on { border-color: var(--accent); background: rgba(127, 212, 255, .14); color: var(--text); }
+.ev-filter.is-on b { color: var(--accent); }
+.ev-total { margin-left: auto; color: var(--muted-2); font: 700 10px var(--mono); }
+.ev-summary { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.ev-status-chip {
+  padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font-family: var(--sans); font-size: 10px; font-weight: 700; cursor: pointer;
+}
+.ev-status-chip b { margin-left: 2px; font-family: var(--mono); }
+.ev-status-chip.is-on { box-shadow: inset 0 0 0 1px currentColor; color: var(--text); }
+.ev-status-chip.st-당첨 { color: var(--ok); border-color: rgba(91, 224, 138, .4); }
+.ev-status-chip.st-발표대기 { color: var(--warn); border-color: rgba(255, 209, 102, .4); }
+.ev-status-chip.st-응모완료 { color: var(--accent); border-color: rgba(127, 212, 255, .35); }
+.ev-status-chip.st-미당첨, .ev-status-chip.st-기타 { color: var(--muted-2); }
+.ev-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ev-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+}
+.ev-status {
+  flex: 0 0 auto; margin-top: 1px; padding: 2px 7px; border-radius: 7px;
+  font-size: 9.5px; font-weight: 800; white-space: nowrap;
+}
+.ev-row.st-당첨 .ev-status { color: var(--ok); background: rgba(91, 224, 138, .14); }
+.ev-row.st-발표대기 .ev-status { color: var(--warn); background: rgba(255, 209, 102, .14); }
+.ev-row.st-응모완료 .ev-status { color: var(--accent); background: rgba(127, 212, 255, .12); }
+.ev-row.st-미당첨 .ev-status, .ev-row.st-기타 .ev-status { color: var(--muted-2); background: rgba(148, 163, 184, .12); }
+.ev-main { flex: 1 1 auto; min-width: 0; display: block; }
+.ev-name { display: block; font-size: 11.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.ev-meta { display: block; margin-top: 2px; font-family: var(--mono); font-size: 9.5px; color: var(--muted-2); }
+.ev-note { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.ev-link {
+  flex: 0 0 auto; align-self: center; min-height: 28px; padding: 5px 9px; border-radius: 8px;
+  border: 1px solid rgba(127, 212, 255, .3); color: var(--accent);
+  font-size: 10px; font-weight: 700; text-decoration: none; white-space: nowrap;
+}
+.ev-link:hover { background: rgba(127, 212, 255, .1); }
+html[data-theme="light"] .ev-filter.is-on { background: #e7f4fb; }
+html[data-theme="light"] .ev-link { color: #145070; border-color: #a9d4ee; }
+
 /* 열린 일 체크리스트 */
 .dash-todo { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
 .dash-todo li {
@@ -1815,6 +1866,19 @@ html[data-theme="light"] .gc-input-row { background: #ffffff; }
 .gc-agent-bubble .gc-typing { display: inline-flex; margin-left: 6px; vertical-align: middle; }
 .gc-agent-bubble .gc-typing span { width: 4px; height: 4px; margin-right: 2px; }
 .gc-task-turn { cursor: pointer; }
+/* 잘못 보낸 메시지 취소 — 대화 피드 바로 아래, 엄지로 닿는 크기(최소 32px) */
+.gc-task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0 37px; }
+.gc-cancel-btn {
+  min-height: 32px; padding: 6px 11px; border-radius: 9px;
+  border: 1px solid rgba(255, 120, 120, .45); background: rgba(255, 120, 120, .12);
+  color: #ffb4b4; font-family: var(--sans); font-size: 11.5px; font-weight: 800; cursor: pointer;
+}
+.gc-cancel-btn:hover, .gc-cancel-btn.armed { background: rgba(255, 120, 120, .26); border-color: rgba(255, 120, 120, .7); }
+.gc-cancel-btn[disabled] { opacity: .6; cursor: default; }
+html[data-theme="light"] .gc-cancel-btn { color: #a12b2b; background: #fdeeee; border-color: #f0bfbf; }
+.gc-cancel-hint { flex: 1 1 140px; min-width: 0; color: var(--muted-2); font-size: 10px; line-height: 1.4; }
+.gc-cancel-note { color: #ffb4b4; font-size: 10.5px; line-height: 1.45; }
+html[data-theme="light"] .gc-cancel-note { color: #a12b2b; }
 .gc-open-result { align-self: flex-start; margin-top: 2px; padding: 3px 8px; border: 1px solid rgba(127, 212, 255, .35); border-radius: 6px; background: rgba(127, 212, 255, .08); color: #bde8ff; font-family: var(--sans); font-size: 9.5px; font-weight: 700; cursor: pointer; }
 html[data-theme="light"] .gc-open-result { color: #145070; background: #eaf5ff; border-color: #a9d4ee; }
 
