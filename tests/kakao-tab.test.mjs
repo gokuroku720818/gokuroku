@@ -133,7 +133,7 @@ test("📌 할 일 추출은 담당 4종(자비스/명왕서브봇/우현피클/
   /* 셀렉트 옵션은 그 4종 목록에서 그려진다 */
   const card = app.slice(app.indexOf("function ktDraftHTML"), app.indexOf("function ktPaintDraft"));
   assert.match(card, /KT_TODO_TARGETS\.map\(function \(o\)/, "셀렉트 옵션은 4종 목록에서 생성");
-  assert.match(card, /value="' \+ o\.key \+ '"/, "옵션 값은 담당 키");
+  assert.match(card, /value="' \+ esc\(o\.key\) \+ '"/, "옵션 값은 담당 키(이스케이프)");
   assert.match(card, /ktTodoTarget\(d\.target\[t\.task\]\)/, "행별 선택을 상태에서 되살린다");
   assert.match(app, /\u2705 접수됨/, "접수된 행은 완료 표시");
 
