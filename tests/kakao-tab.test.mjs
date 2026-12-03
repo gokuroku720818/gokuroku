@@ -79,7 +79,7 @@ test("공기폰 무음 단절·발신 지연은 카톡 탭 상단 배지로 알�
   assert.match(app, /id="kt-bridge"/, "상단 배지 요소");
   assert.match(app, /⚠️ 공기폰 연결 지연 \(마지막 응답 " \+ mins \+ "분 전\)/);
   assert.match(app, /" · 미전송 " \+ stale \+ "건 대기"/, "미전송 대기 건수를 함께 안내합니다");
-  assert.match(app, /bridge\.hidden = !bn/, "지연이 풀리면 배지를 감춥니다");
+  assert.match(app, /ktSetNotice\("kt-bridge", ktBridgeNotice\(\)\)/, "지연이 풀리면 배지를 감춥니다");
   assert.match(css, /\.kt-bridge \{[^}]*border: 1px solid rgba\(224, 108, 96, \.45\)/);
 });
 
@@ -161,4 +161,38 @@ test("캐시 버전은 index.html 과 sw.js 가 함께 올라간다", () => {
   assert.match(sw, new RegExp(`\\./styles\\.css\\?v=${htmlVersion}`));
   const cacheVersion = Number(sw.match(/var CACHE = CACHE_PREFIX \+ "v(\d+)";/)[1]);
   assert.ok(cacheVersion >= 123, `캐시 버전 v${cacheVersion}`);
+});
+
+/* ── Round 2: 폴링·타이머 생명주기와 문구 헬퍼 단일화 ─────────────────── */
+
+test("카톡 폴링은 화면 생명주기를 따르고 겹친 요청을 한 벌로 합친다", () => {
+  assert.match(app, /function ktStopPolling\(\)/, "폴링을 멈추는 문이 있어야 합니다");
+  assert.match(app, /clearInterval\(ktState\.timer\)/);
+  assert.match(app, /else\{ktStopPolling\(\);/, "다른 화면으로 가면 카톡 폴링을 멈춥니다");
+  assert.match(app, /if \(closed && closed\.type === "kakao"\) ktStopPolling\(\);/, "패널을 닫아도 멈춥니다");
+  assert.match(app, /if \(!sel \|\| sel\.type !== "kakao"\) return;\s*ktLoad/, "패널이 없으면 폴링이 요청하지 않습니다");
+  assert.match(app, /if \(ktState\.loading && !force\) return;/, "겹친 ktLoad 는 진행 중인 한 벌에 합칩니다");
+  assert.match(app, /if \(room === ktState\.room && ktState\.roomLoading\) return;/, "같은 방을 두 번 불러오지 않습니다");
+  assert.match(app, /if \(ktState\.timer\) return;\s*ktState\.timer = setInterval/, "폴링 타이머는 한 벌만 겁니다");
+});
+
+test("작업함·상태 타이머는 한 벌만 살고, 응답·배지 문구 헬퍼는 한 곳에 모인다", () => {
+  assert.match(app, /if \(taskPollTimer\) return;/, "작업함 폴링은 한 벌만");
+  assert.match(app, /if \(statusTickerTimer\) return;/, "상태 시계도 한 벌만");
+  assert.match(app, /if \(reconnectBound\) return;/, "visibilitychange·online 리스너는 한 번만 겁니다");
+
+  /* 시트 응답 파싱: 같은 필드 목록을 두 함수가 베껴 쓰지 않는다 */
+  assert.match(app, /function taskFieldText\(t, fields\)/);
+  assert.match(app, /function taskReplyText\(t\)\{ return taskFieldText\(t, TASK_REPLY_FIELDS\); \}/);
+  assert.match(app, /function taskResultText\(t\)\{ return taskFieldText\(t, TASK_RESULT_FIELDS\); \}/);
+  assert.doesNotMatch(app, /t\.Reply\|\|t\.reply\|\|t\.Answer/, "필드 읽기 사본을 남기지 않습니다");
+
+  /* 상태 배지 문구: 목록·로그·우현피클 대기 문구를 각자 만들지 않는다 */
+  assert.match(app, /function taskStateText\(t\)\{\s*return statusLabel\(t && t\.Status\)/);
+  assert.match(app, /var UWON_WAIT_TEXT = \{/);
+  assert.match(app, /function uwonWaitText\(t\)/);
+  assert.match(app, /function ktSetNotice\(id, text\)/);
+  assert.doesNotMatch(app, /queue\.hidden = !ktState\.error && !qt/, "ktPaint 의 손수 hidden 처리를 남기지 않습니다");
+  assert.match(app, /ktSetNotice\("kt-queue"/);
+  assert.match(app, /ktSetNotice\("kt-bridge"/);
 });

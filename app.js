@@ -99,6 +99,9 @@
 
   var lockBtn = null, lockErr = null;
   var officeStarted = false;
+  /* 화면을 옮겨 다녀도 폴링·시계가 겹쳐 돌지 않도록 타이머 id 를 한 곳에 둔다.
+     startOffice 가 두 번 불려도(Google 재인증 등) 타이머·리스너는 한 벌만 산다. */
+  var taskPollTimer = 0, statusTickerTimer = 0, reconnectBound = false;
 
   /* 비밀번호와 복호화된 현황은 브라우저 재시작 이후 남지 않도록 탭 세션에만 보관한다.
      기존 localStorage 비밀번호는 최초 실행 시 sessionStorage로 1회 이전 후 제거한다. */
@@ -3279,17 +3282,29 @@
     tasksIn(roomId).slice(0, 4).forEach(function (t) {
       var when = fmtTaskTime(t.UpdatedAt || t.CreatedAt);
       var meta = taskOwnerMeta(t);
-      var what = (taskKind(t) === "jarvis" ? "" : meta.emoji + " ") + (t.Status === "done" ? "완료 · " + taskTitle(t) : t.Status === "failed" ? "실패 · " + taskTitle(t) : statusLabel(t.Status) + " · " + taskTitle(t));
+      var what = (taskKind(t) === "jarvis" ? "" : meta.emoji + " ") + taskStateText(t);
       out.push({ time: when, text: what, state: t.Status });
     });
     return out;
   }
 
-  function taskReplyText(t){
-    return String((t&&(t.Reply||t.reply||t.Answer||t.answer||t.Response||t.response||t.PickleReply||t.PickleAnswer||t.FinalAnswer))||"").trim();
+  var TASK_REPLY_FIELDS = ["Reply","reply","Answer","answer","Response","response","PickleReply","PickleAnswer","FinalAnswer"];
+  var TASK_RESULT_FIELDS = ["Result","result","Output","output","Artifact","artifact","Deliverable"];
+  /* 시트는 같은 값을 여러 열 이름으로 내려 준다(Reply/Answer/FinalAnswer …).
+     담당·결과 두 무리만 다르므로 읽는 헬퍼를 하나로 합쳤다. */
+  function taskFieldText(t, fields){
+    if (!t) return "";
+    for (var i = 0; i < fields.length; i++) {
+      var v = t[fields[i]];
+      if (v != null && String(v).trim()) return String(v).trim();
+    }
+    return "";
   }
-  function taskResultText(t){
-    return String((t&&(t.Result||t.result||t.Output||t.output||t.Artifact||t.artifact||t.Deliverable))||"").trim();
+  function taskReplyText(t){ return taskFieldText(t, TASK_REPLY_FIELDS); }
+  function taskResultText(t){ return taskFieldText(t, TASK_RESULT_FIELDS); }
+  /* 작업 상태 문구 — 목록·로그·상세가 같은 표현을 쓰도록 한 곳에 둔다. */
+  function taskStateText(t){
+    return statusLabel(t && t.Status) + " · " + taskTitle(t);
   }
   function taskItemHTML(t) {
     var reply=taskReplyText(t), result=taskResultText(t);
@@ -3346,9 +3361,7 @@
     items.forEach(function (t) {
       var reply = taskReplyText(t), result = taskResultText(t);
       var body = reply || result;
-      var state = t.Status === "pending" ? "아직 받지 않았어요 · 우현피클이 확인하면 답이 옵니다" :
-        t.Status === "running" ? "우현피클이 처리 중이에요" :
-        t.Status === "failed" ? "처리하지 못했어요" : "답변 본문이 비어 있어요";
+      var state = uwonWaitText(t);
       html += '<section class="uwon-turn" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시·답변 전문 보기">';
       html += '<div class="uwon-row me"><div class="uwon-bubble me">' + esc(taskTitle(t)) + '</div>' +
         '<span class="uwon-time">' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span></div>';
@@ -3363,6 +3376,14 @@
   }
 
   function abodyLen(v) { return String(v || "").replace(/\s+/g, " ").length; }
+
+  /* 우현피클 답변 대기 문구 — 상태별 문장을 표로 한 곳에 둔다. */
+  var UWON_WAIT_TEXT = {
+    pending: "아직 받지 않았어요 · 우현피클이 확인하면 답이 옵니다",
+    running: "우현피클이 처리 중이에요",
+    failed: "처리하지 못했어요"
+  };
+  function uwonWaitText(t) { return UWON_WAIT_TEXT[t && t.Status] || "답변 본문이 비어 있어요"; }
 
   function tasksHTML() {
     var list = filteredTasks();
@@ -4362,6 +4383,13 @@
     if (!ktState.status) return ktState.loading ? "연결 중…" : "대기";
     return "연결됨 · 받은 " + (ktState.status.inbound_count || 0) + "/" + (ktState.status.max_inbound || 200) + "건";
   }
+  /* 알림 줄(대기열·브리지 경고)은 같은 규칙으로 채운다 — 문구가 없으면 숨긴다. */
+  function ktSetNotice(id, text) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text || "";
+    el.hidden = !text;
+  }
 
   function kakaoHTML() {
     var html = '<div class="kt-shell' + (ktState.mobileOpen ? " kt-open" : "") + '" id="kt-shell">';
@@ -4418,10 +4446,9 @@
     if (star) { var on = ktState.fav.indexOf(ktState.room) >= 0; star.textContent = on ? "★" : "☆"; star.setAttribute("aria-pressed", on ? "true" : "false"); }
     var chip = document.getElementById("kt-chip");
     if (chip) { chip.textContent = ktChipText(); chip.classList.toggle("is-error", !!ktState.error); }
-    var queue = document.getElementById("kt-queue"), qt = ktQueueText();
-    if (queue) { queue.textContent = (ktState.error ? "⚠ " + ktState.error : qt); queue.hidden = !ktState.error && !qt; }
-    var bridge = document.getElementById("kt-bridge"), bn = ktBridgeNotice();
-    if (bridge) { bridge.textContent = bn; bridge.hidden = !bn; }
+    var queue = ktQueueText();
+    ktSetNotice("kt-queue", ktState.error ? "⚠ " + ktState.error : queue);
+    ktSetNotice("kt-bridge", ktBridgeNotice());
     var shell = document.getElementById("kt-shell");
     if (shell) shell.classList.toggle("kt-open", !!ktState.room && (!!ktState.mobileOpen || !isMobile));
     var input = document.getElementById("kt-input"), send = document.getElementById("kt-send"), sumBtn = document.getElementById("kt-sum-btn");
@@ -4483,6 +4510,9 @@
   function ktLoad(opts) {
     if (!isUnlocked()) return;
     var force = !!(opts && opts.forceRoom);
+    /* 폴링·탭 전환·새로고침이 겹치면 요청이 두 벌 나간다. 진행 중인 한 벌에 합친다.
+       (사용자가 누른 새로고침(forceRoom)은 합치지 않고 그대로 보낸다.) */
+    if (ktState.loading && !force) return;
     ktState.loading = true;
     if (!ktState.status) ktPaint();
     return ktStatusOnce()
@@ -4518,6 +4548,8 @@
 
   function ktLoadRoom(room) {
     if (!room) return;
+    /* 같은 방을 이미 불러오는 중이면(폴링+방 클릭) 요청을 겹쳐 보내지 않는다. */
+    if (room === ktState.room && ktState.roomLoading) return;
     if (ktState.room !== room) ktClearDraft();
     ktState.room = room;
     ktState.roomLoading = true;
@@ -4822,8 +4854,16 @@
     ktState.timer = setInterval(function () {
       if (document.hidden || !isUnlocked()) return;
       if (document.documentElement.dataset.view !== "kakao") return;
+      if (!sel || sel.type !== "kakao") return;
       ktLoad({ forceRoom: !!ktState.room });
     }, KT_POLL_MS);
+  }
+
+  /* 탭을 떠날 때 폴링을 끄고, 다시 열 때 ktStartPolling 이 한 벌만 새로 건다. */
+  function ktStopPolling() {
+    if (!ktState.timer) return;
+    clearInterval(ktState.timer);
+    ktState.timer = 0;
   }
 
   function ktOpen() {
@@ -4906,6 +4946,8 @@
     }
     sel = null;
     renderPanel();
+    /* 카톡 패널을 닫으면 20초 폴링도 함께 며춘다(다시 열 때 ktOpen 이 새로 건다). */
+    if (closed && closed.type === "kakao") ktStopPolling();
     /* 피클 대화 화면에서 다른 패널(작업함 등)을 닫으면 대화 화면으로 돌아온다 */
     if (closed && closed.type !== "groupchat" && document.documentElement.dataset.view === "chat") {
       showScreen("chat");
@@ -5018,7 +5060,7 @@
     document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-screen")===name);});
     if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});var gi=document.getElementById("gc-input");if(gi)setTimeout(function(){gi.focus();},30);else if(input)input.focus();}
     else if(name==="kakao"){if(!(sel&&sel.type==="kakao"))openPanel({type:"kakao",id:"kakao"});ktOpen();}
-    else if(!panel.hidden||panel.classList.contains("open"))closePanel();
+    else{ktStopPolling();if(!panel.hidden||panel.classList.contains("open"))closePanel();}
     if(stage)stage.classList.remove("expanded");
     if(workHome)workHome.hidden=name!=="dashboard";
     measureStage();
@@ -8321,7 +8363,8 @@
   /* 숨은 스테이지에서는 렌더 루프가 돌지 않는다. 그때도 1초마다 상태 문구만 갱신해
      비서 8명이 '🚶 이동 중'에 멈춰 보이지 않게 한다(H3). */
   function startStatusTicker() {
-    setInterval(function () {
+    if (statusTickerTimer) return;
+    statusTickerTimer = setInterval(function () {
       if (!officeStarted || document.hidden) return;
       var tSec = nowSec();
       updateMobileStatus(tSec);
@@ -8345,10 +8388,13 @@
   }
 
   function startTaskPolling() {
-    setInterval(function () {
+    if (taskPollTimer) return;
+    taskPollTimer = setInterval(function () {
       if (document.hidden) return;
       loadTasks();
     }, TASK_POLL_MS);
+    if (reconnectBound) return;
+    reconnectBound = true;
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") refreshAfterReconnect();
     });
