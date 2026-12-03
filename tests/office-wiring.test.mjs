@@ -93,11 +93,9 @@ test("브레인 서버 기본 주소는 app.js·index.html이 같고 옛 주소�
     "싱가포르 시절 주소가 옛 주소 목록에 있어야 저장된 설정이 새 주소로 이관됩니다");
 });
 
-test("drawAvatar3D 내부 그라디언트는 매 프레임 addColorStop을 누적하지 않는다", () => {
-  const drawBody = bodyOf(app, "function drawAvatar3D(");
+test("캐릭터 아바타 그리기 코드는 제거됐다(프레임마다 그라디언트를 쌓던 위험도 함께 사라짐)", () => {
+  assert.doesNotMatch(app, /function drawAvatar3D\(/);
   assert.match(app, /function addStops\(/);
-  assert.doesNotMatch(drawBody, /\.addColorStop\(/,
-    "캐시된 그라디언트에 매 프레임 addColorStop을 호출하면 color stop이 무한 누적됩니다");
 });
 
 test("render는 매 프레임 getBoundingClientRect를 호출하지 않고 잠금·숨김 시 루프를 멈춘다", () => {
