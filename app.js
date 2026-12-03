@@ -4068,7 +4068,12 @@
       .replace(/[\u0000-\u0020\u007f-\u009f\u2028\u2029\ufeff]+/g, " ")
       .replace(/ {2,}/g, " ")
       .trim();
-    return max > 0 ? text.slice(0, max) : text;
+    if (!(max > 0) || text.length <= max) return text;
+    var cut = text.slice(0, max);
+    /* 이모지처럼 두 코드 단위(서로게이트 페어)인 글자 중간에서 자르면 짝 없는 반쪽 문자가 남는다. */
+    var last = cut.charCodeAt(cut.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+    return cut;
   }
 
   /* 실제 달력 날짜만 통과 — 2026-02-31·2026-13-01·전각 숫자는 거절한다. */
