@@ -39,10 +39,15 @@ test("현황 로드·브레인 상태·시세 조회는 타임아웃 fetch를 �
   assert.match(bodyOf(app, "function pingBrainStatus("), /fetchWithTimeout\([\s\S]{0,160}BRAIN_TIMEOUT_MS\)/);
   const market = bodyOf(app, "function refreshMarketQuotes(");
   assert.match(market, /fetchWithTimeout\([\s\S]{0,200}MARKET_TIMEOUT_MS\)/);
-  /* 시세 버튼은 실패·시간 초과 모두에서 풀려야 한다 */
+  /* 시세 버튼은 실패·시간 초과 모두에서 풀려야 한다 — 진행 표시는 공통 헬퍼가 되돌린다 */
   assert.match(market, /\.finally\(function \(\) \{/);
   assert.match(market, /marketRefreshBusy = false;/);
-  assert.match(market, /btn\.disabled = false;/);
+  assert.match(market, /beginBusyButton\(btn, "조회 중…", "⟳ 시세 새로고침"\)/);
+  assert.match(market, /endBusy\(\);/);
+  const busy = bodyOf(app, "function beginBusyButton(");
+  assert.match(busy, /btn\.disabled = true;/);
+  assert.match(busy, /btn\.disabled = false;/);
+  assert.match(busy, /btn\.textContent = idle;/);
 });
 
 test("주간 뉴스 분석은 전체 시간 한도 뒤 스스로 버튼을 푼다", () => {

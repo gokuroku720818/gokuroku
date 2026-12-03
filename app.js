@@ -116,6 +116,35 @@
     return el;
   }
 
+  /* 수동 새로고침 버튼의 진행 표시 — 누른 동안 잠그고 문구를 바꿨다가 끝나면 되돌린다.
+     대시보드·시세·작업함·카톡·현황 재시도가 같은 마무리(from finally)를 각자 쓰지 않도록
+     한 곳에 둔다. idleText 를 생략하면 누를 때의 문구를 기억해 그대로 되돌린다. */
+  function beginBusyButton(btn, busyText, idleText) {
+    if (!btn) return function () {};
+    var idle = idleText == null ? btn.textContent : idleText;
+    btn.disabled = true;
+    btn.textContent = busyText;
+    return function endBusy() {
+      btn.disabled = false;
+      btn.textContent = idle;
+    };
+  }
+
+  /* 빈 상태 문구 — 탭마다 클래스만 다르고 조립은 같다(kt-empty·gc-board-empty·p-empty). */
+  function emptyStateHTML(cls, text) {
+    return '<p class="' + esc(cls) + '">' + esc(text) + "</p>";
+  }
+
+  /* 부분 실패 — 성공이라 말하지 않고 실패한 항목 이름을 토스트와 하단 라이브 배너에 같이
+     남긴다. 토스트는 다음 알림에 덮여도 피드에는 남는다. 실패가 없으면 false. */
+  function reportPartialFailure(scope, failed) {
+    if (!failed || !failed.length) return false;
+    var names = failed.join(" · ");
+    pushToast("⚠️ " + names + "을(를) 갱신하지 못했습니다 · 화면은 마지막 값입니다");
+    addLive(scope + " 일부 실패 · " + names, "warn");
+    return true;
+  }
+
   /* ===================== 0-b. 접속 잠금 · Google 로그인 ===================== */
 
   var lockBtn = null, lockErr = null;
@@ -3015,11 +3044,9 @@
   var loadClose = $("load-close");
   if (loadRetry) {
     loadRetry.addEventListener("click", function () {
-      loadRetry.disabled = true;
-      loadRetry.textContent = "다시 받는 중…";
+      var endBusy = beginBusyButton(loadRetry, "다시 받는 중…", "다시 시도");
       loadStatus(getPass()).then(function (d) {
-        loadRetry.disabled = false;
-        loadRetry.textContent = "다시 시도";
+        endBusy();
         paintData();
         if (d) { reportStatusLoad(true); pushToast("현황 자료를 다시 불러왔습니다"); }
         else { reportStatusLoad(true); pushToast(statusReasonText(statusLoad.reason)); }
@@ -4242,7 +4269,7 @@
     }
     if (!rows.length) {
       if (ktState.listError) return html;
-      return '<p class="kt-empty">' + (ktState.query ? "검색 결과가 없습니다." : (ktState.loading ? "카톡을 불러오는 중…" : "아직 받은 카톡이 없습니다. 공기폰 메신저봇R이 켜져 있는지 확인해 주세요.")) + "</p>";
+      return emptyStateHTML("kt-empty", ktState.query ? "검색 결과가 없습니다." : (ktState.loading ? "카톡을 불러오는 중…" : "아직 받은 카톡이 없습니다. 공기폰 메신저봇R이 켜져 있는지 확인해 주세요."));
     }
     return html + rows.map(function (r) {
       return '<button type="button" class="kt-room' + (r.room === ktState.room ? " is-on" : "") + '" data-kt-room="' + esc(r.room) + '">' +
@@ -4279,7 +4306,7 @@
         return '<div class="kt-fail" role="alert"><p>⚠️ 대화를 불러오지 못했습니다</p><span>' + esc(ktState.roomError) + "</span>" +
           '<button type="button" class="kt-retry" id="kt-room-retry">↻ 다시 시도</button></div>';
       }
-      return '<p class="kt-empty">' + (ktState.roomLoading ? "대화를 불러오는 중…" : "이 방에는 아직 보관된 메시지가 없습니다.") + "</p>";
+      return emptyStateHTML("kt-empty", ktState.roomLoading ? "대화를 불러오는 중…" : "이 방에는 아직 보관된 메시지가 없습니다.");
     }
     var html = ktOlderHTML(), day = "";
     items.forEach(function (it) {
@@ -4932,7 +4959,14 @@
       if (t.closest("#kt-older-retry")) { ktLoadOlder(); blip(720, 0.04); return; }
       if (t.closest("#kt-room-retry")) { ktLoadRoom(ktState.room); blip(720, 0.04); return; }
       if (t.closest("#kt-retry")) { ktState.listError = ""; ktPaint(); ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
-      if (t.closest("#kt-refresh")) { ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
+      if (t.closest("#kt-refresh")) {
+        var ktRefreshBtn = t.closest("#kt-refresh");
+        var endKtBusy = beginBusyButton(ktRefreshBtn, "…", "⟳");
+        var pending = ktLoad({ forceRoom: true });
+        if (pending && pending.then) pending.then(endKtBusy, endKtBusy); else endKtBusy();
+        blip(700, 0.04);
+        return;
+      }
       if (t.closest("#kt-close")) { showScreen("dashboard"); return; }
     });
     var search = document.getElementById("kt-search");
@@ -4983,7 +5017,7 @@
 
   function renderPanel() {
     if (!sel) {
-      setHTML(panelBody, '<p class="p-empty">방이나 비서를 누르면 상세 정보가 여기에 표시됩니다.</p>');
+      setHTML(panelBody, emptyStateHTML("p-empty", "방이나 비서를 누르면 상세 정보가 여기에 표시됩니다."));
       panelBody.classList.remove("b-panel");
       return;
     }
@@ -6035,7 +6069,7 @@
   function gcBoardHTML() {
     var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (Number(b.Id) - Number(a.Id)); });
     if (!list.length) {
-      return '<p class="gc-board-empty">' + (tasks.length ? "이 필터에 해당하는 작업이 없습니다." : "아직 작업함이 비어 있습니다. 왼쪽 대화창에서 지시를 보내 보세요.") + '</p>';
+      return emptyStateHTML("gc-board-empty", tasks.length ? "이 필터에 해당하는 작업이 없습니다." : "아직 작업함이 비어 있습니다. 왼쪽 대화창에서 지시를 보내 보세요.");
     }
     return list.map(gcBoardCardHTML).join("");
   }
@@ -6811,9 +6845,9 @@
 
     function refreshBoard() {
       var rb = document.getElementById("gc-board-refresh");
-      if (rb) { rb.disabled = true; rb.textContent = "갱신 중…"; }
+      var endBusy = beginBusyButton(rb, "갱신 중…", "⟳ 새로고침");
       loadTasks(function () {
-        if (rb) { rb.disabled = false; rb.textContent = "⟳ 새로고침"; }
+        endBusy();
         gcPaint();
       });
       blip(720, 0.04);
@@ -8239,7 +8273,7 @@
     if (marketRefreshBusy || !isUnlocked()) return;
     marketRefreshBusy = true;
     var btn = $("dash-market-refresh");
-    if (btn) { btn.disabled = true; btn.textContent = "조회 중…"; }
+    var endBusy = beginBusyButton(btn, "조회 중…", "⟳ 시세 새로고침");
     var cfg = loadBrainCfg(), headers = {};
     officeAuthHeaders(headers);
     fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" }, MARKET_TIMEOUT_MS)
@@ -8273,7 +8307,7 @@
       })
       .finally(function () {
         marketRefreshBusy = false;
-        if (btn) { btn.disabled = false; btn.textContent = "⟳ 시세 새로고침"; }
+        endBusy();
       });
   }
 
@@ -8287,8 +8321,7 @@
         pushToast("로그인 후 새로고침할 수 있습니다.");
         return;
       }
-      dashRefreshButton.disabled = true;
-      dashRefreshButton.textContent = "갱신 중…";
+      var endDashBusy = beginBusyButton(dashRefreshButton, "갱신 중…", "⟳ 새로고침");
       pushToast("대시보드를 새로 불러오는 중…");
       /* 실제 결과를 모아서 알린다 — 현황/작업함이 실패해도 "갱신했습니다"라고 하면
          화면의 옛 KPI·건수를 방금 받은 값으로 오해한다(수동 새로고침 경계). */
@@ -8313,15 +8346,13 @@
           var missing = [];
           if (!statusOk) missing.push("현황");
           if (!tasksOk) missing.push("작업함");
-          pushToast("⚠️ " + missing.join(" · ") + "을(를) 갱신하지 못했습니다 · 화면은 마지막 값입니다");
-          addLive("대시보드 새로고침 일부 실패 · " + missing.join(" · "), "warn");
+          reportPartialFailure("대시보드 새로고침", missing);
         }
         blip(720, 0.07);
       }).catch(function () {
         pushToast("일부 항목을 새로고침하지 못했습니다.");
       }).finally(function () {
-        dashRefreshButton.disabled = false;
-        dashRefreshButton.textContent = "⟳ 새로고침";
+        endDashBusy();
       });
     });
   }
