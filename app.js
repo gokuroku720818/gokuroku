@@ -5057,10 +5057,12 @@
     var root=document.documentElement;
     root.dataset.view=name==="chat"?"chat":name==="news"?"news":"dash";
     if(name==="kakao")root.dataset.view="kakao";
+    /* 카톡 화면을 떠나면(대시보드·소식·피클 대화 모두) 20초 폴링을 멈춘다. */
+    if(name!=="kakao")ktStopPolling();
     document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-screen")===name);});
     if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});var gi=document.getElementById("gc-input");if(gi)setTimeout(function(){gi.focus();},30);else if(input)input.focus();}
     else if(name==="kakao"){if(!(sel&&sel.type==="kakao"))openPanel({type:"kakao",id:"kakao"});ktOpen();}
-    else{ktStopPolling();if(!panel.hidden||panel.classList.contains("open"))closePanel();}
+    else if(!panel.hidden||panel.classList.contains("open"))closePanel();
     if(stage)stage.classList.remove("expanded");
     if(workHome)workHome.hidden=name!=="dashboard";
     measureStage();
