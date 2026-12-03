@@ -1408,7 +1408,7 @@ html[data-theme="light"] .dash-badges li { color: #8a6412; }
 .ev-status-chip.st-발표대기 { color: var(--warn); border-color: rgba(255, 209, 102, .4); }
 .ev-status-chip.st-응모완료 { color: var(--accent); border-color: rgba(127, 212, 255, .35); }
 .ev-status-chip.st-미당첨, .ev-status-chip.st-기타 { color: var(--muted-2); }
-.ev-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ev-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
 .ev-row {
   display: flex; align-items: flex-start; gap: 8px;
   padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
