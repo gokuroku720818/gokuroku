@@ -16,6 +16,11 @@ const KAKAO_MESSAGES = [
   { id: "in-3", room: "친가", sender: "어머니", msg: "주말에 집에 오니?", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 3600 * 1000).toISOString(), received_ms: KAKAO_NOW - 3600 * 1000 },
   { id: "in-4", room: "처가댁", sender: "장모님", msg: "다음 주 생신 잊지 않았지", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 1800 * 1000).toISOString(), received_ms: KAKAO_NOW - 1800 * 1000 }
 ];
+/* 메모리 버퍼 밖(지난 날) 대화 — include_archive/before 페이징용 */
+const KAKAO_OLD_MESSAGES = [
+  { id: "in_old_1", room: "친가", sender: "어머니", msg: "지난주에 보낸 김치 먹었니", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 5 * 86400 * 1000).toISOString(), received_ms: KAKAO_NOW - 5 * 86400 * 1000, source: "archive" }
+];
+
 /* 서버가 들고 있는 발신 이력(읽기 전용 프록시 /api/office/kakao/outbox 가 돌려준다) */
 const KAKAO_OUTBOX = [
   { id: "kb_e2e_old", room: "아내♥", msg: "우유 사 갈게", status: "delivered", attempts: 1, created_at: new Date(KAKAO_NOW - 4800 * 1000).toISOString(), created_ms: KAKAO_NOW - 4800 * 1000, finished_at: new Date(KAKAO_NOW - 4700 * 1000).toISOString(), error: "" },
@@ -308,14 +313,27 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       return;
     }
     if (pathname.endsWith("/api/office/kakao/inbox")) {
-      const room = new URL(req.url()).searchParams.get("room") || "";
-      const list = room ? KAKAO_MESSAGES.filter(m => m.room === room) : KAKAO_MESSAGES;
+      const params = new URL(req.url()).searchParams;
+      const room = params.get("room") || "";
+      const before = Number(params.get("before") || 0);
       seen.kakao.push({ url: req.url(), method: "GET" });
+      if (before) {
+        /* 위로 더 — 지난 날 아카이브에서 이어 읽는 페이지 */
+        const older = KAKAO_OLD_MESSAGES.filter(m => (!room || m.room === room) && m.received_ms < before);
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: JSON.stringify({ ok: true, room: room || null, count: older.length, limit: 300, has_more: false, source: "memory+archive", messages: older })
+        });
+        return;
+      }
+      const list = room ? KAKAO_MESSAGES.filter(m => m.room === room) : KAKAO_MESSAGES;
       await route.fulfill({
         status: 200,
         contentType: "application/json; charset=utf-8",
         headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: 200, messages: list })
+        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: 300, has_more: room === "친가", source: "memory+archive", messages: list })
       });
       return;
     }
@@ -1456,6 +1474,12 @@ test("💬 카톡 탭이 방 목록·미리보기·말풍선·전송 예약·방
     await page.waitForFunction(() => document.querySelector("#kt-rooms .kt-room").getAttribute("data-kt-room") === "친가");
     assert.match(await page.locator("#kt-thread").textContent(), /어머니/);
     assert.match(await page.locator("#kt-thread").textContent(), /주말에 집에 오니/);
+
+    /* ↑ 이전 대화 더 보기 — 버퍼 밖 지난 날 대화를 아카이브에서 이어 붙인다 */
+    await page.waitForSelector("#kt-older");
+    await page.click("#kt-older");
+    await page.waitForFunction(() => document.getElementById("kt-thread").textContent.includes("지난주에 보낸 김치"));
+    assert.equal(await page.locator("#kt-older").count(), 0, "더 없으면 버튼이 사라진다");
 
     /* 서버 발신 이력(읽기 전용 프록시)으로 실패한 말풍선에는 '실패'가 붙는다 */
     await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length === 1);
