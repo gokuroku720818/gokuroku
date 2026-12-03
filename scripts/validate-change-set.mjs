@@ -10,6 +10,7 @@ const ALLOWED_EXACT = new Set([
 ]);
 const ALLOWED_PATTERNS = [
   /^icon(?:-[0-9]+)?\.(?:png|svg)$/i,
+  /^assets\/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp|svg)$/i,
   /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
   /^scripts\/[A-Za-z0-9_./-]+\.mjs$/,
   /^docs\/[A-Za-z0-9_./-]+\.md$/,

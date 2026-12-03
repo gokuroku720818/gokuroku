@@ -29,6 +29,7 @@
   var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;
+  var JARVIS_AVATAR = "assets/jarvis-avatar.jpg";
   var CACHE_KEY = "jabis-office-status-v3";
   var PASS_KEY = "jabis-office-pass";
   var OFFICE_SESSION_KEY = "jabis-office-google-session";
@@ -133,6 +134,12 @@
   /* 빈 상태 문구 — 탭마다 클래스만 다르고 조립은 같다(kt-empty·gc-board-empty·p-empty). */
   function emptyStateHTML(cls, text) {
     return '<p class="' + esc(cls) + '">' + esc(text) + "</p>";
+  }
+
+  /* 작업함 반영은 즉시 한 번, 서브봇 워커가 행을 집은 뒤(4초) 한 번 더 읽는다. */
+  function refreshTasksSoon() {
+    loadTasks();
+    setTimeout(function () { loadTasks(); }, 4000);
   }
 
   /* 부분 실패 — 성공이라 말하지 않고 실패한 항목 이름을 토스트와 하단 라이브 배너에 같이
@@ -1255,6 +1262,87 @@
   }
 
   buildScene3D();
+
+  function mdInline(s) {
+    var out = esc(s);
+    out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return out;
+  }
+
+  /* 좁은 마크다운(제목·목록·표·인용·구분선) → 안전한 HTML. 원문 HTML은 이스케이프한다.
+     브리핑 뷰어와 카톡 요약이 함께 쓴다. */
+  function mdToHTML(md) {
+    var lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    var html = "", listTag = null, para = [], tableRows = [], fence = null;
+    var SEP = /^\|?[\s:|-]+\|?$/;
+
+    function flushPara() { if (para.length) { html += "<p>" + para.join("<br/>") + "</p>"; para = []; } }
+    function flushList() { if (listTag) { html += "</" + listTag + ">"; listTag = null; } }
+    function flushTable() {
+      if (!tableRows.length) return;
+      html += '<div class="md-table"><table>' + tableRows.join("") + "</table></div>";
+      tableRows = [];
+    }
+    function flushAll() { flushPara(); flushList(); flushTable(); }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (fence !== null) {
+        if (/^```/.test(line)) { html += '<pre><code>' + esc(fence.join("\n")) + "</code></pre>"; fence = null; }
+        else fence.push(lines[i]);
+        continue;
+      }
+      if (/^```/.test(line)) { flushAll(); fence = []; continue; }
+      if (!line) { flushAll(); continue; }
+
+      if (line.charAt(0) === "|") {
+        if (SEP.test(line)) continue;
+        flushPara(); flushList();
+        var cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
+        var isHead = i + 1 < lines.length && SEP.test(lines[i + 1].trim());
+        tableRows.push("<tr>" + cells.map(function (c) {
+          var v = mdInline(c.trim());
+          return isHead ? "<th>" + v + "</th>" : "<td>" + v + "</td>";
+        }).join("") + "</tr>");
+        continue;
+      }
+      flushTable();
+
+      var h = line.match(/^(#{1,4})\s+(.+)$/);
+      if (h) {
+        flushAll();
+        var lv = Math.min(6, h[1].length + 2);
+        html += "<h" + lv + ">" + mdInline(h[2]) + "</h" + lv + ">";
+        continue;
+      }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { flushAll(); html += "<hr/>"; continue; }
+      if (line.charAt(0) === ">") {
+        flushPara(); flushList();
+        html += "<blockquote>" + mdInline(line.replace(/^>\s?/, "")) + "</blockquote>";
+        continue;
+      }
+      var ul = line.match(/^[-*•]\s+(.+)$/);
+      if (ul) {
+        flushPara();
+        if (listTag !== "ul") { flushList(); html += "<ul>"; listTag = "ul"; }
+        html += "<li>" + mdInline(ul[1]) + "</li>";
+        continue;
+      }
+      var ol = line.match(/^\d+[.)]\s+(.+)$/);
+      if (ol) {
+        flushPara();
+        if (listTag !== "ol") { flushList(); html += "<ol>"; listTag = "ol"; }
+        html += "<li>" + mdInline(ol[1]) + "</li>";
+        continue;
+      }
+      if (listTag) flushList();
+      para.push(mdInline(line));
+    }
+    flushAll();
+    if (fence !== null) html += '<pre><code>' + esc(fence.join("\n")) + "</code></pre>";
+    return html || '<p class="p-hint">기록이 비어 있습니다.</p>';
+  }
 
   /* ===================== 4. 캐릭터 ===================== */
 
@@ -2459,25 +2547,6 @@
     return Math.min(1, Math.max(0, (now - ch.hopStart) / Math.max(1, ch.hopUntil - ch.hopStart)));
   }
 
-  function drawChar(g, ch, tSec) {
-    var blink = blinkOf(ch, tSec);
-    var greet = greetPhase(ch);
-    var hop = hopPhase(ch);
-    if (ch.mode === "sit") {
-      drawAvatar3D(g, ch.x, ch.y, ch.pal, {
-        pose: "sit", dir: "up", t: tSec, working: ch.working,
-        blink: blink, greet: greet, hop: hop
-      });
-      return;
-    }
-    var walking = ch.mode === "walk";
-    var frame = Math.floor(ch.walkPhase) % 4;
-    drawAvatar3D(g, ch.x, ch.y, ch.pal, {
-      pose: "stand", dir: ch.dir, frame: frame, walking: walking,
-      t: tSec, blink: blink, greet: greet, hop: hop
-    });
-  }
-
   /* ===================== 5-b. 이펙트 (반짝이·하트·전구·펄스) ===================== */
 
   var fxList = [];
@@ -2676,38 +2745,6 @@
     }
   }
 
-  function drawBubble(text, sx, sy, accent) {
-    var fontPx = isMobile ? 11 : 12;
-    ctx.font = "700 " + fontPx + "px " + '"Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-    var tw = ctx.measureText(text).width;
-    var bw = Math.round(tw + 18);
-    var bh = fontPx + 10;
-    var bx = Math.round(sx - bw / 2);
-    var by = Math.round(sy - bh - 7);
-    var W = view.w;
-    bx = clamp(bx, 4, Math.max(4, W - bw - 4));
-    if (by < 3) by = Math.round(sy + 10);
-    /* 방 이름표와 겹치면 캐릭터 아래로 내린다 */
-    if (overlapsLabel(bx, by, bw, bh)) by = Math.round(sy + 10);
-
-    ctx.fillStyle = "rgba(4,8,14,.42)";
-    roundRect(ctx, bx + 1, by + 2, bw, bh, 4); ctx.fill();
-
-    ctx.fillStyle = "#fbf7ec";
-    roundRect(ctx, bx, by, bw, bh, 4); ctx.fill();
-    ctx.strokeStyle = "#1b2634";
-    ctx.lineWidth = 1.4;
-    roundRect(ctx, bx + 0.5, by + 0.5, bw - 1, bh - 1, 4); ctx.stroke();
-
-    ctx.fillStyle = accent || "#8fd3ff";
-    ctx.fillRect(bx + 3, by + 3, 2, bh - 6);
-
-    ctx.fillStyle = "#1a2330";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, bx + 10, by + bh / 2 + 0.5);
-  }
-
   var labelRects = [];
 
   function measureRoomLabels() {
@@ -2818,29 +2855,6 @@
       drawRoomOutline(ctx, hoverRoom, "rgba(220,235,255,.22)", false);
     }
 
-    var order = chars.slice().sort(function (a, b) { return a.y - b.y; });
-    for (var i = 0; i < order.length; i++) {
-      var ch = order[i];
-      if (sel && sel.type === "agent" && sel.id === ch.id) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(255,255,255,.85)";
-        ctx.lineWidth = 1.4 / s;
-        ctx.beginPath();
-        ctx.ellipse(ch.x, ch.y - 11, 10, 14.5, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      } else if (hoverChar === ch.id) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(255,255,255,.42)";
-        ctx.lineWidth = 1 / s;
-        ctx.beginPath();
-        ctx.ellipse(ch.x, ch.y - 11, 10, 14.5, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      drawChar(ctx, ch, tSec);
-    }
     /* 반짝이·하트·펄스 */
     drawFx(ctx);
     ctx.restore();
@@ -2849,17 +2863,6 @@
     ctx.strokeStyle = "rgba(140,190,255,.10)";
     ctx.lineWidth = 2;
     ctx.strokeRect(ox - 1, oy - 1, SCENE_W * s + 2, SCENE_H * s + 2);
-
-    /* 말풍선 (화면 좌표) */
-    measureRoomLabels();
-    for (var k = 0; k < order.length; k++) {
-      var c2 = order[k];
-      var btxt = bubbleText(c2, tSec);
-      if (!btxt) continue;
-      var sx = view.ox + c2.x * s;
-      var headY = view.oy + (c2.mode === "sit" ? (c2.y - 24) : (c2.y - 28)) * s;
-      drawBubble(btxt, sx, headY, c2.pal.hair);
-    }
 
     drawRoomLabels();
   }
@@ -3778,18 +3781,17 @@
   function cancelTask(id, btn) {
     var t = findTaskById(id);
     if (!t || t.Status !== "pending") { pushToast("이미 처리가 시작되어 취소할 수 없습니다"); return; }
-    if (btn) { btn.disabled = true; btn.textContent = "취소 요청 중…"; }
+    var endBusy = beginBusyButton(btn, "취소 요청 중…", "취소");
     postTask("[서브봇] TASK_CANCEL #" + id, "ceo", function (ok) {
       if (!ok) {
-        if (btn) { btn.disabled = false; btn.textContent = "취소"; }
+        endBusy();
         pushToast("❌ 취소 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
         return;
       }
       cancelRequested[String(id)] = Date.now();
       saveCancelRequested();
       renderPanel();
-      loadTasks();
-      setTimeout(function () { loadTasks(); }, 4000);
+      refreshTasksSoon();
       pushToast("🛑 취소 요청을 접수했어요 · 서브봇 워커가 곧 취소합니다");
       addLive("🛑 작업 취소 요청 · " + taskTitle(t).slice(0, 40), "warn");
     });
@@ -3864,6 +3866,16 @@
 
   function nowSec() { return nowMs() / 1000; }
 
+  /* 비서 프로필 — 자비스는 홀로그램 사진, 다른 비서는 글자 표식만 둔다(픽셀 그림 제거). */
+  function agentAvatarHTML(ch) {
+    if (!ch) return "";
+    if (ch.id === "jarvis") {
+      return '<span class="p-avatar"><img class="p-avatar-img" src="' + esc(JARVIS_AVATAR) +
+        '" alt="자비스 프로필" loading="lazy" decoding="async"></span>';
+    }
+    return '<span class="p-avatar p-avatar-initial" aria-hidden="true">' + esc(String(ch.name || "?").slice(0, 1)) + "</span>";
+  }
+
   function agentHTML(id) {
     var ch = charById(id);
     var a = agentData(id) || {};
@@ -3875,7 +3887,7 @@
 
     var html = "";
     html += '<div class="p-head">';
-    html += '<span class="p-avatar"><canvas id="p-avatar"></canvas></span>';
+    html += agentAvatarHTML(ch);
     html += '<div class="p-title"><h2>' + esc(ch.name) + "</h2><p>" + esc(ch.role) + " · " + esc(room.name || "") + "</p></div>";
     html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
     html += "</div>";
@@ -3948,271 +3960,6 @@
     html += liveOutputsHTML(id, outs);
     html += '<p class="p-foot">작업함 시트와 실시간 연동 · 비식별 정보만 표시합니다.</p>';
     return html;
-  }
-
-  function paintAvatarCanvas(ch) {
-    var cv = document.getElementById("p-avatar");
-    if (!cv || !ch) return;
-    var dpr = Math.min(3, window.devicePixelRatio || 1);
-    var W = 52, H = 52;
-    if (cv.width !== Math.round(W * dpr)) {
-      cv.width = Math.round(W * dpr);
-      cv.height = Math.round(H * dpr);
-    }
-    cv.style.width = W + "px";
-    cv.style.height = H + "px";
-    var g = cv.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, W, H);
-    g.imageSmoothingEnabled = true;
-    /* 인물 뒤 은은한 광 */
-    var bg = g.createRadialGradient(W / 2, H * 0.40, 2, W / 2, H * 0.40, W * 0.66);
-    bg.addColorStop(0, rgbaC(ch.pal.accent || ch.pal.hair, 0.26));
-    bg.addColorStop(1, "rgba(8,14,22,0)");
-    g.fillStyle = bg;
-    g.fillRect(0, 0, W, H);
-    g.save();
-    g.translate(W / 2, H - 5);
-    g.scale(1.66, 1.66);
-    var phase = (nowMs() / 1000) % 4.2;
-    drawAvatar3D(g, 0, 0, ch.pal, {
-      pose: "stand", dir: "down", t: phase + (ch.pal.phase || 0),
-      blink: phase > 3.6 ? Math.min(1, (phase - 3.6) * 6) : 0,
-      greet: 0
-    });
-    g.restore();
-  }
-
-  /* ===================== 9-b. 자가발전 회의록 ===================== */
-  /* status.enc.json 의 selfImprovements 에 쌓인 회의 기록을 읽어 보여 준다.
-     스케줄 루프(3시간 간격)가 새 회차를 이 목록 맨 앞에 넣으면 그대로 반영된다. */
-
-  var sdOpenRound = null;   /* 펼쳐 둔 회의 카드 (null = 최신 회차) */
-  var sdOpenNotes = {};     /* 회차 -> 회의록 전문 펼침 여부 */
-
-  function selfdevMeetings() {
-    if (!data) return [];
-    var s = data.selfImprovements || data.selfDev || data.selfimprovements;
-    var list = null;
-    if (Object.prototype.toString.call(s) === "[object Array]") list = s;
-    else if (s && Object.prototype.toString.call(s.meetings) === "[object Array]") list = s.meetings;
-    if (!list || !list.length) return [];
-    return list.slice().sort(function (a, b) { return (Number(b && b.round) || 0) - (Number(a && a.round) || 0); });
-  }
-
-  function sdWhen(v) {
-    var d = v ? new Date(v) : null;
-    if (!d || isNaN(d.getTime())) return v || "";
-    var p = kstParts(d);
-    if (!p) return v;
-    return p.month + "/" + p.day + " " + (p.hour === "24" ? "00" : p.hour) + ":" + p.minute;
-  }
-
-  function mdInline(s) {
-    var out = esc(s);
-    out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
-    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    return out;
-  }
-
-  /* 회의록 전문(마크다운) → 안전한 HTML. 원문 HTML은 이스케이프하고
-     제목·목록·표·인용·구분선만 해석한다. */
-  function mdToHTML(md) {
-    var lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
-    var html = "", listTag = null, para = [], tableRows = [], fence = null;
-    var SEP = /^\|?[\s:|-]+\|?$/;
-
-    function flushPara() { if (para.length) { html += "<p>" + para.join("<br/>") + "</p>"; para = []; } }
-    function flushList() { if (listTag) { html += "</" + listTag + ">"; listTag = null; } }
-    function flushTable() {
-      if (!tableRows.length) return;
-      html += '<div class="sd-table"><table>' + tableRows.join("") + "</table></div>";
-      tableRows = [];
-    }
-    function flushAll() { flushPara(); flushList(); flushTable(); }
-
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (fence !== null) {
-        if (/^```/.test(line)) { html += '<pre><code>' + esc(fence.join("\n")) + "</code></pre>"; fence = null; }
-        else fence.push(lines[i]);
-        continue;
-      }
-      if (/^```/.test(line)) { flushAll(); fence = []; continue; }
-      if (!line) { flushAll(); continue; }
-
-      if (line.charAt(0) === "|") {
-        if (SEP.test(line)) continue;
-        flushPara(); flushList();
-        var cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
-        var isHead = i + 1 < lines.length && SEP.test(lines[i + 1].trim());
-        tableRows.push("<tr>" + cells.map(function (c) {
-          var v = mdInline(c.trim());
-          return isHead ? "<th>" + v + "</th>" : "<td>" + v + "</td>";
-        }).join("") + "</tr>");
-        continue;
-      }
-      flushTable();
-
-      var h = line.match(/^(#{1,4})\s+(.+)$/);
-      if (h) {
-        flushAll();
-        var lv = Math.min(6, h[1].length + 2);
-        html += "<h" + lv + ">" + mdInline(h[2]) + "</h" + lv + ">";
-        continue;
-      }
-      if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { flushAll(); html += "<hr/>"; continue; }
-      if (line.charAt(0) === ">") {
-        flushPara(); flushList();
-        html += "<blockquote>" + mdInline(line.replace(/^>\s?/, "")) + "</blockquote>";
-        continue;
-      }
-      var ul = line.match(/^[-*•]\s+(.+)$/);
-      if (ul) {
-        flushPara();
-        if (listTag !== "ul") { flushList(); html += "<ul>"; listTag = "ul"; }
-        html += "<li>" + mdInline(ul[1]) + "</li>";
-        continue;
-      }
-      var ol = line.match(/^\d+[.)]\s+(.+)$/);
-      if (ol) {
-        flushPara();
-        if (listTag !== "ol") { flushList(); html += "<ol>"; listTag = "ol"; }
-        html += "<li>" + mdInline(ol[1]) + "</li>";
-        continue;
-      }
-      if (listTag) flushList();
-      para.push(mdInline(line));
-    }
-    flushAll();
-    if (fence !== null) html += '<pre><code>' + esc(fence.join("\n")) + "</code></pre>";
-    return html || '<p class="p-hint">기록이 비어 있습니다.</p>';
-  }
-
-  function sdPartLabel(p) {
-    if (!p) return "";
-    if (typeof p === "string") return p;
-    return p.name || p.speaker || "";
-  }
-
-  function selfdevHTML() {
-    var list = selfdevMeetings();
-    var html = "";
-    html += '<div class="p-head">';
-    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:22px">🧬</span>';
-    html += '<div class="p-title"><h2>자가발전 회의록</h2><p>4개 엔진 · 재귀 자기개선 루프</p></div>';
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += "</div>";
-
-    if (!list.length) {
-      html += '<div class="p-state idle"><span class="live-dot"></span>아직 기록이 없습니다</div>';
-      html += '<p class="p-hint">자가발전 루프가 3시간 간격으로 회의를 열면 회의록 전문이 여기에 쌓입니다. 잠금을 해제한 화면에서만 열립니다.</p>';
-      return html + '<p class="p-foot">기록은 암호화된 현황 자료(status) 안에 보관됩니다.</p>';
-    }
-
-    var latest = list[0];
-    var commits = (latest && latest.commits) || [];
-    html += '<div class="p-state"><span class="live-dot"></span>' +
-      esc((latest.round || "?") + "차 완료") +
-      (commits.length ? " · 커밋 " + esc(commits[0]) : "") +
-      (latest.finishedAt ? " · " + esc(sdWhen(latest.finishedAt)) : "") + "</div>";
-
-    var loopInfo = (data.selfImprovements && data.selfImprovements.updatedAt) || null;
-    html += '<p class="p-now">' + esc("회의 " + list.length + "회 기록 · 3시간 간격으로 계속") +
-      (loopInfo ? esc(" · 갱신 " + sdWhen(loopInfo)) : "") + "</p>";
-
-    list.forEach(function (m, idx) {
-      var round = m.round || (list.length - idx);
-      var open = sdOpenRound === null ? idx === 0 : Number(sdOpenRound) === Number(round);
-      var notesOpen = !!sdOpenNotes[round];
-      var parts = m.participants || [];
-      html += '<article class="sd-meet' + (open ? " open" : "") + '" data-round="' + esc(round) + '">';
-      html += '<button class="sd-head" type="button" data-sd-toggle="' + esc(round) + '" aria-expanded="' + (open ? "true" : "false") + '">';
-      html += '<span class="sd-badge">' + esc(round) + '차</span>';
-      html += '<span class="sd-htext"><strong>' + esc(m.title || (round + "차 자가발전 회의")) + '</strong>';
-      html += '<em>' + esc(sdWhen(m.startedAt || m.date)) + (m.durationText ? " · " + esc(m.durationText) : "") +
-        (parts.length ? " · " + parts.length + "개 엔진" : "") + "</em></span>";
-      html += '<span class="sd-caret" aria-hidden="true">▾</span>';
-      html += "</button>";
-
-      if (open) {
-        html += '<div class="sd-body">';
-        if (m.agenda) html += '<p class="sd-agenda"><b>안건</b> ' + esc(m.agenda) + "</p>";
-        if (parts.length) {
-          html += '<div class="sd-parts">';
-          parts.forEach(function (p) {
-            var name = sdPartLabel(p);
-            if (!name) return;
-            var model = (p && p.model) ? p.model : "";
-            html += '<span class="sd-part"><b>' + esc(name) + "</b>" + (model ? '<i>' + esc(model) + "</i>" : "") + "</span>";
-          });
-          html += "</div>";
-        }
-        var sum = m.summary || [];
-        if (sum.length) {
-          html += '<ul class="sd-sum">';
-          sum.forEach(function (s) { html += "<li>" + esc(s) + "</li>"; });
-          html += "</ul>";
-        }
-        var dec = m.decisions || [];
-        if (dec.length) {
-          html += '<div class="sd-dec"><h4>확정 범위</h4><ol>';
-          dec.forEach(function (d) {
-            if (typeof d === "string") { html += "<li>" + esc(d) + "</li>"; return; }
-            html += "<li><strong>" + esc(d.what || d.title || "") + "</strong>";
-            if (d.file) html += '<span class="sd-file">' + esc(d.file) + "</span>";
-            if (d.criteria) html += '<em class="sd-crit">검증 · ' + esc(d.criteria) + "</em>";
-            html += "</li>";
-          });
-          html += "</ol></div>";
-        }
-        if (commits.length) {
-          html += '<div class="sd-commits">커밋 ';
-          commits.forEach(function (c) { html += "<code>" + esc(c) + "</code> "; });
-          html += "</div>";
-        }
-        if (m.notes) {
-          html += '<button class="sd-note-btn" type="button" data-sd-notes="' + esc(round) + '" aria-expanded="' + (notesOpen ? "true" : "false") + '">' +
-            (notesOpen ? "📄 회의록 전문 접기" : "📄 회의록 전문 보기") + "</button>";
-          html += '<div class="sd-notes" data-sd-body="' + esc(round) + '"' + (notesOpen ? "" : " hidden") + ">" +
-            mdToHTML(m.notes) + "</div>";
-        }
-        html += "</div>";
-      }
-      html += "</article>";
-    });
-
-    html += '<p class="p-foot">회의는 4개 엔진(제미나이 · 클로드 페르소나 · 챗GPT 페르소나 · 자비스/그록)이 실제로 응답합니다. 새 회차는 자동으로 맨 위에 쌓입니다.</p>';
-    return html;
-  }
-
-  function bindSelfdevPanelEvents() {
-    var heads = panelBody.querySelectorAll("[data-sd-toggle]");
-    for (var i = 0; i < heads.length; i++) {
-      (function (el) {
-        el.addEventListener("click", function () {
-          var r = el.getAttribute("data-sd-toggle");
-          sdOpenRound = (sdOpenRound !== null && String(sdOpenRound) === String(r)) ? -1 : Number(r);
-          renderPanel();
-          blip(660, 0.04);
-        });
-      })(heads[i]);
-    }
-    var noteBtns = panelBody.querySelectorAll("[data-sd-notes]");
-    for (var j = 0; j < noteBtns.length; j++) {
-      (function (el) {
-        el.addEventListener("click", function () {
-          var r = el.getAttribute("data-sd-notes");
-          var body = panelBody.querySelector('[data-sd-body="' + r + '"]');
-          var next = !(body && !body.hidden);
-          sdOpenNotes[r] = next;
-          if (body) body.hidden = !next;
-          el.setAttribute("aria-expanded", next ? "true" : "false");
-          el.textContent = next ? "📄 회의록 전문 접기" : "📄 회의록 전문 보기";
-          blip(700, 0.04);
-        });
-      })(noteBtns[j]);
-    }
   }
 
   /* ===================== 💬 카톡 (카카오톡 브릿지) =====================
@@ -5038,8 +4785,7 @@
       }
       ktDraft.registered[t.task] = pick.key;
       ktPaint();
-      loadTasks();
-      setTimeout(function () { loadTasks(); }, 4000);
+      refreshTasksSoon();
       pushToast(pick.toast);
       addLive(pick.live + " 작업함 접수 · " + String(t.title || t.task).slice(0, 40), "task");
     });
@@ -5108,17 +4854,16 @@
     var key = calState.key;
     calState.busy = true;
     var submit = document.getElementById("cal-submit");
-    if (submit) { submit.disabled = true; submit.textContent = "접수 중…"; }
+    var endBusy = beginBusyButton(submit, "접수 중…", "📅 등록");
     calError("");
     postTask(text, "ceo", function (ok) {
       calState.busy = false;
-      if (submit) { submit.disabled = false; submit.textContent = "📅 등록"; }
+      endBusy();
       if (!ok) { calError("등록 요청을 보내지 못했습니다 · 연결을 확인해 주세요"); return; }
       ktDraft.calRegistered[key] = true;
       closeCalendar();
       ktPaint();
-      loadTasks();
-      setTimeout(function () { loadTasks(); }, 4000);
+      refreshTasksSoon();
       pushToast("📅 일정 등록을 접수했어요 · 서브봇 워커가 캘린더에 넣습니다");
       addLive("📅 일정 등록 접수 · " + title.slice(0, 40), "task");
     });
@@ -5235,7 +4980,6 @@
     }
     if (sel.type === "agent") {
       setHTML(panelBody, agentHTML(sel.id));
-      paintAvatarCanvas(charById(sel.id));
     } else if (sel.type === "tasks") {
       setHTML(panelBody, tasksHTML());
       bindTaskFilters();
@@ -5248,9 +4992,6 @@
     } else if (sel.type === "kakao") {
       setHTML(panelBody, kakaoHTML());
       bindKakaoEvents();
-    } else if (sel.type === "selfdev") {
-      setHTML(panelBody, selfdevHTML());
-      bindSelfdevPanelEvents();
     } else {
       setHTML(panelBody, roomHTML(sel.id));
     }
@@ -5274,7 +5015,7 @@
     var opener = document.activeElement;
     panelOpener = opener && opener !== document.body && opener !== document.documentElement ? opener : null;
     sel = target;
-    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "groupchat" || target.type === "selfdev")));
+    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "groupchat")));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -5332,15 +5073,6 @@
       closePanel();
     }
   });
-
-  /* 자가발전 회의록 패널 버튼 */
-  var selfdevBtn = $("selfdev-btn");
-  if (selfdevBtn) {
-    selfdevBtn.addEventListener("click", function () {
-      openPanel({ type: "selfdev", id: "selfdev" });
-      blip(860, 0.05);
-    });
-  }
 
   /* 도구 더보기 메뉴 — 상단 툴 8개를 유지하려고 사운드·테마를 메뉴로 옮겼다
      (2차 회의 합의: 9번째 버튼을 밀어 넣지 말고 메뉴로 정리). */
@@ -8351,10 +8083,16 @@
       .catch(function () { done(null); });
   }
 
+  /* 자동화·브리핑 두 패널의 공통 준비 — 잠금 전·로딩 중·5분 캐시 안이면 false. */
+  function dashViewStart(view, force) {
+    if (view.loading || !isUnlocked()) return false;
+    if (!force && view.at && Date.now() - view.at < DASH_VIEW_TTL_MS) return false;
+    view.loading = true;
+    return true;
+  }
+
   function loadAutomations(force) {
-    if (autos.loading || !isUnlocked()) return;
-    if (!force && autos.at && Date.now() - autos.at < DASH_VIEW_TTL_MS) return;
-    autos.loading = true;
+    if (!dashViewStart(autos, force)) return;
     fetchDashJson("/api/office/automations", function (j) {
       autos.loading = false;
       autos.at = Date.now();
@@ -8366,10 +8104,8 @@
     });
   }
 
-  function loadBriefings(force) {
-    if (briefs.loading || !isUnlocked()) return;
-    if (!force && briefs.at && Date.now() - briefs.at < DASH_VIEW_TTL_MS) return;
-    briefs.loading = true;
+  function loadBriefings(force, done) {
+    if (!dashViewStart(briefs, force)) { if (done) done(); return; }
     fetchDashJson("/api/office/briefings", function (j) {
       briefs.loading = false;
       briefs.at = Date.now();
@@ -8382,6 +8118,7 @@
         briefs.error = "load";
       }
       paintBriefings();
+      if (done) done();
     });
   }
 
@@ -8413,11 +8150,11 @@
       });
     }
     var body;
-    if (briefs.busy) body = '<p class="dash-empty">브리핑을 불러오는 중…</p>';
-    else if (briefs.error) body = '<p class="dash-empty">브리핑을 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요</p>';
+    if (briefs.busy) body = emptyStateHTML("dash-empty", "브리핑을 불러오는 중…");
+    else if (briefs.error) body = emptyStateHTML("dash-empty", "브리핑을 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요");
     else if (briefs.markdown) body = '<div class="brief-md">' + mdToHTML(briefs.markdown) + "</div>";
-    else if (briefs.items.length) body = '<p class="dash-empty">이 날짜의 브리핑 본문이 비어 있습니다</p>';
-    else body = '<p class="dash-empty">아직 브리핑 아카이브가 없습니다 · 매일 08:00 브리핑이 여기에 쌓입니다</p>';
+    else if (briefs.items.length) body = emptyStateHTML("dash-empty", "이 날짜의 브리핑 본문이 비어 있습니다");
+    else body = emptyStateHTML("dash-empty", "아직 브리핑 아카이브가 없습니다 · 매일 08:00 브리핑이 여기에 쌓입니다");
     return { dates: dates, body: body };
   }
 
@@ -8430,67 +8167,50 @@
     setHTML(bodyBox, parts.body);
     var tag = document.getElementById("dash-brief-tag");
     if (tag) tag.textContent = briefs.items.length ? briefs.items.length + "일" : "—";
-    var days = datesBox.querySelectorAll("[data-brief-date]");
-    for (var i = 0; i < days.length; i++) {
-      (function (btn) {
-        btn.addEventListener("click", function () { loadBriefingDate(btn.getAttribute("data-brief-date")); });
-      })(days[i]);
-    }
+    /* 다시 그려도 리스너가 쌓이지 않게 컨테이너에 한 번만 건다(onclick 은 교체). */
+    datesBox.onclick = function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-brief-date]") : null;
+      if (btn) loadBriefingDate(btn.getAttribute("data-brief-date"));
+    };
     var refresh = document.getElementById("dash-brief-refresh");
-    if (refresh && refresh.getAttribute("data-bound") !== "1") {
-      refresh.setAttribute("data-bound", "1");
-      refresh.addEventListener("click", function () {
-        var end = beginBusyButton(refresh, "…", "⟳");
-        briefs.loaded = false;
-        briefs.date = "";
-        briefs.markdown = "";
-        loadBriefings(true);
-        setTimeout(end, 400);
-      });
-    }
+    if (refresh) refresh.onclick = function () {
+      var end = beginBusyButton(refresh, "…", "⟳");
+      briefs.loaded = false;
+      briefs.date = "";
+      briefs.markdown = "";
+      loadBriefings(true, end);
+    };
   }
 
   /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다. */
   function runAutomation(key, name, btn) {
-    if (!key || !btn || btn.getAttribute("data-busy") === "1") return;
-    btn.setAttribute("data-busy", "1");
-    btn.disabled = true;
-    var idle = btn.textContent;
-    btn.textContent = "접수 중…";
+    if (!key || !btn || btn.disabled) return;
+    var endBusy = beginBusyButton(btn, "접수 중…");
     postTask("[서브봇] RUN " + key, "ceo", function (ok) {
-      btn.removeAttribute("data-busy");
       if (!ok) {
-        btn.disabled = false;
-        btn.textContent = idle;
+        endBusy();
         pushToast("❌ 실행 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
         return;
       }
       btn.textContent = "접수됨";
       pushToast("▶ " + name + " 실행을 접수했어요 · 서브봇 워커가 처리합니다");
       addLive("▶ 자동화 실행 접수 · " + name.slice(0, 40), "task");
-      setTimeout(function () { btn.disabled = false; btn.textContent = idle; }, 5000);
+      setTimeout(endBusy, 5000);
     });
   }
 
   function paintRoutines(rows) {
     var box = document.getElementById("dash-routine-list");
     if (!box) return;
-    setHTML(box, "");
     var live = autos.loaded && autos.rows.length ? autos.rows : null;
-    var list = live || (Array.isArray(rows) ? rows : []);
+    var list = (live || (Array.isArray(rows) ? rows : [])).filter(Boolean);
     if (!list.length) { setHTML(box, '<li class="dash-empty">등록된 정기 자동화가 없습니다</li>'); return; }
-    list.forEach(function (row) {
-      if (!row) return;
+    setHTML(box, list.map(function (row) {
       var on = row.state !== "paused" && row.state !== "off";
-      var li = document.createElement("li");
-      if (!live) {
-        setHTML(li, '<span class="nm">' + esc(row.name || "—") + '</span>' +
-          '<span class="sc">' + esc(row.schedule || "") + '</span>' +
-          '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>');
-        box.appendChild(li);
-        return;
-      }
-      li.className = "rt-row";
+      var nameHTML = '<span class="nm">' + esc(row.name || "—") + '</span>';
+      var schedHTML = '<span class="sc">' + esc(row.schedule || "") + '</span>';
+      var stateHTML = '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>';
+      if (!live) return "<li>" + nameHTML + schedHTML + stateHTML + "</li>";
       var hist = Array.isArray(row.history) ? row.history : [];
       var result = String(row.last_result || "");
       var histHTML = "";
@@ -8502,27 +8222,22 @@
               '<b>' + esc(autoResultText(r)) + '</b>' + (h && h.note ? '<em>' + esc(h.note) + '</em>' : "") + '</li>';
           }).join("") + "</ol></details>";
       }
-      setHTML(li, '<div class="rt-top"><span class="nm">' + esc(row.name || "—") + '</span>' +
-        '<span class="sc">' + esc(row.schedule || "") + '</span>' +
-        '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span></div>' +
+      return '<li class="rt-row"><div class="rt-top">' + nameHTML + schedHTML + stateHTML + '</div>' +
         '<div class="rt-meta"><span class="rt-last ' + esc(result || "none") + '">마지막 ' + esc(shortWhen(row.last_run_at) || "기록 없음") +
           (result ? " · " + esc(autoResultText(result)) : "") + '</span>' +
         (row.next_run_at ? '<span class="rt-next">다음 ' + esc(shortWhen(row.next_run_at)) + '</span>' : "") + '</div>' +
         histHTML +
-        (row.safe_run && row.run_key ? '<button type="button" class="rt-run" data-run-key="' + esc(row.run_key) + '">▶ 실행</button>' : ""));
-      box.appendChild(li);
-    });
-    var runs = box.querySelectorAll("[data-run-key]");
-    for (var i = 0; i < runs.length; i++) {
-      (function (btn) {
-        btn.addEventListener("click", function () {
-          var name = "자동화";
-          var nm = btn.parentNode && btn.parentNode.querySelector(".nm");
-          if (nm) name = nm.textContent || name;
-          runAutomation(btn.getAttribute("data-run-key"), name, btn);
-        });
-      })(runs[i]);
-    }
+        (row.safe_run && row.run_key ? '<button type="button" class="rt-run" data-run-key="' + esc(row.run_key) + '">▶ 실행</button>' : "") +
+        "</li>";
+    }).join(""));
+    /* 행을 다시 그려도 버튼 리스너가 쌓이지 않게 목록에 한 번만 건다. */
+    box.onclick = function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-run-key]") : null;
+      if (!btn) return;
+      var row = btn.closest(".rt-row");
+      var nm = row && row.querySelector(".nm");
+      runAutomation(btn.getAttribute("data-run-key"), (nm && nm.textContent) || "자동화", btn);
+    };
   }
 
 
@@ -9015,17 +8730,10 @@
     });
   }
 
-  /* 잠금 화면 · Google 로그인 · 잠금 버튼 연결 */
+  /* 잠금 화면 · Google 로그인 연결. 화면을 수동으로 잠그는 버튼은 두지 않는다(실수 방지) —
+     잠금 자체는 접속 시 세션·비밀번호 검증(showLock·verifyPass)으로 유지된다. */
   lockBtn = $("lock-submit");
   lockErr = $("lock-error");
-  var lockTool = $("lock-btn");
-  if (lockTool) {
-    lockTool.addEventListener("click", function () {
-      dropPass();
-      document.documentElement.classList.add("locked");
-      location.reload();
-    });
-  }
 
   if (getPass()) {
     /* 저장된 비밀번호가 있으면 서버 검증을 먼저 받고 연다 */
@@ -9156,18 +8864,6 @@
     findPath: findPath,
     solid: solid,
     notice: splitModelNotice,
-    selfdev: {
-      open: function () { openPanel({ type: "selfdev", id: "selfdev" }); },
-      meetings: function () {
-        return selfdevMeetings().map(function (m) {
-          return {
-            round: m.round, title: m.title, participants: (m.participants || []).length,
-            decisions: (m.decisions || []).length, notesChars: (m.notes || "").length,
-            commits: m.commits || []
-          };
-        });
-      }
-    },
     loadState: function () { return { mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }; },
     stats: function () {
       return {

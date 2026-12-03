@@ -74,10 +74,11 @@ test("브리핑 뷰어는 날짜 목록과 선택 날짜 본문을 백엔드에�
 });
 
 test("자동화·브리핑 조회는 잠금 해제 뒤 오피스 세션으로만 나가고 5분 캐시를 쓴다", () => {
+  const gate = bodyOf(app, "function dashViewStart");
+  assert.match(gate, /isUnlocked\(\)/, "잠금 전에는 보내지 않는다");
+  assert.match(gate, /DASH_VIEW_TTL_MS/, "5분 캐시");
   for (const name of ["loadAutomations", "loadBriefings"]) {
-    const body = bodyOf(app, `function ${name}`);
-    assert.match(body, /isUnlocked\(\)/, "잠금 전에는 보내지 않는다");
-    assert.match(body, /DASH_VIEW_TTL_MS/, "5분 캐시");
+    assert.match(bodyOf(app, `function ${name}`), /dashViewStart\(/, "공통 준비 게이트를 지난다");
   }
   const fetchJson = bodyOf(app, "function fetchDashJson");
   assert.match(fetchJson, /officeAuthHeaders\(headers\)/, "오피스 세션 헤더");

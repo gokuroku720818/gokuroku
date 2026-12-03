@@ -5,7 +5,7 @@ import { classifyPath, validatePaths, findSecretPatterns, validateDiffBudget } f
 test("allows intended application, engineering and selfdev policy paths", () => {
   const paths = [
     "app.js", "index.html", "sw.js", "styles.css",
-    "data/status.enc.json", "tests/smoke.test.mjs",
+    "data/status.enc.json", "tests/smoke.test.mjs", "assets/jarvis-avatar.jpg",
     "scripts/validate-change-set.mjs", ".github/workflows/quality-gates.yml",
     "docs/security/hardening.md", "selfdev/config.json",
     "selfdev/OPERATING_POLICY.md", "selfdev/schemas/meeting-input.schema.json", "selfdev/schemas/cycle-result.schema.json", "README.md"

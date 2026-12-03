@@ -595,8 +595,6 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       assert.equal(await page.locator('[data-screen="chat"]').count(), 1);
       assert.equal(await page.locator('[data-screen="news"]').count(), 1);
 
-      await page.click("#selfdev-btn");
-      await page.waitForSelector("#panel-body .sd-meet");
       await page.click("#tasks-btn");
       await page.waitForSelector("#panel-body [data-task='101']");
       assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
@@ -858,7 +856,7 @@ test("창 크기를 바꿔도 사용자가 닫은 패널은 다시 열리지 않
   }
 });
 
-test("brain PIN and history migrate to sessionStorage and clear on lock", async () => {
+test("brain PIN and history migrate to sessionStorage and the lock screen still gates a new session", async () => {
   const { context, page, errors } = await openContext();
   try {
     await context.addInitScript(() => {
@@ -887,17 +885,17 @@ test("brain PIN and history migrate to sessionStorage and clear on lock", async 
     assert.equal(afterUnlock.sessionPin, "secret-pin");
     assert.ok(afterUnlock.sessionHist && afterUnlock.sessionHist.includes("t1"));
 
-    await Promise.all([
-      page.waitForLoadState("networkidle"),
-      page.click("#lock-btn")
-    ]);
-    await page.waitForFunction(() => document.documentElement.classList.contains("locked"));
-    const afterLock = await page.evaluate(() => ({
-      pass: sessionStorage.getItem("jabis-office-pass"),
-      pin: sessionStorage.getItem("jabis-office-brain-pin-v1"),
-      hist: sessionStorage.getItem("jabis-office-brain-hist-v1")
-    }));
-    assert.deepEqual(afterLock, { pass: null, pin: null, hist: null });
+    /* 수동 잠금 버튼은 제거됐다(실수 방지). 잠금 자체는 세션이 없는 새 접속에서 그대로 남는다. */
+    assert.equal(await page.locator("#lock-btn").count(), 0, "화면 잠금 버튼은 없어진다");
+    const fresh = await openContext();
+    try {
+      await fresh.page.goto(sharedUrl, { waitUntil: "networkidle" });
+      assert.equal(await fresh.page.evaluate(() => document.documentElement.classList.contains("locked")), true);
+      assert.equal(await fresh.page.locator("#lock-screen").isVisible(), true);
+      assert.deepEqual(fresh.errors, []);
+    } finally {
+      await fresh.context.close();
+    }
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
