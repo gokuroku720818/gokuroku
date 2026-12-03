@@ -16,6 +16,11 @@ const KAKAO_MESSAGES = [
   { id: "in-3", room: "친가", sender: "어머니", msg: "주말에 집에 오니?", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 3600 * 1000).toISOString(), received_ms: KAKAO_NOW - 3600 * 1000 },
   { id: "in-4", room: "처가댁", sender: "장모님", msg: "다음 주 생신 잊지 않았지", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 1800 * 1000).toISOString(), received_ms: KAKAO_NOW - 1800 * 1000 }
 ];
+/* 서버가 들고 있는 발신 이력(읽기 전용 프록시 /api/office/kakao/outbox 가 돌려준다) */
+const KAKAO_OUTBOX = [
+  { id: "kb_e2e_old", room: "아내♥", msg: "우유 사 갈게", status: "delivered", attempts: 1, created_at: new Date(KAKAO_NOW - 4800 * 1000).toISOString(), created_ms: KAKAO_NOW - 4800 * 1000, finished_at: new Date(KAKAO_NOW - 4700 * 1000).toISOString(), error: "" },
+  { id: "kb_e2e_fail", room: "친가", msg: "이번 주말에 갈게", status: "failed", attempts: 3, created_at: new Date(KAKAO_NOW - 4200 * 1000).toISOString(), created_ms: KAKAO_NOW - 4200 * 1000, finished_at: new Date(KAKAO_NOW - 4100 * 1000).toISOString(), error: "no_session_for_room" }
+];
 const mime = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
@@ -282,6 +287,23 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
           outbox_counts: { pending: 1, claimed: 0, delivered: 2, failed: 0 },
           known_rooms: ["아내♥", "친가", "처가댁"], allowed_rooms: [], max_msg_chars: 4000
         })
+      });
+      return;
+    }
+    if (pathname.endsWith("/api/office/kakao/outbox")) {
+      /* 읽기 전용 발신 이력 — 선점(claim)하는 /api/kakao/outbox 와 다른 계약 */
+      const params = new URL(req.url()).searchParams;
+      const room = params.get("room") || "";
+      const status = params.get("status") || "";
+      let list = KAKAO_OUTBOX;
+      if (room) list = list.filter(o => o.room === room);
+      if (status) list = list.filter(o => o.status === status);
+      seen.kakao.push({ url: req.url(), method: "GET" });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: 100, counts: { pending: 0, claimed: 0, delivered: 1, failed: 1 }, items: list })
       });
       return;
     }
@@ -1435,22 +1457,34 @@ test("💬 카톡 탭이 방 목록·미리보기·말풍선·전송 예약·방
     assert.match(await page.locator("#kt-thread").textContent(), /어머니/);
     assert.match(await page.locator("#kt-thread").textContent(), /주말에 집에 오니/);
 
+    /* 서버 발신 이력(읽기 전용 프록시)으로 실패한 말풍선에는 '실패'가 붙는다 */
+    await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length === 1);
+    assert.match(await page.locator("#kt-thread .kt-row.out .kt-bubble").textContent(), /이번 주말에 갈게/);
+    assert.match(await page.locator("#kt-thread .kt-row.out .kt-status").textContent(), /실패/);
+
     /* 발신 예약 → 오른쪽 말풍선 + 대기열 표시 */
     await page.fill("#kt-input", "주말에 갈게요");
     await page.click("#kt-send");
-    await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length === 1);
-    assert.match(await page.locator("#kt-thread .kt-row.out .kt-bubble").textContent(), /주말에 갈게요/);
+    await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length === 2);
+    assert.match(await page.locator("#kt-thread .kt-row.out .kt-bubble").last().textContent(), /주말에 갈게요/);
+    assert.match(await page.locator("#kt-thread .kt-row.out .kt-status").last().textContent(), /발송 예약/);
     assert.ok(
       await until(() => seen.kakao.some(item => item.method === "POST" && item.body && item.body.room === "친가" && item.body.msg === "주말에 갈게요")),
       "전송 예약이 오피스 프록시로 가지 않았습니다"
     );
     assert.match(await page.locator("#kt-queue").textContent(), /발신 대기/);
 
+    /* 다른 방을 열면 서버 발신 이력의 '발송 완료' 상태가 말풍선에 그대로 보인다 */
+    await page.click('[data-kt-room="아내♥"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "아내♥");
+    await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length === 1);
+    assert.match(await page.locator("#kt-thread .kt-row.out .kt-status").textContent(), /발송 완료/);
+
     /* 방 요약 — 메시지 묶음을 /api/office/chat으로 보내고 카드로 그린다 */
     await page.click("#kt-sum-btn");
     await page.waitForSelector(".kt-sum-card div");
     assert.match(await page.locator(".kt-sum-card").textContent(), /주말 방문/);
-    assert.match(await page.locator(".kt-sum-card").textContent(), /메시지 2건/);
+    assert.match(await page.locator(".kt-sum-card").textContent(), /메시지 3건/);
 
     /* 검색 필터 */
     await page.fill("#kt-search", "우유");

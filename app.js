@@ -4040,6 +4040,8 @@
      · 오피스 세션(Bearer)으로 `/api/office/kakao/*` 프록시만 쓴다. 브릿지 키는 브라우저에 두지 않는다.
      · ⚠️ GET /api/kakao/outbox 는 조회가 아니라 발신 큐 '선점(claim)'이다. 부르면 공기폰 메신저봇R의
        발송이 끊기므로 절대 호출하지 않고, 대기열 상태는 status 의 outbox_counts 로만 보여 준다.
+     · 보낸 말풍선의 실제 상태(발송 예약 → 전송 중 → 발송 완료 / 실패)는 선점하지 않는
+       읽기 전용 프록시 `/api/office/kakao/outbox`(서버 `GET /api/kakao/outbox/history`)로 확인한다.
      ================================================================== */
 
   var KT_FAV_KEY = "jabis-office-kakao-fav-v1";
@@ -4065,9 +4067,27 @@
     loading: false, error: "", status: null, messages: [], loadedAt: "",
     room: "", roomMessages: [], roomLoading: false, query: "", mobileOpen: false,
     fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
-    sent: ktRead(KT_SENT_KEY, []), summary: ktRead(KT_SUM_KEY, {}),
+    sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
     summaryBusy: false, timer: 0, waking: false
   };
+
+  /* 예전 버전은 발신 기록에 상태가 없었다. 최근 것만 '발송 예약'으로 살리고,
+     오래된 기록은 서버 발신 이력(/api/office/kakao/outbox)이 대신한다. */
+  function ktSentFromStore() {
+    var list = ktRead(KT_SENT_KEY, []);
+    if (!Array.isArray(list)) return [];
+    var now = Date.now(), out = [];
+    list.forEach(function (s) {
+      if (!s || !s.room || !s.msg) return;
+      var ms = Number(s.ms || 0);
+      if (!s.status && now - ms > 1800000) return;
+      out.push({
+        id: String(s.id || "out-" + ms), room: String(s.room), msg: String(s.msg),
+        ms: ms, status: String(s.status || "pending"), error: String(s.error || "")
+      });
+    });
+    return out.slice(-200);
+  }
 
   function ktMs(value) {
     if (typeof value === "number") return value;
@@ -4163,7 +4183,7 @@
     ktState.sent.forEach(function (s) {
       if (s.room !== room) return;
       var twin = out.some(function (m) { return m.dir === "in" && m.text === s.msg && Math.abs(m.ms - s.ms) < 120000; });
-      if (!twin) out.push({ id: s.id, dir: "out", sender: "나", text: String(s.msg || ""), ms: Number(s.ms || 0) });
+      if (!twin) out.push({ id: s.id, dir: "out", sender: "나", text: String(s.msg || ""), ms: Number(s.ms || 0), status: String(s.status || "pending"), error: String(s.error || "") });
     });
     out.sort(function (a, b) { return a.ms - b.ms; });
     return out;
@@ -4180,13 +4200,55 @@
       var key = ktDayKey(it.ms);
       if (key !== day) { day = key; html += '<div class="kt-day"><span>' + esc(ktDayLabel(it.ms)) + "</span></div>"; }
       if (it.dir === "out") {
-        html += '<div class="kt-row out"><time>' + esc(ktClock(it.ms)) + '</time><div class="kt-bubble">' + esc(it.text) + "</div></div>";
+        var label = ktOutStatusText(it);
+        html += '<div class="kt-row out is-' + esc(it.status || "pending") + '"><time>' + esc(ktClock(it.ms)) + '</time>' +
+          '<div class="kt-out"><div class="kt-bubble">' + esc(it.text) + "</div>" +
+          '<span class="kt-status st-' + esc(it.status || "pending") + '"' + (it.error ? ' title="' + esc(it.error) + '"' : "") + ">" + esc(label) + "</span></div></div>";
       } else {
         html += '<div class="kt-row in"><div class="kt-in"><span class="kt-who">' + esc(it.sender) + '</span><div class="kt-bubble">' + esc(it.text) + "</div></div>" +
           '<time>' + esc(ktClock(it.ms)) + "</time></div>";
       }
     });
     return html;
+  }
+
+  /* 발신 말풍선 상태 — 서버가 들고 있는 실제 발송 단계를 그대로 보여 준다. */
+  function ktOutStatusText(it) {
+    var status = String((it && it.status) || "pending");
+    if (status === "delivered") return "✓ 발송 완료";
+    if (status === "failed") return "실패" + (it.error ? " · " + String(it.error).slice(0, 40) : "");
+    if (status === "claimed") return "전송 중";
+    return "발송 예약";
+  }
+
+  /* 읽기 전용 발신 이력(`GET /api/office/kakao/outbox`)을 로컬 예약 목록에 합친다.
+     ⚠️ 선점(claim)하는 `/api/kakao/outbox` 와 달리 이 프록시는 큐를 건드리지 않는다. */
+  function ktMergeOutbox(res) {
+    if (!res || !Array.isArray(res.items)) return;
+    var byId = {};
+    res.items.forEach(function (o) {
+      if (!o || !o.id) return;
+      byId[String(o.id)] = {
+        id: String(o.id), room: String(o.room || ""), msg: String(o.msg || ""),
+        ms: Number(o.created_ms || 0) || ktMs(o.created_at), status: String(o.status || "pending"),
+        error: String(o.error || "")
+      };
+    });
+    var next = [], seen = {};
+    ktState.sent.forEach(function (s) {
+      var id = String(s.id), hit = byId[id];
+      if (seen[id]) return;
+      next.push(hit || s);
+      seen[id] = 1;
+    });
+    Object.keys(byId).forEach(function (id) {
+      if (seen[id]) return;
+      next.push(byId[id]);
+      seen[id] = 1;
+    });
+    next.sort(function (a, b) { return Number(a.ms || 0) - Number(b.ms || 0); });
+    ktState.sent = next.slice(-200);
+    ktWrite(KT_SENT_KEY, ktState.sent);
   }
 
   function ktSummaryHTML() {
@@ -4322,9 +4384,17 @@
     ktState.loading = true;
     if (!ktState.status) ktPaint();
     return ktStatusOnce()
-      .then(function (st) { ktState.status = st; ktState.waking = false; return ktApi("/api/office/kakao/inbox?limit=200"); })
+      .then(function (st) {
+        ktState.status = st;
+        ktState.waking = false;
+        return Promise.all([
+          ktApi("/api/office/kakao/inbox?limit=200"),
+          ktApi("/api/office/kakao/outbox?limit=100").catch(function () { return null; })
+        ]);
+      })
       .then(function (res) {
-        ktState.messages = Array.isArray(res.messages) ? res.messages : [];
+        ktState.messages = Array.isArray(res[0].messages) ? res[0].messages : [];
+        ktMergeOutbox(res[1]);
         ktState.loadedAt = hhmm();
         ktState.error = "";
         ktState.loading = false;
@@ -4358,6 +4428,13 @@
         if (!isMobile || ktState.mobileOpen) ktMarkSeen(room);
         ktPaint();
         ktScrollThread(true);
+        return ktApi("/api/office/kakao/outbox?room=" + encodeURIComponent(room) + "&limit=100")
+          .then(function (out) {
+            if (ktState.room !== room) return;
+            ktMergeOutbox(out);
+            ktPaint();
+          })
+          .catch(function () {});
       })
       .catch(function (err) {
         if (ktState.room !== room) return;
@@ -4375,7 +4452,10 @@
     if (btn) { btn.disabled = true; btn.textContent = "…"; }
     ktApi("/api/office/kakao/send", { method: "POST", body: JSON.stringify({ room: room, msg: msg }) })
       .then(function (res) {
-        ktState.sent.push({ id: res.id || "out-" + Date.now(), room: room, msg: msg, ms: Date.now() });
+        ktState.sent.push({
+          id: res.id || "out-" + Date.now(), room: room, msg: msg, ms: Date.now(),
+          status: String(res.status || "pending"), error: ""
+        });
         ktState.sent = ktState.sent.slice(-200);
         ktWrite(KT_SENT_KEY, ktState.sent);
         var input = document.getElementById("kt-input");
@@ -4384,7 +4464,13 @@
         ktPaint();
         ktScrollThread(true);
         pushToast("💬 " + room + " · 발송을 예약했습니다");
-        setTimeout(function () { if (isUnlocked()) ktApi("/api/office/kakao/status").then(function (st) { ktState.status = st; ktPaint(); }).catch(function () {}); }, 2500);
+        /* 잠시 뒤: 공기폰이 가져갔는지(전송 중), 보냈는지(발송 완료) 서버 이력으로 확인한다. */
+        setTimeout(function () {
+          if (!isUnlocked()) return;
+          ktApi("/api/office/kakao/status").then(function (st) { ktState.status = st; ktPaint(); }).catch(function () {});
+          ktApi("/api/office/kakao/outbox?room=" + encodeURIComponent(room) + "&limit=100")
+            .then(function (out) { ktMergeOutbox(out); ktPaint(); }).catch(function () {});
+        }, 2500);
       })
       .catch(function (err) { pushToast("❌ " + String((err && err.message) || "전송 예약에 실패했습니다").slice(0, 90)); })
       .then(function () { var b = document.getElementById("kt-send"); if (b) { b.disabled = !ktState.room; b.textContent = "전송"; } });

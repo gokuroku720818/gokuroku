@@ -33,7 +33,7 @@ test("카톡 화면 구성 — 검색·⭐즐겨찾기·미확인 배지·말풍
   assert.match(app, /KT_FAV_KEY = "jabis-office-kakao-fav-v1"/);
   assert.match(app, /if \(a\.fav !== b\.fav\) return a\.fav \? -1 : 1;/, "즐겨찾기가 맨 위로 정렬되어야 합니다");
   assert.match(app, /class="kt-badge"/, "미확인 배지");
-  assert.match(app, /class="kt-row out"/, "보낸 말풍선(오른쪽)");
+  assert.match(app, /class="kt-row out is-/, "보낸 말풍선(오른쪽)");
   assert.match(app, /class="kt-row in"/, "받은 말풍선(왼쪽)");
   assert.match(app, /class="kt-day"/, "날짜 구분선");
   assert.match(app, /id="kt-form"/);
@@ -44,6 +44,21 @@ test("카톡 화면 구성 — 검색·⭐즐겨찾기·미확인 배지·말풍
   assert.match(app, /err\.name !== "AbortError"/, "첫 시도가 끊기면 깨우는 중으로 다시 시도");
   assert.match(app, /id="kt-wake"/, "서버 깨우는 중 안내");
   assert.match(app, /KT_SENT_KEY = "jabis-office-kakao-sent-v1"/);
+});
+
+test("보낸 말풍선은 서버 발신 이력으로 발송 예약→전송 중→발송 완료/실패를 보여 준다", () => {
+  /* 선점하지 않는 읽기 전용 프록시만 쓴다(브릿지 키·선점 엔드포인트 금지). */
+  assert.match(app, /\/api\/office\/kakao\/outbox/, "읽기 전용 발신 이력 프록시를 써야 합니다");
+  assert.match(app, /function ktMergeOutbox/, "서버 이력을 로컬 예약 목록에 합칩니다");
+  assert.match(app, /return "발송 예약"/);
+  assert.match(app, /return "전송 중"/);
+  assert.match(app, /return "✓ 발송 완료"/);
+  assert.match(app, /return "실패"/);
+  assert.match(app, /class="kt-status st-\' \+ esc\(it\.status/, "상태별 클래스로 색을 구분합니다");
+  assert.match(css, /\.kt-status\.st-failed \{ color: #ff9a9a; \}/);
+  assert.match(css, /\.kt-out \{ display: flex; flex-direction: column; align-items: flex-end;/);
+  /* 상태가 붙은 발신 기록만 남기고 예전(상태 없는) 기록은 버린다 */
+  assert.match(app, /function ktSentFromStore/);
 });
 
 test("카톡 화면은 데스크톱 2단 · 모바일 목록↔대화 · safe-area를 지킨다", () => {
