@@ -12,6 +12,11 @@
  *      속성도 하나로 스크립트가 실행된다: href/src 의 javascript: URL, onclick 핸들러 문자열,
  *      cssText·이미지 계열 스타일의 url()/expression(). 종류별 검사 모드는 아래
  *      DOM_WRITE_RULES 한 표에서 정한다.
+ *   4) CSS 커스텀 프로퍼티 `style.setProperty("--이름", 값)` (Round 8) — `background: var(--이름)`
+ *      으로 쓰이면 값이 url() 을 실을 수 있으므로 값도 css 검사를 지난다.
+ *   5) 금지 싱크 (Round 8) — `x.outerHTML = 값`, `x.innerHTML = 값`(setHTML 밖), `insertAdjacentHTML()`,
+ *      `document.write|writeln()`, `eval()`, `new Function()`. 값이 그대로 마크업·코드가 되는
+ *      우회 통로라서 쓰는 것 자체가 위반이다. HTML 주입은 setHTML() 한 곳으로만 모은다.
  *
  * 규칙: 문자열로 이어 붙이는 값(잎)은 다음 중 하나여야 한다.
  *   - 문자열/숫자 리터럴
@@ -53,6 +58,8 @@ const CSS_URL_PROP_NAMES = [
   "background", "background-image", "border-image", "border-image-source",
   "list-style-image", "cursor", "mask-image", "-webkit-mask-image", "filter",
 ];
+/* Round 8 — CSS 커스텀 프로퍼티 이름. `background: var(--톤)` 처럼 쓰이면 값이 url() 을 실을 수 있다. */
+const CSS_CUSTOM_PROP_RE = /^--[A-Za-z0-9_-]+$/;
 const DOM_WRITE_RULES = {
   attribute: [
     { what: "URL 속성", mode: "url", test: n => URL_ATTRS.includes(n) },
@@ -67,11 +74,15 @@ const DOM_WRITE_RULES = {
     /* x.style.backgroundImage = 값 — owner 가 style 일 때만 스타일 규칙을 적용한다. */
     { what: "style 이미지 URL", mode: "css", test: (n, owner) => owner === "style" && CSS_URL_PROPS.includes(n) },
     { what: "srcdoc 프로퍼티", mode: "html", test: n => n === "srcdoc" },
+    /* Round 8 — outerHTML 대입은 setHTML() 을 우회하는 마크업 주입 통로다. */
+    { what: "outerHTML 쓰기", mode: "deny", test: n => n === "outerHTML" },
   ],
 };
 /* 실행으로 이어지는 리터럴 — 이런 값이 그대로 들어가면 규칙 위반 */
 const DANGEROUS_URL = /^\s*(javascript|vbscript|file)\s*:|^\s*data\s*:\s*(text\/html|image\/svg)/i;
 const DANGEROUS_CSS = /(url\s*\(|expression\s*\(|javascript\s*:|@import|behavior\s*:)/i;
+/* 치수 단위만 담은 문자열 조각 — `Math.round(h) + "px"` 의 "px" */
+const DIMENSION_UNIT = /^(?:\s*(?:px|r?em|%|vh|vw|vmin|vmax|svh|dvh|ch|ex|pt|pc|cm|mm|in|deg|s|ms)\s*)+$/i;
 /* 값이 아니라 대상 기술자라서 검사하지 않는 객체(dataset·classList) */
 const SAFE_OWNERS = ["dataset", "classList"];
 
@@ -282,17 +293,88 @@ export function scanHtmlSinks(src) {
     if (!t.length) return;
     const tern = splitTopTernary(t);
     if (tern) { analyzeExpr(tern[0], ctx, mode); analyzeExpr(tern[1], ctx, mode); return; }
+    /* Round 8 — `Math.round(h) + "px"` 처럼 숫자 강제 변환에 단위만 붙인 치수식은 안전하다.
+       Math.round/Number/parseInt 는 인자를 숫자로 바꾸므로 url() 이 살아남을 수 없다. */
+    if (mode === "cssvar" && isDimensionExpr(t)) return;
     for (const sep of ["+", "||"]) {
       const parts = splitTop(t, new Set([sep]));
       if (parts.length > 1) {
         /* css 모드의 `"url(" + safeUrl(x) + ")"` 는 안전한 조합이다 — safeUrl 이
-           http(s) 만 통과시키므로 url() 리터럴만으로 위반 처리하지 않는다. */
-        if (sep === "+" && mode === "css" && parts.some(isSafeUrlCall)) return;
+           http(s) 만 통과시키므로 url() 리터럴만으로 위반 처리하지 않는다.
+           다만 나머지 리터럴 조각에 위험 CSS 가 섞이는 것은 그대로 잡는다. */
+        if (sep === "+" && (mode === "css" || mode === "cssvar") && parts.some(isSafeUrlCall)) {
+          analyzeSafeUrlComposition(parts, ctx, mode);
+          return;
+        }
         for (const p of parts) analyzeOperand(p, ctx, mode);
         return;
       }
     }
     analyzeOperand(t, ctx, mode);
+  }
+
+  /* `"url(" + safeUrl(u) + ")"` — safeUrl 을 거치지 않은 조각만 본다. */
+  function analyzeSafeUrlComposition(parts, ctx, mode) {
+    for (const p of parts) {
+      const s = stripParens(p);
+      if (!s.length || isSafeUrlCall(s)) continue;
+      if (s.length === 1 && s[0].type === "str") {
+        /* url( … ) 괄호만 담은 조각은 허용하고, 그 안에 위험 CSS 가 있는지 본다. */
+        const lit = unquote(s[0].val);
+        const inner = lit.replace(/url\s*\(\s*/gi, "").replace(/^\s*\)+\s*$/, "");
+        if (DANGEROUS_CSS.test(inner)) report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(s));
+        continue;
+      }
+      report(ctx, `style 값이 safeUrl() 을 거치지 않은 값과 이어집니다: ${flat(s)}`, flat(s));
+    }
+  }
+
+  /* Round 8 — CSS 커스텀 프로퍼티 값.
+     `--톤` 은 그 자체로는 그리지 않지만 `background: var(--톤)` 으로 쓰이면 url() 을 실을 수 있다.
+     허용: 리터럴(위험 CSS 제외) · var(--다른값) · safeUrl() 로 만든 url() · 치수 계산식. */
+  function analyzeCssVar(tokList, ctx) {
+    const t = stripParens(tokList.slice());
+    if (!t.length) return report(ctx, "CSS 커스텀 프로퍼티 값이 비어 있습니다", flat(t));
+    const tern = splitTopTernary(t);
+    if (tern) { analyzeCssVar(tern[0], ctx); analyzeCssVar(tern[1], ctx); return; }
+    const plus = splitTop(t, new Set(["+"]));
+    if (plus.length > 1) {
+      if (plus.some(isSafeUrlCall)) return analyzeSafeUrlComposition(plus, ctx, "cssvar");
+      if (isDimensionExpr(t)) return;
+      for (const p of plus) analyzeCssVar(p, ctx);
+      return;
+    }
+    if (t.length === 1 && literalToken(t[0])) {
+      if (t[0].type === "tpl") return report(ctx, "동적 템플릿을 CSS 값으로 직접 넣지 않습니다", flat(t));
+      const lit = unquote(t[0].val);
+      if (DANGEROUS_CSS.test(lit)) return report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(t));
+      return;
+    }
+    if (t.length === 1 && t[0].type === "id") return resolveIdent(t[0].val, ctx, false, "css");
+    /* 숫자로 바꾸는 호출은 결과가 숫자라 안전하다. */
+    if (isNumericCoercion(t)) return;
+    report(ctx, `CSS 커스텀 프로퍼티에 검증되지 않은 값이 들어갑니다: ${flat(t)}`, flat(t));
+  }
+
+  function isNumericCoercion(t) {
+    if (!t[0] || t[0].type !== "id") return false;
+    if (/^(Number|parseInt|parseFloat)$/.test(t[0].val)) return !!t[1] && t[1].val === "(";
+    return t[0].val === "Math" && !!t[1] && t[1].val === "." && t[2] && t[2].type === "id" &&
+      /^(round|ceil|floor|trunc|abs|max|min)$/.test(t[2].val) && !!t[3] && t[3].val === "(";
+  }
+
+  /* `Math.round(…) + "px"` — 숫자 강제 변환 + 단위만으로 이루어진 값. */
+  function isDimensionExpr(t) {
+    const plus = splitTop(t, new Set(["+"]));
+    if (plus.length < 2) return false;
+    let sawNumber = false;
+    for (const p of plus) {
+      const s = stripParens(p);
+      if (isNumericCoercion(s)) { sawNumber = true; continue; }
+      if (s.length === 1 && s[0].type === "str" && DIMENSION_UNIT.test(unquote(s[0].val))) continue;
+      return false;
+    }
+    return sawNumber;
   }
 
   /* url·css 모드 — HTML 문자열이 아니지만 값 하나로 스크립트·외부 리소스가 된다.
@@ -323,6 +405,7 @@ export function scanHtmlSinks(src) {
     const t = stripParens(tokList.slice());
     if (!t.length) return;
     if (mode === "deny") return report(ctx, `${ctx.what || "이벤트 핸들러"}에 값을 넣지 않습니다`, flat(t));
+    if (mode === "cssvar") return analyzeCssVar(t, ctx);
     if (mode === "url" || mode === "css") return analyzeRestricted(t, ctx, mode);
     if (hasTopOp(t, ["?"]) || hasTopOp(t, ["+"]) || hasTopOp(t, ["||"])) return analyzeExpr(t, ctx, mode);
     if (t.length === 1 && (t[0].type === "str" || t[0].type === "num")) return;
@@ -473,7 +556,7 @@ export function scanHtmlSinks(src) {
 
   /* ---------- 3) DOM 속성·스타일 쓰기 ----------
      속성 이름(또는 프로퍼티 이름)을 규칙표에 대보고, 모드에 따라 값을 검사한다. */
-  const domWrites = { attribute: 0, property: 0 };
+  const domWrites = { attribute: 0, property: 0, banned: 0 };
 
   function ctxAt(index, where) {
     const fn = enclosingFn(index);
@@ -481,7 +564,10 @@ export function scanHtmlSinks(src) {
   }
 
   function applyRule(rule, valueTokens, ctx) {
-    if (rule.mode === "deny") return report({ ...ctx, what: rule.what }, `${rule.what}에 값을 넣지 않습니다`, flat(valueTokens));
+    if (rule.mode === "deny") {
+      domWrites.banned++;
+      return report({ ...ctx, what: rule.what }, `${rule.what}에 값을 넣지 않습니다`, flat(valueTokens));
+    }
     analyzeExpr(valueTokens, ctx, rule.mode);
   }
 
@@ -512,6 +598,16 @@ export function scanHtmlSinks(src) {
       const owner = tokens[i - 3] && tokens[i - 3].type === "id" ? tokens[i - 3].val : "";
       if (SAFE_OWNERS.includes(owner)) continue;
       const prop = tokens[i - 1].val;
+      /* Round 8 — innerHTML 대입은 setHTML() 한 곳뿐이다. 다른 함수의 대입은 단일 통로를 우회한다. */
+      if (prop === "innerHTML") {
+        const fn = enclosingFn(i);
+        if (!fn || fn.name !== "setHTML") {
+          domWrites.banned++;
+          report(ctxAt(i, `innerHTML@${lineOf(tokens[i - 1].start)}`),
+            "innerHTML 대입은 setHTML() 안에서만 합니다", flat(tokens.slice(i + 1, stmtEnd(tokens, i + 1))));
+        }
+        continue;
+      }
       const rule = DOM_WRITE_RULES.property.find(r => r.test(prop, owner));
       if (!rule) continue;
       domWrites.property++;
@@ -552,6 +648,29 @@ export function scanHtmlSinks(src) {
       domWrites.property++;
       const name = unquote(key[0].val).toLowerCase();
       if (CSS_URL_PROP_NAMES.includes(name)) applyRule({ what: "style 이미지 URL", mode: "css" }, args[1], ctx);
+      /* Round 8 — `--이름` 은 `background: var(--이름)` 으로 쓰이면 url() 을 실을 수 있다. */
+      else if (CSS_CUSTOM_PROP_RE.test(name)) applyRule({ what: "CSS 커스텀 프로퍼티", mode: "cssvar" }, args[1], ctx);
+    }
+
+    /* 금지 싱크 (Round 8) — 값이 그대로 코드·마크업이 되는 우회 통로.
+       앱의 HTML 주입은 setHTML() 한 곳으로만 모은다. */
+    if (t.type === "id" && tokens[i + 1] && tokens[i + 1].val === "(" &&
+        !(tokens[i - 1] && tokens[i - 1].val === "function")) {
+      const prev = tokens[i - 1];
+      const isDocumentWrite = (t.val === "write" || t.val === "writeln") &&
+        prev && prev.val === "." && tokens[i - 2] && tokens[i - 2].type === "id" && tokens[i - 2].val === "document";
+      /* eval(x) · new Function(x) · insertAdjacentHTML(pos, html) */
+      const isBareCall = !(prev && prev.val === ".");
+      const isCodeSink = (t.val === "eval" && isBareCall) ||
+        (t.val === "Function" && isBareCall) ||
+        t.val === "insertAdjacentHTML";
+      if (isDocumentWrite || isCodeSink) {
+        domWrites.banned++;
+        report(ctxAt(i, `${t.val}@${lineOf(t.start)}`),
+          `${t.val}() 는 값이 그대로 마크업·코드가 되는 금지 싱크입니다 — setHTML()/esc() 로 보내세요`,
+          flat(tokens.slice(i - 2, matchBracket(tokens, i + 1) + 1)));
+      }
+      continue;
     }
   }
 
@@ -560,5 +679,5 @@ export function scanHtmlSinks(src) {
 
 export {
   SANITIZERS, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES, DOM_WRITE_RULES, DANGEROUS_URL,
-  CSS_URL_PROPS, CSS_URL_PROP_NAMES,
+  CSS_URL_PROPS, CSS_URL_PROP_NAMES, CSS_CUSTOM_PROP_RE, DIMENSION_UNIT,
 };
