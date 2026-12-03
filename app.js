@@ -3470,7 +3470,8 @@
   function tasksHTML() {
     var list = filteredTasks();
     var open = list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
-    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed"; });
+    /* 취소된 행도 '지난 일'에 남긴다 — 어느 목록에도 없으면 취소한 작업이 사라진 것처럼 보인다. */
+    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed" || t.Status === "canceled" || t.Status === "cancelled"; });
     /* 담당 필터 때문에 비었는지, 정말 작업이 없는지 구분한다 —
        "완료된 작업이 아직 없습니다"라고 하면 다른 담당의 작업은 있는데 없다고 알리는 셈이다. */
     var filterEmpty = taskFilter !== "all" && !list.length && tasks.length > 0;
