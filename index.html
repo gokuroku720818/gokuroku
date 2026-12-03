@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc42" />
+<link rel="stylesheet" href="styles.css?v=20261204gc44" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -285,6 +285,30 @@
   </div>
 </div>
 
+<div class="task-modal" id="cal-modal" hidden>
+  <form class="tm-card cal-card" id="cal-form" role="dialog" aria-modal="true" aria-labelledby="cal-title" autocomplete="off">
+    <div class="tm-head">
+      <div class="tm-heading">
+        <span class="tm-chip done" id="cal-chip">📅 일정</span>
+        <h2 id="cal-title">일정 등록</h2>
+      </div>
+      <button type="button" class="tm-close" id="cal-close" aria-label="닫기">✕</button>
+    </div>
+    <p class="tm-meta">내용을 확인하고 <b>등록</b>을 눌러야만 작업함에 접수됩니다. 참석자 초대·외부 발송은 하지 않습니다.</p>
+    <label class="cal-field"><span>제목</span><input id="cal-summary" type="text" maxlength="80" required /></label>
+    <div class="cal-grid">
+      <label class="cal-field"><span>날짜</span><input id="cal-date" type="date" required /></label>
+      <label class="cal-field"><span>시간 (비우면 종일)</span><input id="cal-time" type="time" /></label>
+    </div>
+    <label class="cal-field"><span>메모</span><textarea id="cal-memo" rows="3" maxlength="500"></textarea></label>
+    <p class="cal-err" id="cal-err" role="status" hidden></p>
+    <div class="cal-actions">
+      <button type="button" class="tm-act" id="cal-cancel">취소</button>
+      <button type="submit" class="tm-act primary" id="cal-submit">📅 등록</button>
+    </div>
+  </form>
+</div>
+
 <div class="lock-screen" id="lock-screen">
   <div class="lock-card" role="dialog" aria-modal="true" aria-labelledby="lock-title">
     <div class="lock-glyph" aria-hidden="true">
@@ -325,7 +349,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc42"></script>
+<script src="app.js?v=20261204gc44"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
