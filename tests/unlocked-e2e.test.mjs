@@ -9,6 +9,13 @@ import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_PASS = "test-e2e-pass";
+const KAKAO_NOW = Date.now();
+const KAKAO_MESSAGES = [
+  { id: "in-1", room: "아내♥", sender: "아내♥", msg: "저녁에 조금 늦어", isGroupChat: false, ts: "", received_at: new Date(KAKAO_NOW - 7200 * 1000).toISOString(), received_ms: KAKAO_NOW - 7200 * 1000 },
+  { id: "in-2", room: "아내♥", sender: "아내♥", msg: "집에 오는 길에 우유 사다 줘", isGroupChat: false, ts: "", received_at: new Date(KAKAO_NOW - 5400 * 1000).toISOString(), received_ms: KAKAO_NOW - 5400 * 1000 },
+  { id: "in-3", room: "친가", sender: "어머니", msg: "주말에 집에 오니?", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 3600 * 1000).toISOString(), received_ms: KAKAO_NOW - 3600 * 1000 },
+  { id: "in-4", room: "처가댁", sender: "장모님", msg: "다음 주 생신 잊지 않았지", isGroupChat: true, ts: "", received_at: new Date(KAKAO_NOW - 1800 * 1000).toISOString(), received_ms: KAKAO_NOW - 1800 * 1000 }
+];
 const mime = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
@@ -145,7 +152,7 @@ async function startFixtureServer() {
 async function setupMockRoutes(page, extraTasks = [], options = {}) {
   /* options.readViaPost — Apps Script에 POST 읽기 목록(action:"list")이 배포된 상태를 흉내 낸다.
      options.postReadBroken — POST 읽기가 실패하는 상태(클라이언트 폴백 확인용). */
-  const seen = { get: [], post: [] };
+  const seen = { get: [], post: [], kakao: [] };
   const tasks = [
     {
       Id: 101,
@@ -262,6 +269,59 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
         contentType: "application/x-ndjson; charset=utf-8",
         headers: { "access-control-allow-origin": "*" },
         body: ndjson
+      });
+      return;
+    }
+    if (pathname.endsWith("/api/office/kakao/status")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true, inbound_count: KAKAO_MESSAGES.length, max_inbound: 200,
+          outbox_counts: { pending: 1, claimed: 0, delivered: 2, failed: 0 },
+          known_rooms: ["아내♥", "친가", "처가댁"], allowed_rooms: [], max_msg_chars: 4000
+        })
+      });
+      return;
+    }
+    if (pathname.endsWith("/api/office/kakao/inbox")) {
+      const room = new URL(req.url()).searchParams.get("room") || "";
+      const list = room ? KAKAO_MESSAGES.filter(m => m.room === room) : KAKAO_MESSAGES;
+      seen.kakao.push({ url: req.url(), method: "GET" });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: 200, messages: list })
+      });
+      return;
+    }
+    if (pathname.endsWith("/api/office/kakao/send")) {
+      let sendBody = {};
+      try { sendBody = JSON.parse(req.postData() || "{}"); } catch {}
+      seen.kakao.push({ url: req.url(), method: "POST", body: sendBody });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: true, id: "kb_e2e_1", status: "pending", room: sendBody.room, created_at: new Date().toISOString() })
+      });
+      return;
+    }
+    if (pathname.endsWith("/api/office/chat")) {
+      seen.kakao.push({ url: req.url(), method: "POST" });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true, round: 1, search_count: 0, obsidian_count: 0,
+          replies: [
+            { speaker: "gemini", name: "제미나이 Pro", model: "gemini-3.8-pro", text: "제미나이 1차 정리입니다." },
+            { speaker: "groq", name: "그록 120B", model: "openai/gpt-oss-120b", text: "**요약** 주말 방문 이야기입니다.\n- 어머니께 주말 방문 여부를 답장해야 합니다." }
+          ]
+        })
       });
       return;
     }
@@ -1342,6 +1402,105 @@ test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한�
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("옵시디언 보관 완료"));
     assert.equal(saves.length, 1);
     assert.ok(saves[0].entries.some(e => e.includes("[결과물]") && e.includes("최종 초안을 정리했습니다")));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/* 💬 카톡 탭 — 카카오톡 브릿지 (2026-12-03 사용자 요청) */
+test("💬 카톡 탭이 방 목록·미리보기·말풍선·전송 예약·방 요약을 그리고 outbox를 건드리지 않는다", async () => {
+  const { context, page, errors, seen } = await openContext({ width: 1280, height: 800 });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "kakao");
+    await page.waitForSelector("#kt-rooms .kt-room");
+
+    assert.equal(await page.locator("#kt-rooms .kt-room").count(), 3, "방 3개가 보여야 합니다");
+    assert.equal(await page.locator("#work-home").isVisible(), false);
+    assert.equal(await page.locator("#panel").isVisible(), true);
+
+    /* 최근 메시지가 있는 방이 먼저 오고, 데스크톱은 첫 방이 자동으로 열린다 */
+    const first = await page.locator("#kt-rooms .kt-room").first().getAttribute("data-kt-room");
+    assert.equal(first, "처가댁");
+    await page.waitForSelector("#kt-thread .kt-bubble");
+    assert.match(await page.locator("#kt-thread").textContent(), /생신/);
+
+    /* ⭐ 즐겨찾기는 맨 위로 고정된다 */
+    await page.click('[data-kt-room="친가"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "친가");
+    await page.click("#kt-star");
+    await page.waitForFunction(() => document.querySelector("#kt-rooms .kt-room").getAttribute("data-kt-room") === "친가");
+    assert.match(await page.locator("#kt-thread").textContent(), /어머니/);
+    assert.match(await page.locator("#kt-thread").textContent(), /주말에 집에 오니/);
+
+    /* 발신 예약 → 오른쪽 말풍선 + 대기열 표시 */
+    await page.fill("#kt-input", "주말에 갈게요");
+    await page.click("#kt-send");
+    await page.waitForFunction(() => document.querySelectorAll("#kt-thread .kt-row.out").length === 1);
+    assert.match(await page.locator("#kt-thread .kt-row.out .kt-bubble").textContent(), /주말에 갈게요/);
+    assert.ok(
+      await until(() => seen.kakao.some(item => item.method === "POST" && item.body && item.body.room === "친가" && item.body.msg === "주말에 갈게요")),
+      "전송 예약이 오피스 프록시로 가지 않았습니다"
+    );
+    assert.match(await page.locator("#kt-queue").textContent(), /발신 대기/);
+
+    /* 방 요약 — 메시지 묶음을 /api/office/chat으로 보내고 카드로 그린다 */
+    await page.click("#kt-sum-btn");
+    await page.waitForSelector(".kt-sum-card div");
+    assert.match(await page.locator(".kt-sum-card").textContent(), /주말 방문/);
+    assert.match(await page.locator(".kt-sum-card").textContent(), /메시지 2건/);
+
+    /* 검색 필터 */
+    await page.fill("#kt-search", "우유");
+    await page.waitForFunction(() => document.querySelectorAll("#kt-rooms .kt-room").length === 1);
+    assert.equal(await page.locator("#kt-rooms .kt-room").first().getAttribute("data-kt-room"), "아내♥");
+
+    /* ⚠️ 선점(claim) 엔드포인트는 절대 부르지 않는다 */
+    assert.equal(seen.kakao.some(item => /\/api\/kakao\/outbox/.test(item.url)), false, "outbox 선점 엔드포인트를 호출했습니다");
+    assert.equal(seen.kakao.some(item => /\/api\/kakao\/(send|inbox|status)/.test(item.url)), false, "브릿지 키 없이 /api/kakao/* 를 직접 부르면 안 됩니다");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("모바일 카톡 탭은 목록 ↔ 대화 전환이 되고 가로 넘침·터치 크기가 깨끗하다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForSelector("#kt-rooms .kt-room");
+
+    assert.equal(await page.locator(".kt-rooms-col").isVisible(), true);
+    assert.equal(await page.locator(".kt-chat-col").isVisible(), false, "모바일은 목록부터 보여야 합니다");
+    const roomBox = await page.locator("#kt-rooms .kt-room").first().boundingBox();
+    assert.ok(roomBox.height >= 44, `방 행 터치 영역 ${roomBox.height}px`);
+
+    await page.locator("#kt-rooms .kt-room").first().click();
+    await page.waitForSelector("#kt-thread .kt-bubble");
+    assert.equal(await page.locator(".kt-chat-col").isVisible(), true);
+    assert.equal(await page.locator(".kt-rooms-col").isVisible(), false);
+    assert.equal(await page.locator("#kt-back").isVisible(), true);
+    assert.equal(await page.locator("#kt-input").isVisible(), true);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+
+    /* 안드로이드/iOS 키보드에서 글자가 확대되지 않도록 입력창은 16px 이상 */
+    const fontSize = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById("kt-input")).fontSize));
+    assert.ok(fontSize >= 16, `입력창 글자 ${fontSize}px`);
+
+    await page.click("#kt-back");
+    await page.waitForFunction(() => document.querySelector(".kt-rooms-col") && getComputedStyle(document.querySelector(".kt-rooms-col")).display !== "none");
+    assert.equal(await page.locator(".kt-chat-col").isVisible(), false);
+
+    /* ESC는 카톡 화면에서 대시보드로 돌아간다 */
+    await page.locator("#kt-rooms .kt-room").first().click();
+    await page.waitForSelector(".kt-chat-col");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.documentElement.dataset.view === "dash");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

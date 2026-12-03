@@ -4036,6 +4036,437 @@
     }
   }
 
+  /* ===================== 💬 카톡 (카카오톡 브릿지) =====================
+     · 오피스 세션(Bearer)으로 `/api/office/kakao/*` 프록시만 쓴다. 브릿지 키는 브라우저에 두지 않는다.
+     · ⚠️ GET /api/kakao/outbox 는 조회가 아니라 발신 큐 '선점(claim)'이다. 부르면 공기폰 메신저봇R의
+       발송이 끊기므로 절대 호출하지 않고, 대기열 상태는 status 의 outbox_counts 로만 보여 준다.
+     ================================================================== */
+
+  var KT_FAV_KEY = "jabis-office-kakao-fav-v1";
+  var KT_SEEN_KEY = "jabis-office-kakao-seen-v1";
+  var KT_SENT_KEY = "jabis-office-kakao-sent-v1";
+  var KT_SUM_KEY = "jabis-office-kakao-summary-v1";
+  var KT_POLL_MS = 20000;
+  var KT_TIMEOUT_MS = 15000;
+  var KT_SUM_TIMEOUT_MS = 90000;
+
+  function ktRead(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      var value = raw ? JSON.parse(raw) : null;
+      return value == null ? fallback : value;
+    } catch (e) { return fallback; }
+  }
+  function ktWrite(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+
+  var ktState = {
+    loading: false, error: "", status: null, messages: [], loadedAt: "",
+    room: "", roomMessages: [], roomLoading: false, query: "", mobileOpen: false,
+    fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
+    sent: ktRead(KT_SENT_KEY, []), summary: ktRead(KT_SUM_KEY, {}),
+    summaryBusy: false, timer: 0
+  };
+
+  function ktMs(value) {
+    if (typeof value === "number") return value;
+    var t = Date.parse(String(value || ""));
+    return isNaN(t) ? 0 : t;
+  }
+  function ktDayKey(ms) {
+    var d = new Date(ms + 9 * 3600 * 1000);
+    return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+  }
+  function ktClock(ms) {
+    var d = new Date(ms + 9 * 3600 * 1000);
+    return pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes());
+  }
+  function ktDayLabel(ms) {
+    var d = new Date(ms + 9 * 3600 * 1000);
+    var today = kst();
+    var key = ktDayKey(ms), todayKey = today.y + "-" + pad2(today.m) + "-" + pad2(today.d);
+    var head = (d.getUTCMonth() + 1) + "월 " + d.getUTCDate() + "일";
+    if (key === todayKey) return head + " · 오늘";
+    var y = new Date(ms + 9 * 3600 * 1000 - 86400000);
+    if (ktDayKey(y.getTime()) === todayKey) return head + " · 어제";
+    return d.getUTCFullYear() + "년 " + head;
+  }
+  function ktTimeLabel(ms) {
+    var today = kst(), todayKey = today.y + "-" + pad2(today.m) + "-" + pad2(today.d);
+    if (ktDayKey(ms) === todayKey) return ktClock(ms);
+    var d = new Date(ms + 9 * 3600 * 1000);
+    return (d.getUTCMonth() + 1) + "/" + d.getUTCDate();
+  }
+
+  function ktLastByRoom() {
+    var map = {};
+    ktState.messages.forEach(function (m) {
+      var room = String(m.room || "");
+      if (!room) return;
+      var ms = ktMs(m.received_ms || m.received_at);
+      if (!map[room] || ms >= map[room].ms) map[room] = { ms: ms, msg: m };
+    });
+    return map;
+  }
+
+  function ktRoomRows() {
+    var last = ktLastByRoom(), names = {}, i;
+    var known = (ktState.status && ktState.status.known_rooms) || [];
+    for (i = 0; i < known.length; i++) names[known[i]] = 1;
+    ktState.messages.forEach(function (m) { if (m.room) names[m.room] = 1; });
+    ktState.fav.forEach(function (r) { if (r) names[r] = 1; });
+    ktState.sent.forEach(function (s) { if (s.room) names[s.room] = 1; });
+    var q = String(ktState.query || "").trim().toLowerCase();
+    var rows = Object.keys(names).map(function (room) {
+      var hit = last[room];
+      var text = hit ? String(hit.msg.msg || "") : "";
+      var seenMs = Number(ktState.seen[room] || 0);
+      var unread = 0;
+      ktState.messages.forEach(function (m) {
+        if (String(m.room || "") === room && ktMs(m.received_ms || m.received_at) > seenMs) unread += 1;
+      });
+      return { room: room, ms: hit ? hit.ms : 0, text: text, unread: unread, fav: ktState.fav.indexOf(room) >= 0 };
+    }).filter(function (r) {
+      if (!q) return true;
+      return r.room.toLowerCase().indexOf(q) >= 0 || r.text.toLowerCase().indexOf(q) >= 0;
+    });
+    rows.sort(function (a, b) {
+      if (a.fav !== b.fav) return a.fav ? -1 : 1;
+      if (a.ms !== b.ms) return b.ms - a.ms;
+      return a.room.localeCompare(b.room, "ko");
+    });
+    return rows;
+  }
+
+  function ktRoomsHTML() {
+    var rows = ktRoomRows();
+    if (!rows.length) {
+      return '<p class="kt-empty">' + (ktState.query ? "검색 결과가 없습니다." : (ktState.loading ? "카톡을 불러오는 중…" : "아직 받은 카톡이 없습니다. 공기폰 메신저봇R이 켜져 있는지 확인해 주세요.")) + "</p>";
+    }
+    return rows.map(function (r) {
+      return '<button type="button" class="kt-room' + (r.room === ktState.room ? " is-on" : "") + '" data-kt-room="' + esc(r.room) + '">' +
+        '<span class="kt-room-face" aria-hidden="true">' + (r.fav ? "⭐" : "💬") + "</span>" +
+        '<span class="kt-room-main"><strong>' + esc(r.room) + "</strong><em>" + esc(r.text || "대화 없음") + "</em></span>" +
+        '<span class="kt-room-meta">' + (r.ms ? "<time>" + esc(ktTimeLabel(r.ms)) + "</time>" : "") +
+        (r.unread ? '<b class="kt-badge" aria-label="새 메시지 ' + r.unread + '건">' + (r.unread > 99 ? "99+" : r.unread) + "</b>" : "") +
+        "</span></button>";
+    }).join("");
+  }
+
+  /* 받은 메시지 + 이 앱에서 예약한 발신을 시간순으로 합친다. 같은 말이 다시 수신되면 한 번만 그린다. */
+  function ktTimeline() {
+    var room = ktState.room, out = [];
+    ktState.roomMessages.forEach(function (m) {
+      out.push({ id: m.id || "in-" + ktMs(m.received_at), dir: "in", sender: String(m.sender || room), text: String(m.msg || ""), ms: ktMs(m.received_ms || m.received_at) });
+    });
+    ktState.sent.forEach(function (s) {
+      if (s.room !== room) return;
+      var twin = out.some(function (m) { return m.dir === "in" && m.text === s.msg && Math.abs(m.ms - s.ms) < 120000; });
+      if (!twin) out.push({ id: s.id, dir: "out", sender: "나", text: String(s.msg || ""), ms: Number(s.ms || 0) });
+    });
+    out.sort(function (a, b) { return a.ms - b.ms; });
+    return out;
+  }
+
+  function ktThreadHTML() {
+    if (!ktState.room) {
+      return '<div class="kt-blank"><span aria-hidden="true">💬</span><strong>카톡방을 고르면 대화가 열립니다</strong><p>왼쪽 목록에서 방을 선택하거나 검색해 보세요. 받은 메시지는 브릿지가 보관한 최근 200건까지 보입니다.</p></div>';
+    }
+    var items = ktTimeline();
+    if (!items.length) return '<p class="kt-empty">' + (ktState.roomLoading ? "대화를 불러오는 중…" : "이 방에는 아직 보관된 메시지가 없습니다.") + "</p>";
+    var html = "", day = "";
+    items.forEach(function (it) {
+      var key = ktDayKey(it.ms);
+      if (key !== day) { day = key; html += '<div class="kt-day"><span>' + esc(ktDayLabel(it.ms)) + "</span></div>"; }
+      if (it.dir === "out") {
+        html += '<div class="kt-row out"><time>' + esc(ktClock(it.ms)) + '</time><div class="kt-bubble">' + esc(it.text) + "</div></div>";
+      } else {
+        html += '<div class="kt-row in"><div class="kt-in"><span class="kt-who">' + esc(it.sender) + '</span><div class="kt-bubble">' + esc(it.text) + "</div></div>" +
+          '<time>' + esc(ktClock(it.ms)) + "</time></div>";
+      }
+    });
+    return html;
+  }
+
+  function ktSummaryHTML() {
+    if (ktState.summaryBusy) return '<article class="kt-sum-card busy"><p>✦ 방 요약을 만들고 있습니다… (제미나이 · 그록)</p></article>';
+    var s = ktState.room ? ktState.summary[ktState.room] : null;
+    if (!s || !s.text) return "";
+    return '<article class="kt-sum-card"><header><strong>✦ 방 요약</strong><span>' + esc(s.at ? ktTimeLabel(s.at) + " · 메시지 " + (s.count || 0) + "건" : "") +
+      '</span><button type="button" id="kt-sum-clear" aria-label="요약 닫기">✕</button></header><div>' + mdToHTML(s.text) + "</div></article>";
+  }
+
+  function ktQueueText() {
+    var c = (ktState.status && ktState.status.outbox_counts) || {};
+    var waiting = (c.pending || 0) + (c.claimed || 0), failed = c.failed || 0;
+    if (!waiting && !failed) return "";
+    return "⏳ 공기폰 발신 대기 " + waiting + "건" + (failed ? " · 실패 " + failed + "건" : "");
+  }
+  function ktChipText() {
+    if (ktState.error) return "연결 오류";
+    if (!ktState.status) return ktState.loading ? "연결 중…" : "대기";
+    return "연결됨 · 받은 " + (ktState.status.inbound_count || 0) + "/" + (ktState.status.max_inbound || 200) + "건";
+  }
+
+  function kakaoHTML() {
+    var html = '<div class="kt-shell' + (ktState.mobileOpen ? " kt-open" : "") + '" id="kt-shell">';
+    html += '<header class="kt-head"><span class="kt-logo" aria-hidden="true">💬</span><div class="kt-head-t">' +
+      '<h2>카톡 <span class="kt-chip' + (ktState.error ? " is-error" : "") + '" id="kt-chip">' + esc(ktChipText()) + "</span></h2>" +
+      '<p>메신저봇R 브릿지로 받은 카톡 · 보낸 메시지는 공기폰이 전송합니다</p></div>' +
+      '<div class="kt-head-actions"><button type="button" class="b-icon-btn" id="kt-refresh" title="새로고침" aria-label="카톡 새로고침">⟳</button>' +
+      '<button type="button" class="p-close" id="kt-close" aria-label="카톡 닫기">✕</button></div></header>';
+    html += '<div class="kt-body"><aside class="kt-rooms-col" aria-label="카톡방 목록"><div class="kt-search">' +
+      '<label class="sr" for="kt-search">카톡방 검색</label><input id="kt-search" type="search" placeholder="방 이름 · 메시지 검색" value="' + esc(ktState.query) + '" autocomplete="off" /></div>' +
+      '<div class="kt-rooms" id="kt-rooms">' + ktRoomsHTML() + "</div></aside>";
+    html += '<section class="kt-chat-col" aria-label="카톡 대화"><div class="kt-room-head">' +
+      '<button type="button" class="kt-back" id="kt-back" aria-label="방 목록으로">←</button>' +
+      '<div class="kt-room-title"><strong id="kt-room-title">' + esc(ktState.room || "카톡") + "</strong>" +
+      '<span id="kt-room-sub">' + (ktState.room ? "최근 메시지 " + ktTimeline().length + "건" : "방을 선택하세요") + "</span></div>" +
+      '<button type="button" class="kt-star" id="kt-star" title="즐겨찾기" aria-label="즐겨찾기 고정" aria-pressed="' + (ktState.fav.indexOf(ktState.room) >= 0 ? "true" : "false") + '">' +
+      (ktState.fav.indexOf(ktState.room) >= 0 ? "★" : "☆") + "</button>" +
+      '<button type="button" class="kt-sum-btn" id="kt-sum-btn"' + (ktState.room ? "" : " disabled") + ' title="방 요약">✦ 요약</button></div>';
+    html += '<div class="kt-sum" id="kt-sum">' + ktSummaryHTML() + "</div>";
+    html += '<div class="kt-thread" id="kt-thread">' + ktThreadHTML() + "</div>";
+    html += '<form class="kt-form" id="kt-form" autocomplete="off"><label class="sr" for="kt-input">보낼 메시지</label>' +
+      '<textarea id="kt-input" rows="1" maxlength="4000" placeholder="' + (ktState.room ? esc(ktState.room) + "에 보낼 메시지" : "방을 고르면 보낼 수 있습니다") + '"' + (ktState.room ? "" : " disabled") + "></textarea>" +
+      '<button type="submit" id="kt-send"' + (ktState.room ? "" : " disabled") + ">전송</button></form>" +
+      '<p class="kt-queue" id="kt-queue"' + (ktQueueText() ? "" : " hidden") + ">" + esc(ktQueueText()) + "</p></section></div></div>";
+    return html;
+  }
+
+  function ktPaint() {
+    if (!sel || sel.type !== "kakao") return;
+    var thread = document.getElementById("kt-thread");
+    if (thread) {
+      var near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160, keep = thread.scrollTop;
+      thread.innerHTML = ktThreadHTML();
+      if (!near) thread.scrollTop = keep;
+    }
+    var rooms = document.getElementById("kt-rooms");
+    if (rooms) rooms.innerHTML = ktRoomsHTML();
+    var sum = document.getElementById("kt-sum");
+    if (sum) sum.innerHTML = ktSummaryHTML();
+    var title = document.getElementById("kt-room-title");
+    if (title) title.textContent = ktState.room || "카톡";
+    var sub = document.getElementById("kt-room-sub");
+    if (sub) sub.textContent = ktState.room ? "최근 메시지 " + ktTimeline().length + "건" : "방을 선택하세요";
+    var star = document.getElementById("kt-star");
+    if (star) { var on = ktState.fav.indexOf(ktState.room) >= 0; star.textContent = on ? "★" : "☆"; star.setAttribute("aria-pressed", on ? "true" : "false"); }
+    var chip = document.getElementById("kt-chip");
+    if (chip) { chip.textContent = ktChipText(); chip.classList.toggle("is-error", !!ktState.error); }
+    var queue = document.getElementById("kt-queue"), qt = ktQueueText();
+    if (queue) { queue.textContent = (ktState.error ? "⚠ " + ktState.error : qt); queue.hidden = !ktState.error && !qt; }
+    var shell = document.getElementById("kt-shell");
+    if (shell) shell.classList.toggle("kt-open", !!ktState.room && (!!ktState.mobileOpen || !isMobile));
+    var input = document.getElementById("kt-input"), send = document.getElementById("kt-send"), sumBtn = document.getElementById("kt-sum-btn");
+    if (input) { input.disabled = !ktState.room; input.placeholder = ktState.room ? ktState.room + "에 보낼 메시지" : "방을 고르면 보낼 수 있습니다"; }
+    if (send) send.disabled = !ktState.room;
+    if (sumBtn) sumBtn.disabled = !ktState.room;
+  }
+
+  function ktScrollThread(force) {
+    var thread = document.getElementById("kt-thread");
+    if (thread && force) thread.scrollTop = thread.scrollHeight;
+  }
+
+  function ktMarkSeen(room) {
+    var top = 0;
+    ktState.roomMessages.forEach(function (m) { top = Math.max(top, ktMs(m.received_ms || m.received_at)); });
+    if (!room || !top) return;
+    ktState.seen[room] = Math.max(Number(ktState.seen[room] || 0), top);
+    ktWrite(KT_SEEN_KEY, ktState.seen);
+  }
+
+  function ktApi(path, options) {
+    var cfg = loadBrainCfg(), opts = options || {};
+    var headers = { "Accept": "application/json" };
+    officeAuthHeaders(headers);
+    if (opts.body != null) headers["Content-Type"] = "application/json";
+    opts.headers = headers;
+    opts.cache = "no-store";
+    return fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + path, opts, KT_TIMEOUT_MS).then(function (resp) {
+      return resp.text().then(function (raw) {
+        var json = null;
+        try { json = raw ? JSON.parse(raw) : null; } catch (e) {}
+        if (!resp.ok || !json || json.ok === false) {
+          if (resp.status === 401) throw new Error("오피스 세션이 만료됐습니다 · 새로고침 후 다시 로그인해 주세요");
+          throw new Error((json && (json.message || json.error)) || ("서버 응답 " + resp.status));
+        }
+        return json;
+      });
+    });
+  }
+
+  function ktLoad(opts) {
+    if (!isUnlocked()) return;
+    var force = !!(opts && opts.forceRoom);
+    ktState.loading = true;
+    if (!ktState.status) ktPaint();
+    return ktApi("/api/office/kakao/status")
+      .then(function (st) { ktState.status = st; return ktApi("/api/office/kakao/inbox?limit=200"); })
+      .then(function (res) {
+        ktState.messages = Array.isArray(res.messages) ? res.messages : [];
+        ktState.loadedAt = hhmm();
+        ktState.error = "";
+        ktState.loading = false;
+        if (!ktState.room) {
+          var rows = ktRoomRows(), pick = ktState.fav[0] || (rows.length ? rows[0].room : "");
+          if (pick && !isMobile) ktState.room = pick;
+        }
+        ktPaint();
+        if (ktState.room && (force || !ktState.roomMessages.length)) ktLoadRoom(ktState.room);
+        else if (ktState.room && (!isMobile || ktState.mobileOpen)) ktMarkSeen(ktState.room);
+      })
+      .catch(function (err) {
+        ktState.loading = false;
+        ktState.error = (err && err.message) || "카톡 브릿지에 연결하지 못했습니다";
+        ktPaint();
+      });
+  }
+
+  function ktLoadRoom(room) {
+    if (!room) return;
+    ktState.room = room;
+    ktState.roomLoading = true;
+    ktPaint();
+    return ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=200")
+      .then(function (res) {
+        if (ktState.room !== room) return;
+        ktState.roomMessages = Array.isArray(res.messages) ? res.messages : [];
+        ktState.roomLoading = false;
+        ktState.error = "";
+        if (!isMobile || ktState.mobileOpen) ktMarkSeen(room);
+        ktPaint();
+        ktScrollThread(true);
+      })
+      .catch(function (err) {
+        if (ktState.room !== room) return;
+        ktState.roomLoading = false;
+        ktState.error = (err && err.message) || "대화를 불러오지 못했습니다";
+        ktPaint();
+      });
+  }
+
+  function ktSend(raw) {
+    var msg = String(raw || "").trim(), room = ktState.room;
+    if (!room) { pushToast("💬 먼저 카톡방을 골라 주세요"); return; }
+    if (!msg) return;
+    var btn = document.getElementById("kt-send");
+    if (btn) { btn.disabled = true; btn.textContent = "…"; }
+    ktApi("/api/office/kakao/send", { method: "POST", body: JSON.stringify({ room: room, msg: msg }) })
+      .then(function (res) {
+        ktState.sent.push({ id: res.id || "out-" + Date.now(), room: room, msg: msg, ms: Date.now() });
+        ktState.sent = ktState.sent.slice(-200);
+        ktWrite(KT_SENT_KEY, ktState.sent);
+        var input = document.getElementById("kt-input");
+        if (input) input.value = "";
+        ktState.error = "";
+        ktPaint();
+        ktScrollThread(true);
+        pushToast("💬 " + room + " · 발송을 예약했습니다");
+        setTimeout(function () { if (isUnlocked()) ktApi("/api/office/kakao/status").then(function (st) { ktState.status = st; ktPaint(); }).catch(function () {}); }, 2500);
+      })
+      .catch(function (err) { pushToast("❌ " + String((err && err.message) || "전송 예약에 실패했습니다").slice(0, 90)); })
+      .then(function () { var b = document.getElementById("kt-send"); if (b) { b.disabled = !ktState.room; b.textContent = "전송"; } });
+  }
+
+  function ktToggleFav() {
+    var room = ktState.room;
+    if (!room) return;
+    var i = ktState.fav.indexOf(room);
+    if (i >= 0) ktState.fav.splice(i, 1); else ktState.fav.unshift(room);
+    ktState.fav = ktState.fav.slice(0, 20);
+    ktWrite(KT_FAV_KEY, ktState.fav);
+    ktPaint();
+    pushToast(i >= 0 ? "⭐ 즐겨찾기에서 뺐습니다" : "⭐ 즐겨찾기 맨 위에 고정했습니다");
+  }
+
+  function ktSummarize() {
+    var room = ktState.room;
+    if (!room || ktState.summaryBusy) return;
+    var items = ktTimeline();
+    if (!items.length) { pushToast("요약할 대화가 없습니다"); return; }
+    var lines = [], used = 0;
+    for (var i = items.length - 1; i >= 0; i--) {
+      var line = (items[i].dir === "out" ? "나" : items[i].sender) + ": " + String(items[i].text).replace(/\s+/g, " " ).slice(0, 200);
+      if (used + line.length > 5200) break;
+      lines.unshift(line); used += line.length + 1;
+    }
+    ktState.summaryBusy = true;
+    ktPaint();
+    var cfg = loadBrainCfg(), headers = { "Content-Type": "application/json" };
+    officeAuthHeaders(headers);
+    fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/chat", {
+      method: "POST", headers: headers, cache: "no-store",
+      body: JSON.stringify({
+        message: "카카오톡 방 '" + room + "'의 최근 대화를 정리해 주세요. ① 무슨 이야기인지 2~3줄 ② 내가 답해야 할 것 ③ 일정·할 일이 있으면 날짜와 함께. 대화에 없는 내용은 지어내지 마세요.\n\n[대화]\n" + lines.join("\n"),
+        history: [], mode: "chat", round: 1, stream: false, use_search: false, use_obsidian: false
+      })
+    }, KT_SUM_TIMEOUT_MS).then(function (resp) {
+      return resp.json().then(function (j) {
+        if (!resp.ok || !j || j.ok === false) throw new Error((j && (j.message || j.error)) || "요약 서버 응답 " + resp.status);
+        return j;
+      });
+    }).then(function (j) {
+      var replies = Array.isArray(j.replies) ? j.replies : [];
+      var last = replies.length ? replies[replies.length - 1] : null;
+      if (!last || !last.text) throw new Error("요약 결과가 비어 있습니다");
+      ktState.summary[room] = { text: String(last.text), at: Date.now(), count: items.length, model: last.model || last.name || "" };
+      ktWrite(KT_SUM_KEY, ktState.summary);
+      ktState.summaryBusy = false;
+      ktPaint();
+      pushToast("✦ 방 요약을 만들었습니다");
+    }).catch(function (err) {
+      ktState.summaryBusy = false;
+      ktPaint();
+      pushToast("❌ " + String((err && err.message) || "요약하지 못했습니다").slice(0, 90));
+    });
+  }
+
+  function bindKakaoEvents() {
+    var shell = document.getElementById("kt-shell");
+    if (!shell) return;
+    shell.addEventListener("click", function (ev) {
+      var t = ev.target;
+      var roomBtn = t && t.closest ? t.closest("[data-kt-room]") : null;
+      if (roomBtn) { ktState.mobileOpen = true; ktLoadRoom(roomBtn.getAttribute("data-kt-room")); blip(760, 0.04); return; }
+      if (t.closest("#kt-back")) { ktState.mobileOpen = false; ktPaint(); return; }
+      if (t.closest("#kt-star")) { ktToggleFav(); return; }
+      if (t.closest("#kt-sum-btn")) { ktSummarize(); return; }
+      if (t.closest("#kt-sum-clear")) { delete ktState.summary[ktState.room]; ktWrite(KT_SUM_KEY, ktState.summary); ktPaint(); return; }
+      if (t.closest("#kt-refresh")) { ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
+      if (t.closest("#kt-close")) { showScreen("dashboard"); return; }
+    });
+    var search = document.getElementById("kt-search");
+    if (search) search.addEventListener("input", function () {
+      ktState.query = search.value;
+      var box = document.getElementById("kt-rooms");
+      if (box) box.innerHTML = ktRoomsHTML();
+    });
+    var form = document.getElementById("kt-form");
+    if (form) form.addEventListener("submit", function (ev) { ev.preventDefault(); var inp = document.getElementById("kt-input"); ktSend(inp ? inp.value : ""); });
+    var input = document.getElementById("kt-input");
+    if (input) input.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
+      ev.preventDefault(); ktSend(input.value);
+    });
+  }
+
+  /* 카톡 화면이 열려 있을 때만 20초마다 조용히 갱신한다(선점 엔드포인트는 부르지 않음). */
+  function ktStartPolling() {
+    if (ktState.timer) return;
+    ktState.timer = setInterval(function () {
+      if (document.hidden || !isUnlocked()) return;
+      if (document.documentElement.dataset.view !== "kakao") return;
+      ktLoad({ forceRoom: !!ktState.room });
+    }, KT_POLL_MS);
+  }
+
+  function ktOpen() {
+    ktStartPolling();
+    if (ktState.status && ktState.messages.length) { ktPaint(); if (ktState.room) ktLoadRoom(ktState.room); return; }
+    ktLoad();
+  }
+
   function renderPanel() {
     if (!sel) {
       panelBody.innerHTML = '<p class="p-empty">방이나 비서를 누르면 상세 정보가 여기에 표시됩니다.</p>';
@@ -4054,6 +4485,9 @@
     } else if (sel.type === "groupchat") {
       panelBody.innerHTML = groupChatHTML();
       bindGroupChatEvents();
+    } else if (sel.type === "kakao") {
+      panelBody.innerHTML = kakaoHTML();
+      bindKakaoEvents();
     } else if (sel.type === "selfdev") {
       panelBody.innerHTML = selfdevHTML();
       bindSelfdevPanelEvents();
@@ -4062,10 +4496,10 @@
     }
     bindTaskRows(panelBody);
     /* 브레인 자문실만 대화 영역을 스크롤시키고 입력바를 아래에 고정한다(M-4) */
-    panelBody.classList.toggle("b-panel", sel.type === "brain");
+    panelBody.classList.toggle("b-panel", sel.type === "brain" || sel.type === "kakao");
     var close = document.getElementById("p-close");
     if (close) close.addEventListener("click", function () { closePanel(); });
-    if (isMobile && sel.type !== "brain" && sel.type !== "groupchat") panel.scrollTop = 0;
+    if (isMobile && sel.type !== "brain" && sel.type !== "groupchat" && sel.type !== "kakao") panel.scrollTop = 0;
   }
 
   var gcRedirecting = false;
@@ -4188,6 +4622,8 @@
     if (panel.hidden && !panel.classList.contains("open")) return;
     /* 피클 대화 화면 자체는 ESC로 닫지 않는다(상단 탭으로 이동) — 다른 패널만 닫힌다 */
     if (sel && sel.type === "groupchat" && document.documentElement.dataset.view === "chat") return;
+    /* 카톡 화면은 ESC로 대시보드로 돌아간다 */
+    if (document.documentElement.dataset.view === "kakao") { showScreen("dashboard"); return; }
     var t = ev.target;
     var editing = t && t !== panel && panel.contains(t) &&
       (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
@@ -4213,8 +4649,10 @@
   function showScreen(name){
     var root=document.documentElement;
     root.dataset.view=name==="chat"?"chat":name==="news"?"news":"dash";
+    if(name==="kakao")root.dataset.view="kakao";
     document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-screen")===name);});
     if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});var gi=document.getElementById("gc-input");if(gi)setTimeout(function(){gi.focus();},30);else if(input)input.focus();}
+    else if(name==="kakao"){if(!(sel&&sel.type==="kakao"))openPanel({type:"kakao",id:"kakao"});ktOpen();}
     else if(!panel.hidden||panel.classList.contains("open"))closePanel();
     if(stage)stage.classList.remove("expanded");
     if(workHome)workHome.hidden=name!=="dashboard";
