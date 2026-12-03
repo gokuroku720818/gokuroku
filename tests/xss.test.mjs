@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   scanHtmlSinks, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES,
+  CSS_URL_PROPS, CSS_URL_PROP_NAMES, DOM_WRITE_RULES,
 } from "./lib/html-sink-scan.mjs";
 
 /* Round 5 — XSS·DOM 주입 전수 검사.
@@ -197,6 +198,20 @@ test("검사기는 URL·핸들러·cssText 주입을 실제로 잡아낸다", ()
     ["data:text/html 리터럴", 'function f(el) { el.setAttribute("src", "data:text/html,<script>alert(1)</script>"); }', 1],
     ["CSS url() 리터럴", 'function f(el) { el.style.cssText = "background: url(javascript:alert(1))"; }', 1],
     ["srcdoc", 'function f(fr, u) { fr.setAttribute("srcdoc", u); }', 1],
+    /* Round 7 — 네임스페이스 속성·이미지 스타일도 같은 규칙을 지난다 */
+    ["setAttributeNS xlink:href 에 원본 값", 'function f(el, u) { el.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", u); }', 1],
+    ["setAttributeNS onclick", 'function f(el, u) { el.setAttributeNS(null, "onclick", u); }', 1],
+    ["setAttributeNS 동적 이름", 'function f(el, k, u) { el.setAttributeNS(null, k, u); }', 1],
+    ["setAttributeNS 안전한 href", 'function f(el, u) { el.setAttributeNS(null, "href", safeUrl(u)); }', 0],
+    ["style.backgroundImage 에 원본 값", 'function f(el, u) { el.style.backgroundImage = u; }', 1],
+    ["style.background 에 원본 값", 'function f(el, u) { el.style.background = u; }', 1],
+    ["style.backgroundImage 의 javascript: url", 'function f(el) { el.style.backgroundImage = "url(javascript:alert(1))"; }', 1],
+    ["style.backgroundImage 의 safeUrl 조합", 'function f(el, u) { el.style.backgroundImage = "url(" + safeUrl(u) + ")"; }', 0],
+    ["style.setProperty(background-image) 원본 값", 'function f(el, u) { el.style.setProperty("background-image", u); }', 1],
+    ["style.setProperty(background) url() 리터럴", 'function f(el) { el.style.setProperty("background", "url(https://e.example/x.png)"); }', 1],
+    ["style.setProperty 동적 이름", 'function f(el, k, u) { el.style.setProperty(k, u); }', 1],
+    ["style.setProperty(--cmd-h) 계산값", 'function f(el) { el.style.setProperty("--cmd-h", Math.round(el.y) + "px"); }', 0],
+    ["style.setProperty(color) 원본 값", 'function f(el, u) { el.style.setProperty("color", u); }', 0],
     ["safeUrl 을 거친 href", 'function f(el, u) { el.setAttribute("href", safeUrl(u)); }', 0],
     ["고정 링크 리터럴", 'function f(el) { el.setAttribute("href", "#"); }', 0],
     ["aria 속성", 'function f(el, u) { el.setAttribute("aria-label", u); }', 0],
@@ -209,6 +224,31 @@ test("검사기는 URL·핸들러·cssText 주입을 실제로 잡아낸다", ()
     assert.equal(result.violations.length, expected,
       `${label}: 위반 ${result.violations.length}건 (기대 ${expected}) — ${result.violations.map(v => v.message).join(" / ")}`);
   }
+});
+
+test("Round 7 — 네임스페이스 속성·이미지 스타일 규칙표가 앱 전체에 적용된다", () => {
+  /* 앱은 아직 이 API 를 쓰지 않는다. 쓰게 되면 위 전수 검사가 자동으로 잡는다. */
+  assert.doesNotMatch(app, /setAttributeNS\s*\(/, "setAttributeNS 를 쓰면 규칙표 검사를 통과해야 합니다");
+  /* 규칙표가 이미지 계열 스타일마다 css 검사를 두는지 직접 확인한다. */
+  for (const prop of CSS_URL_PROPS) {
+    const rule = DOM_WRITE_RULES.property.find(r => r.test(prop, "style"));
+    assert.ok(rule, `.style.${prop} 쓰기가 규칙표에 없습니다`);
+    assert.equal(rule.mode, "css", `.style.${prop} 는 css 모드로 검사해야 합니다`);
+  }
+  /* dataset·classList 는 값이 아니라 기술자라 검사 대상이 아니다(SAFE_OWNERS). */
+  assert.equal(scanHtmlSinks('function f(box, u) { box.dataset.backgroundImage = u; }').violations.length, 0);
+  const raw = scanHtmlSinks("function f(el, u) { el.style.backgroundImage = u; }");
+  assert.equal(raw.violations.length, 1, "style.backgroundImage 의 원본 대입을 잡지 못했습니다");
+  /* setProperty 는 리터럴 이름 + URL 을 싣지 않는 스타일만 쓴다(--cmd-h, --chrome-h). */
+  const props = [...app.matchAll(/\.style\.setProperty\(\s*["']([^"']+)["']/g)].map(m => m[1]);
+  assert.ok(props.length >= 2, `style.setProperty 호출이 ${props.length}곳뿐입니다`);
+  for (const name of props) {
+    assert.ok(!CSS_URL_PROP_NAMES.includes(name.toLowerCase()), `URL 을 실을 수 있는 스타일을 setProperty 로 넣습니다: ${name}`);
+  }
+  assert.ok(CSS_URL_PROP_NAMES.includes("background-image") && CSS_URL_PROP_NAMES.includes("background"));
+  /* 새 이름을 규칙표에만 넣고 setProperty 표에 빠뜨리면 여기서 걸린다. */
+  assert.equal(CSS_URL_PROPS.map(n => n.replace(/[A-Z]/g, c => "-" + c.toLowerCase())).sort().join(","),
+    CSS_URL_PROP_NAMES.slice().sort().join(","), "style 프로퍼티 표와 setProperty 이름 표가 어긋났습니다");
 });
 
 test("실제 앱의 URL 쓰기는 safeUrl·blob URL 로만 이루어진다", () => {

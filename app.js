@@ -4133,12 +4133,14 @@
     query: "", mobileOpen: false,
     fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
     sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
-    summaryBusy: false, timer: 0, waking: false
+    summaryBusy: false, timer: 0, waking: false,
+    sending: false  /* 예약 요청이 끝나기 전에 Enter 를 또 눌러도 같은 메시지가 두 번 가지 않게 */
   };
 
   /* ✨ 답장 초안 · 📌 할 일 추출 — 서버는 초안/후보만 만들고 발송은 절대 하지 않는다.
      replies 칩은 입력창에 텍스트만 채우고, todos 는 사용자가 고른 담당으로 작업함에 등록한다. */
-  var ktDraft = { replies: [], todos: [], busy: "", error: "", failed: "", target: {}, registered: {} };
+  /* picked — 마지막에 입력창에 채운 초안 번호. 칩에 표시해 두어 어떤 후보가 들어갔는지 바로 보인다. */
+  var ktDraft = { replies: [], todos: [], busy: "", error: "", failed: "", target: {}, registered: {}, picked: -1 };
 
   /* 예전 버전은 발신 기록에 상태가 없었다. 최근 것만 '발송 예약'으로 살리고,
      오래된 기록은 서버 발신 이력(/api/office/kakao/outbox)이 대신한다. */
@@ -4367,7 +4369,8 @@
       html += '<article class="kt-draft-card"><header><strong>✨ 답장 초안</strong><span>칩을 누르면 입력창에 채워집니다 · 전송은 직접</span>' +
         '<button type="button" class="kt-draft-x" data-kt-draft-close="replies" aria-label="답장 초안 닫기">✕</button></header><div class="kt-chips">';
       d.replies.forEach(function (r, i) {
-        html += '<button type="button" class="kt-chip-reply" data-kt-reply="' + i + '"><b>' + esc(r.label) + "</b><span>" + esc(r.text) + "</span></button>";
+        var picked = d.picked === i;
+        html += '<button type="button" class="kt-chip-reply' + (picked ? " is-picked" : "") + '" data-kt-reply="' + i + '" aria-pressed="' + (picked ? "true" : "false") + '"><b>' + esc(r.label) + (picked ? " · 입력창에 넣음" : "") + "</b><span>" + esc(r.text) + "</span></button>";
       });
       html += "</div></article>";
     }
@@ -4494,7 +4497,7 @@
     if (shell) shell.classList.toggle("kt-open", !!ktState.room && (!!ktState.mobileOpen || !isMobile));
     var input = document.getElementById("kt-input"), send = document.getElementById("kt-send"), sumBtn = document.getElementById("kt-sum-btn");
     if (input) { input.disabled = !ktState.room; input.placeholder = ktState.room ? ktState.room + "에 보낼 메시지" : "방을 고르면 보낼 수 있습니다"; }
-    if (send) send.disabled = !ktState.room;
+    if (send) { send.disabled = !ktState.room || ktState.sending; send.textContent = ktState.sending ? "…" : "전송"; }
     if (sumBtn) sumBtn.disabled = !ktState.room;
     var sugBtn = document.getElementById("kt-suggest-btn"), todoBtn = document.getElementById("kt-todo-btn");
     if (sugBtn) sugBtn.disabled = !ktState.room || !!ktDraft.busy;
@@ -4705,6 +4708,9 @@
     var msg = String(raw || "").trim(), room = ktState.room;
     if (!room) { pushToast("💬 먼저 카톡방을 골라 주세요"); return; }
     if (!msg) return;
+    /* 응답 전에 Enter 가 한 번 더 들어오면 같은 메시지가 두 번 예약된다 — 첫 요청이 끝날 때까지 막는다. */
+    if (ktState.sending) return;
+    ktState.sending = true;
     var btn = document.getElementById("kt-send");
     if (btn) { btn.disabled = true; btn.textContent = "…"; }
     ktApi("/api/office/kakao/send", { method: "POST", body: JSON.stringify({ room: room, msg: msg }) })
@@ -4730,7 +4736,11 @@
         }, 2500);
       })
       .catch(function (err) { pushToast("❌ " + ktErrText(err, "전송 예약에 실패했습니다").slice(0, 90)); })
-      .then(function () { var b = document.getElementById("kt-send"); if (b) { b.disabled = !ktState.room; b.textContent = "전송"; } });
+      .then(function () {
+        ktState.sending = false;
+        var b = document.getElementById("kt-send");
+        if (b) { b.disabled = !ktState.room; b.textContent = "전송"; }
+      });
   }
 
   function ktToggleFav() {
@@ -4806,7 +4816,7 @@
   function ktSuggestReplies() {
     var room = ktState.room;
     if (!room || ktDraft.busy) return;
-    ktDraft.replies = []; ktDraft.error = ""; ktDraft.failed = ""; ktDraft.busy = "replies";
+    ktDraft.replies = []; ktDraft.error = ""; ktDraft.failed = ""; ktDraft.picked = -1; ktDraft.busy = "replies";
     ktPaint();
     ktApi("/api/office/kakao/suggest-replies", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
       .then(function (res) {
@@ -4833,6 +4843,8 @@
     input.value = String(r.text || "");
     input.focus();
     try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+    ktDraft.picked = index;
+    ktPaintDraft();
     pushToast("✍️ 입력창에 채웠어요 · 확인하고 직접 전송하세요");
     blip(760, 0.04);
   }

@@ -111,6 +111,21 @@ test("✨ 답장 초안은 후보만 받아 입력창에 채우고 절대 자동
   assert.match(css, /\.kt-chip-reply \{/);
   /* 초안 카드가 대화창을 다 먹지 않게 전체 높이를 묶고, 그 안에서 스크롤한다 */
   assert.match(css, /\.kt-draft \{[^}]*max-height: 40vh; overflow-y: auto/);
+  /* 고른 후보가 어느 칩인지 화면에 남는다 */
+  assert.match(app, /is-picked/, "채운 초안 칩 표시");
+  assert.match(css, /\.kt-chip-reply\.is-picked \{/);
+});
+
+test("전송 버튼을 연타해도 같은 메시지가 두 번 예약되지 않는다", () => {
+  assert.match(app, /sending: false/, "전송 중 상태를 들고 있어야 합니다");
+  const send = app.slice(app.indexOf("function ktSend"), app.indexOf("function ktToggleFav"));
+  const guard = send.indexOf("if (ktState.sending) return;");
+  assert.ok(guard >= 0, "전송 중 재진입을 막는 가드가 없습니다");
+  assert.ok(send.indexOf("ktState.sending = true") > guard, "가드 뒤에서 전송 중으로 표시해야 합니다");
+  assert.match(send, /ktState\.sending = false/, "응답이 오면 다시 보낼 수 있어야 합니다");
+  const paint = app.slice(app.indexOf("function ktPaint()"), app.indexOf("function ktScrollThread"));
+  assert.match(paint, /send\.disabled = !ktState\.room \|\| ktState\.sending/, "전송 중에는 버튼을 잠그고");
+  assert.match(paint, /send\.textContent = ktState\.sending \? "…" : "전송"/, "진행 중임을 버튼에 보여 줍니다");
 });
 
 test("📌 할 일 추출은 담당 4종(자비스/명왕서브봇/우현피클/3대장 릴레이)을 골라 작업함에 접수한다", () => {
