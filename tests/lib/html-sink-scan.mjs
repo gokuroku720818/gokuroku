@@ -369,6 +369,15 @@ export function scanHtmlSinks(src) {
   }
   for (const name of fns.keys()) if (builderRe.test(name) && name !== "setHTML") analyzeBuilder(name);
 
+  /* setHTML 을 부르는 함수 안에서 지역 변수로 HTML 을 모으는 경우(`var h = ""; h += ...;
+     setHTML(el, h)`)도 같은 규칙으로 본다 — 빌더 이름이 *HTML 이 아니어도 검사 대상이다. */
+  const sinkFns = new Set();
+  for (const call of setHtmlCalls) {
+    const fn = enclosingFn(call.index);
+    if (fn && fn.name !== "setHTML") sinkFns.add(fn.name);
+  }
+  for (const name of sinkFns) analyzeBuilder(name);
+
   return { violations, setHtmlCalls: setHtmlCalls.length, builders: [...analyzed] };
 }
 
