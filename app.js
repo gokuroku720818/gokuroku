@@ -8313,21 +8313,216 @@
     });
   }
 
+  /* ⚙️ 정기 자동화 상태 · 🗞️ 지난 브리핑 — 개인 운영 자료라 공개 저장소가 아니라
+     비공개 옵시디언 볼트에 두고, 오피스 세션으로 인증한 백엔드에서 읽어 온다. */
+  var autos = { loaded: false, loading: false, at: 0, rows: [] };
+  var briefs = { loaded: false, loading: false, at: 0, items: [], date: "", markdown: "", busy: "", error: "" };
+  var DASH_VIEW_TIMEOUT_MS = 12000;
+  var DASH_VIEW_TTL_MS = 5 * 60 * 1000;
+
+  function dashApiUrl() {
+    var cfg = loadBrainCfg();
+    return String(cfg.apiUrl || DEFAULT_BRAIN_API).replace(/\/+$/, "");
+  }
+
+  /* "2026-12-04 05:52" · "2026-12-04T06:00:00+09:00" → "12/04 05:52" */
+  function shortWhen(value) {
+    var s = String(value || "");
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (m) return m[2] + "/" + m[3] + " " + m[4] + ":" + m[5];
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return m[2] + "/" + m[3];
+    return s ? s.slice(0, 16) : "";
+  }
+
+  function autoResultText(v) {
+    if (v === "ok") return "성공";
+    if (v === "failed") return "실패";
+    if (v === "skipped") return "건너뜀";
+    return "기록 없음";
+  }
+
+  function fetchDashJson(path, done) {
+    var headers = {};
+    officeAuthHeaders(headers);
+    fetchWithTimeout(dashApiUrl() + path, { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) { done(j || {}); })
+      .catch(function () { done(null); });
+  }
+
+  function loadAutomations(force) {
+    if (autos.loading || !isUnlocked()) return;
+    if (!force && autos.at && Date.now() - autos.at < DASH_VIEW_TTL_MS) return;
+    autos.loading = true;
+    fetchDashJson("/api/office/automations", function (j) {
+      autos.loading = false;
+      autos.at = Date.now();
+      if (j && j.ok === true && Array.isArray(j.routines)) {
+        autos.rows = j.routines;
+        autos.loaded = true;
+      }
+      paintDashboard();
+    });
+  }
+
+  function loadBriefings(force) {
+    if (briefs.loading || !isUnlocked()) return;
+    if (!force && briefs.at && Date.now() - briefs.at < DASH_VIEW_TTL_MS) return;
+    briefs.loading = true;
+    fetchDashJson("/api/office/briefings", function (j) {
+      briefs.loading = false;
+      briefs.at = Date.now();
+      if (j && j.ok === true && Array.isArray(j.items)) {
+        briefs.items = j.items.filter(function (x) { return x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date || "")); });
+        briefs.loaded = true;
+        briefs.error = "";
+        if (!briefs.date && briefs.items.length) loadBriefingDate(briefs.items[0].date);
+      } else {
+        briefs.error = "load";
+      }
+      paintBriefings();
+    });
+  }
+
+  function loadBriefingDate(date) {
+    if (!date || briefs.busy) return;
+    briefs.busy = date;
+    briefs.date = date;
+    paintBriefings();
+    fetchDashJson("/api/office/briefings?date=" + encodeURIComponent(date), function (j) {
+      briefs.busy = "";
+      if (briefs.date !== date) return;   /* 그 사이 다른 날짜를 골랐으면 늦은 응답은 버린다 */
+      briefs.markdown = j && j.ok === true && j.found ? String(j.markdown || "") : "";
+      briefs.error = j && j.ok === true ? "" : "load";
+      paintBriefings();
+    });
+  }
+
+  function briefingsHTML() {
+    var dates = "";
+    if (!briefs.items.length) {
+      var waiting = briefs.loading || (!briefs.loaded && !briefs.error);
+      var emptyText = waiting ? "불러오는 중…" : (briefs.error ? "불러오지 못했어요" : "아카이브 없음");
+      dates = '<span class="brief-none">' + emptyText + "</span>";
+    } else {
+      briefs.items.slice(0, 14).forEach(function (item) {
+        var on = item.date === briefs.date;
+        dates += '<button type="button" class="brief-day' + (on ? " is-on" : "") + '" data-brief-date="' + esc(item.date) + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+          '<b>' + esc(shortWhen(item.date)) + '</b><span>' + esc(item.date.slice(0, 4)) + '</span></button>';
+      });
+    }
+    var body;
+    if (briefs.busy) body = '<p class="dash-empty">브리핑을 불러오는 중…</p>';
+    else if (briefs.error) body = '<p class="dash-empty">브리핑을 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요</p>';
+    else if (briefs.markdown) body = '<div class="brief-md">' + mdToHTML(briefs.markdown) + "</div>";
+    else if (briefs.items.length) body = '<p class="dash-empty">이 날짜의 브리핑 본문이 비어 있습니다</p>';
+    else body = '<p class="dash-empty">아직 브리핑 아카이브가 없습니다 · 매일 08:00 브리핑이 여기에 쌓입니다</p>';
+    return { dates: dates, body: body };
+  }
+
+  function paintBriefings() {
+    var datesBox = document.getElementById("dash-brief-dates");
+    var bodyBox = document.getElementById("dash-brief-body");
+    if (!datesBox || !bodyBox) return;
+    var parts = briefingsHTML();
+    setHTML(datesBox, parts.dates);
+    setHTML(bodyBox, parts.body);
+    var tag = document.getElementById("dash-brief-tag");
+    if (tag) tag.textContent = briefs.items.length ? briefs.items.length + "일" : "—";
+    var days = datesBox.querySelectorAll("[data-brief-date]");
+    for (var i = 0; i < days.length; i++) {
+      (function (btn) {
+        btn.addEventListener("click", function () { loadBriefingDate(btn.getAttribute("data-brief-date")); });
+      })(days[i]);
+    }
+    var refresh = document.getElementById("dash-brief-refresh");
+    if (refresh && refresh.getAttribute("data-bound") !== "1") {
+      refresh.setAttribute("data-bound", "1");
+      refresh.addEventListener("click", function () {
+        var end = beginBusyButton(refresh, "…", "⟳");
+        briefs.loaded = false;
+        briefs.date = "";
+        briefs.markdown = "";
+        loadBriefings(true);
+        setTimeout(end, 400);
+      });
+    }
+  }
+
+  /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다. */
+  function runAutomation(key, name, btn) {
+    if (!key || !btn || btn.getAttribute("data-busy") === "1") return;
+    btn.setAttribute("data-busy", "1");
+    btn.disabled = true;
+    var idle = btn.textContent;
+    btn.textContent = "접수 중…";
+    postTask("[서브봇] RUN " + key, "ceo", function (ok) {
+      btn.removeAttribute("data-busy");
+      if (!ok) {
+        btn.disabled = false;
+        btn.textContent = idle;
+        pushToast("❌ 실행 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
+        return;
+      }
+      btn.textContent = "접수됨";
+      pushToast("▶ " + name + " 실행을 접수했어요 · 서브봇 워커가 처리합니다");
+      addLive("▶ 자동화 실행 접수 · " + name.slice(0, 40), "task");
+      setTimeout(function () { btn.disabled = false; btn.textContent = idle; }, 5000);
+    });
+  }
+
   function paintRoutines(rows) {
     var box = document.getElementById("dash-routine-list");
     if (!box) return;
     setHTML(box, "");
-    var list = Array.isArray(rows) ? rows : [];
+    var live = autos.loaded && autos.rows.length ? autos.rows : null;
+    var list = live || (Array.isArray(rows) ? rows : []);
     if (!list.length) { setHTML(box, '<li class="dash-empty">등록된 정기 자동화가 없습니다</li>'); return; }
     list.forEach(function (row) {
       if (!row) return;
       var on = row.state !== "paused" && row.state !== "off";
       var li = document.createElement("li");
-      setHTML(li, '<span class="nm">' + esc(row.name || "—") + '</span>' +
+      if (!live) {
+        setHTML(li, '<span class="nm">' + esc(row.name || "—") + '</span>' +
+          '<span class="sc">' + esc(row.schedule || "") + '</span>' +
+          '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>');
+        box.appendChild(li);
+        return;
+      }
+      li.className = "rt-row";
+      var hist = Array.isArray(row.history) ? row.history : [];
+      var result = String(row.last_result || "");
+      var histHTML = "";
+      if (hist.length) {
+        histHTML = '<details class="rt-hist"><summary>최근 이력 ' + esc(hist.length) + '회</summary><ol>' +
+          hist.map(function (h) {
+            var r = String((h && h.result) || "");
+            return '<li class="rt-h ' + esc(r || "unknown") + '"><span>' + esc(shortWhen(h && h.at) || "—") + '</span>' +
+              '<b>' + esc(autoResultText(r)) + '</b>' + (h && h.note ? '<em>' + esc(h.note) + '</em>' : "") + '</li>';
+          }).join("") + "</ol></details>";
+      }
+      setHTML(li, '<div class="rt-top"><span class="nm">' + esc(row.name || "—") + '</span>' +
         '<span class="sc">' + esc(row.schedule || "") + '</span>' +
-        '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span>');
+        '<span class="st ' + (on ? "on" : "paused") + '">' + (on ? "가동" : "정지") + '</span></div>' +
+        '<div class="rt-meta"><span class="rt-last ' + esc(result || "none") + '">마지막 ' + esc(shortWhen(row.last_run_at) || "기록 없음") +
+          (result ? " · " + esc(autoResultText(result)) : "") + '</span>' +
+        (row.next_run_at ? '<span class="rt-next">다음 ' + esc(shortWhen(row.next_run_at)) + '</span>' : "") + '</div>' +
+        histHTML +
+        (row.safe_run && row.run_key ? '<button type="button" class="rt-run" data-run-key="' + esc(row.run_key) + '">▶ 실행</button>' : ""));
       box.appendChild(li);
     });
+    var runs = box.querySelectorAll("[data-run-key]");
+    for (var i = 0; i < runs.length; i++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          var name = "자동화";
+          var nm = btn.parentNode && btn.parentNode.querySelector(".nm");
+          if (nm) name = nm.textContent || name;
+          runAutomation(btn.getAttribute("data-run-key"), name, btn);
+        });
+      })(runs[i]);
+    }
   }
 
 
@@ -8578,6 +8773,8 @@
     var mk = (dash && dash.market) || {};
     var tasks = (dash && Array.isArray(dash.openTasks)) ? dash.openTasks : [];
     var routines = (dash && Array.isArray(dash.routines)) ? dash.routines : [];
+    /* 정기 자동화는 비공개 볼트 스냅샷(실행 이력·다음 예정)이 있으면 그것을 쓴다. */
+    var routineRows = autos.loaded && autos.rows.length ? autos.rows : routines;
 
     var dashUpdated = (dash && dash.updatedAt) || (data && data.generatedAt ? String(data.generatedAt).slice(0, 16).replace("T", " ") : "");
     dashText("dash-updated", !data
@@ -8605,10 +8802,10 @@
       : "열린 일 없음");
 
     /* KPI 4 — 정기 자동화 */
-    var onCount = routines.filter(function (r) { return r && r.state !== "paused" && r.state !== "off"; }).length;
-    dashText("dash-routine-count", routines.length ? "가동 " + onCount + "건" : "—");
-    dashText("dash-routine-sub", routines.length
-      ? "정지 " + (routines.length - onCount) + "건 · 전체 " + routines.length + "건"
+    var onCount = routineRows.filter(function (r) { return r && r.state !== "paused" && r.state !== "off"; }).length;
+    dashText("dash-routine-count", routineRows.length ? "가동 " + onCount + "건" : "—");
+    dashText("dash-routine-sub", routineRows.length
+      ? "정지 " + (routineRows.length - onCount) + "건 · 전체 " + routineRows.length + "건"
       : "자동화 없음");
 
     /* 블로그 · 유튜브 성장 추이 */
@@ -8668,8 +8865,11 @@
 
     dashText("dash-tasks-tag", tasks.length ? tasks.length + "건" : "—");
     paintOpenTasks(tasks);
-    dashText("dash-routines-tag", routines.length ? "가동 " + onCount + "/" + routines.length : "—");
+    dashText("dash-routines-tag", routineRows.length ? "가동 " + onCount + "/" + routineRows.length : "—");
     paintRoutines(routines);
+    paintBriefings();
+    loadAutomations(false);
+    loadBriefings(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
   }
 
