@@ -1594,7 +1594,10 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
         headers: { "access-control-allow-origin": "*" },
         body: JSON.stringify({
           ok: true, room: "아내♥", message_count: 2,
-          todos: [{ title: "우유 사기", task: "집에 오는 길에 우유 사기" }]
+          todos: [
+            { title: "우유 사기", task: "집에 오는 길에 우유 사기" },
+            { title: "치과 예약", task: "치과 예약 시간 확인" }
+          ]
         })
       });
     });
@@ -1633,6 +1636,21 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
       "릴레이는 [릴레이 1단계] 접두사를 붙이고 지시문은 그대로 둡니다"
     );
     assert.equal(seen.kakao.some(i => i.method === "POST" && /\/api\/office\/kakao\/send/.test(i.url)), false, "할 일 등록도 카톡을 보내지 않습니다");
+
+    /* 단독 담당(🍊 명왕서브봇)을 골라도 그 담당 접두사로 접수된다 */
+    await page.selectOption("[data-kt-todo-target='1']", "subbot");
+    await page.click("[data-kt-todo-add='1']");
+    await page.waitForFunction(() => document.querySelectorAll(".kt-todo.is-done").length === 2);
+    assert.ok(
+      await until(() => seen.post.some(item => String(item.body.task || "") === "[서브봇] 치과 예약 시간 확인")),
+      "[서브봇] 접두사로 작업함에 접수되지 않았습니다"
+    );
+    assert.ok(
+      await until(() => seen.post.every(item => !String(item.body.task || "").includes("undefined"))),
+      "담당 값이 작업 지시문에 새지 않아야 합니다"
+    );
+    /* 접수 토스트도 고른 담당에 맞게 나온다 */
+    assert.match(await page.locator("#toast").textContent(), /명왕서브봇/, "토스트에 고른 담당 이름");
 
     /* 다른 방으로 옮기면 초안·할 일 패널은 비워진다 */
     await page.click('[data-kt-room="친가"]');

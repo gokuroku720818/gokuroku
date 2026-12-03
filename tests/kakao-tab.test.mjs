@@ -112,16 +112,44 @@ test("✨ 답장 초안은 후보만 받아 입력창에 채우고 절대 자동
   assert.match(css, /\.kt-draft \{[^}]*max-height: 40vh; overflow-y: auto/);
 });
 
-test("📌 할 일 추출은 담당(자비스/3대장 릴레이)을 골라 기존 작업함 경로로 접수한다", () => {
+test("📌 할 일 추출은 담당 4종(자비스/명왕서브봇/우현피클/3대장 릴레이)을 골라 작업함에 접수한다", () => {
   assert.match(app, /id="kt-todo-btn"/);
   assert.match(app, /\/api\/office\/kakao\/extract-todos/);
   assert.match(app, /function ktExtractTodos/);
   assert.match(app, /data-kt-todo-target/, "행별 담당 선택");
-  assert.match(app, /value="relay"[^>]*>\uD83D\uDD04 3대장 릴레이/, "릴레이 선택지");
+
+  /* 담당 4종 — 값은 AGENT_ROOM_PREFIX 키와 같다 */
+  const targets = app.slice(app.indexOf("var KT_TODO_TARGETS"), app.indexOf("var KT_TODO_TARGET_DEFAULT"));
+  [
+    ["jarvis", "🤖 자비스"],
+    ["subbot", "🍊 명왕서브봇"],
+    ["uwon", "🩷 우현피클"],
+    ["relay", "🔄 3대장 릴레이"]
+  ].forEach(([key, label]) => {
+    assert.match(targets, new RegExp(`key: "${key}"[^}]*label: "${label}"`), `${label} 선택지`);
+  });
+  assert.equal((targets.match(/key: "/g) || []).length, 4, "담당은 4종입니다");
+  /* 셀렉트 옵션은 그 4종 목록에서 그려진다 */
+  const card = app.slice(app.indexOf("function ktDraftHTML"), app.indexOf("function ktPaintDraft"));
+  assert.match(card, /KT_TODO_TARGETS\.map\(function \(o\)/, "셀렉트 옵션은 4종 목록에서 생성");
+  assert.match(card, /value="' \+ o\.key \+ '"/, "옵션 값은 담당 키");
+  assert.match(card, /ktTodoTarget\(d\.target\[t\.task\]\)/, "행별 선택을 상태에서 되살린다");
   assert.match(app, /\u2705 접수됨/, "접수된 행은 완료 표시");
+
+  /* 접수는 기존 작업함 경로(postTask)를 그대로 쓰고, 접두사는 AGENT_ROOM_PREFIX 한 곳에서 가져온다 */
+  const prefixes = app.slice(app.indexOf("var AGENT_ROOM_PREFIX"), app.indexOf("var RELAY_TARGET_HINT"));
+  assert.match(prefixes, /subbot: SERVANT_TAG \+ " "/, "[서브봇] 접두사");
+  assert.match(prefixes, /uwon: PARTNER_TAG \+ " "/, "[우현피클] 접두사");
+  assert.match(prefixes, /jarvis: ""/, "자비스는 접두사 없음");
   const add = app.slice(app.indexOf("function ktAddTodo"), app.indexOf("function bindKakaoEvents"));
   assert.match(add, /postTask\(text, "ceo"/, "Apps Script 작업함 등록 경로를 그대로 재사용합니다");
-  assert.match(add, /RELAY_PREFIX \+ " "/, "릴레이는 [릴레이 1단계: 서브봇→우현피클→자비스] 접두사를 붙입니다");
+  assert.match(add, /AGENT_ROOM_PREFIX\[pick\.key\] \+ t\.task/, "담당별 접두사를 붙입니다");
+  assert.match(add, /pick\.toast/, "토스트 문구도 고른 담당에 맞게");
+  assert.match(add, /pick\.live \+ " 작업함 접수/, "실시간 로그도 고른 담당 이름으로");
+
+  /* 다시 그려져도 선택이 유지된다 — change 이벤트도 4종을 기억한다 */
+  const change = app.slice(app.indexOf('shell.addEventListener("change"'), app.indexOf('var form = document.getElementById("kt-form")'));
+  assert.match(change, /ktTodoTarget\(picker\.value\)\.key/, "change 이벤트는 4종 담당을 그대로 기억");
   assert.match(css, /\.kt-tools \{/);
   assert.match(css, /\.kt-todo-add \{/);
 });

@@ -68,6 +68,21 @@
     "이번 주 블로그 글감 3개 조사하고 초안까지 마감해줘",
     "새 노트북 살까? 예산 150만원 기준으로 비교 검토해줘"
   ];
+  /* 📌 카톡 `할 일 추출` 의 담당 선택지 — 값은 AGENT_ROOM_PREFIX 키와 1:1로 맞춘다.
+     자비스는 접두사 없이, 서브봇·우현피클·3대장 릴레이는 각자의 기존 접두사로 작업함에 들어간다. */
+  var KT_TODO_TARGETS = [
+    { key: "jarvis", label: "🤖 자비스", live: "🤖 자비스", toast: "📋 작업함에 접수했어요 · 자비스가 처리합니다" },
+    { key: "subbot", label: "🍊 명왕서브봇", live: "🍊 명왕서브봇", toast: "🍊 명왕서브봇에게 접수했어요 · 서브폰 워커가 처리합니다" },
+    { key: "uwon", label: "🩷 우현피클", live: "🩷 우현피클", toast: "🩷 우현피클에게 접수했어요 · 우현피클이 처리합니다" },
+    { key: "relay", label: "🔄 3대장 릴레이", live: "🔄 3대장 릴레이", toast: "🔄 3대장 릴레이로 접수했어요 · 1단계 서브봇부터 시작합니다" }
+  ];
+  var KT_TODO_TARGET_DEFAULT = "jarvis";
+  function ktTodoTarget(key) {
+    for (var i = 0; i < KT_TODO_TARGETS.length; i++) {
+      if (KT_TODO_TARGETS[i].key === key) return KT_TODO_TARGETS[i];
+    }
+    return KT_TODO_TARGETS[0];
+  }
 
   var $ = function (id) { return document.getElementById(id); };
   var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
@@ -4295,11 +4310,13 @@
       html += '<ul class="kt-todos">';
       d.todos.forEach(function (t, i) {
         var done = !!d.registered[t.task];
-        var target = d.target[t.task] || "jarvis";
+        var target = ktTodoTarget(d.target[t.task]).key;
+        var options = KT_TODO_TARGETS.map(function (o) {
+          return '<option value="' + o.key + '"' + (target === o.key ? " selected" : "") + '>' + o.label + '</option>';
+        }).join("");
         html += '<li class="kt-todo' + (done ? " is-done" : "") + '"><div class="kt-todo-main"><strong>' + esc(t.title) + "</strong><span>" + esc(t.task) + "</span></div>" +
           '<div class="kt-todo-acts"><select data-kt-todo-target="' + i + '" aria-label="작업함 담당"' + (done ? " disabled" : "") + '>' +
-          '<option value="jarvis"' + (target === "jarvis" ? " selected" : "") + '>🤖 자비스</option>' +
-          '<option value="relay"' + (target === "relay" ? " selected" : "") + '>🔄 3대장 릴레이</option></select>' +
+          options + "</select>" +
           '<button type="button" class="kt-todo-add" data-kt-todo-add="' + i + '"' + (done || d.busy === "todo:" + i ? " disabled" : "") + '>' +
           (done ? "✅ 접수됨" : d.busy === "todo:" + i ? "등록 중…" : "작업함 등록") + "</button></div></li>";
       });
@@ -4717,12 +4734,13 @@
   }
 
   /* 할 일 → 기존 작업함 등록 경로(postTask, Apps Script doPost)를 그대로 재쓴다.
-     🔄 3대장 릴레이는 RELAY_PREFIX 를 붙여 1단계 서브봇이 집어 가게 한다. */
+     담당별 접두사는 AGENT_ROOM_PREFIX 한 곳에서 가져온다 — 자비스는 없음, 서브봇 [서브봇],
+     우현피클 [우현피클], 3대장 릴레이는 [릴레이 1단계: 서브봇→우현피클→자비스]. */
   function ktAddTodo(index) {
     var t = ktDraft.todos[index];
     if (!t || !t.task || ktDraft.registered[t.task] || ktDraft.busy) return;
-    var target = ktDraft.target[t.task] === "relay" ? "relay" : "jarvis";
-    var text = (target === "relay" ? RELAY_PREFIX + " " : "") + t.task;
+    var pick = ktTodoTarget(ktDraft.target[t.task]);
+    var text = AGENT_ROOM_PREFIX[pick.key] + t.task;
     ktDraft.busy = "todo:" + index;
     ktPaint();
     postTask(text, "ceo", function (ok) {
@@ -4732,12 +4750,12 @@
         ktPaint();
         return;
       }
-      ktDraft.registered[t.task] = target;
+      ktDraft.registered[t.task] = pick.key;
       ktPaint();
       loadTasks();
       setTimeout(function () { loadTasks(); }, 4000);
-      pushToast(target === "relay" ? "🔄 3대장 릴레이로 접수했어요 · 1단계 서브봇부터 시작합니다" : "📋 작업함에 접수했어요 · 자비스가 처리합니다");
-      addLive((target === "relay" ? "🔄 3대장 릴레이" : "🤖 자비스") + " 작업함 접수 · " + String(t.title || t.task).slice(0, 40), "task");
+      pushToast(pick.toast);
+      addLive(pick.live + " 작업함 접수 · " + String(t.title || t.task).slice(0, 40), "task");
     });
   }
 
@@ -4775,7 +4793,7 @@
       var picker = ev.target && ev.target.closest ? ev.target.closest("[data-kt-todo-target]") : null;
       if (!picker) return;
       var item = ktDraft.todos[Number(picker.getAttribute("data-kt-todo-target"))];
-      if (item) ktDraft.target[item.task] = picker.value === "relay" ? "relay" : "jarvis";
+      if (item) ktDraft.target[item.task] = ktTodoTarget(picker.value).key;
     });
     var form = document.getElementById("kt-form");
     if (form) form.addEventListener("submit", function (ev) { ev.preventDefault(); var inp = document.getElementById("kt-input"); ktSend(inp ? inp.value : ""); });
