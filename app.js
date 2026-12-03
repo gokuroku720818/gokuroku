@@ -4053,6 +4053,7 @@
   var KT_WAKE_TIMEOUT_MS = 12000;   /* 첫 시도 — 잠든 Render를 깨우는 데는 짧다 */
   var KT_WAKE_WAIT_MS = 45000;      /* 두 번째 시도 — 깨는 중인 서버를 기다린다 */
   var KT_SUM_TIMEOUT_MS = 90000;
+  var KT_DRAFT_TIMEOUT_MS = 60000;  /* 초안·할 일 추출 — 잠든 Render를 깨우고 모델이 답할 때까지 */
 
   function ktRead(key, fallback) {
     try {
@@ -4071,6 +4072,10 @@
     sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
     summaryBusy: false, timer: 0, waking: false
   };
+
+  /* ✨ 답장 초안 · 📌 할 일 추출 — 서버는 초안/후보만 만들고 발송은 절대 하지 않는다.
+     replies 칩은 입력창에 텍스트만 채우고, todos 는 사용자가 고른 담당으로 작업함에 등록한다. */
+  var ktDraft = { replies: [], todos: [], busy: "", error: "", target: {}, registered: {} };
 
   /* 예전 버전은 발신 기록에 상태가 없었다. 최근 것만 '발송 예약'으로 살리고,
      오래된 기록은 서버 발신 이력(/api/office/kakao/outbox)이 대신한다. */
@@ -4267,6 +4272,47 @@
       '</span><button type="button" id="kt-sum-clear" aria-label="요약 닫기">✕</button></header><div>' + mdToHTML(s.text) + "</div></article>";
   }
 
+  /* ✨ 답장 초안 · 📌 할 일 추출 패널 — 초안은 칩, 할 일은 담당 선택 + 작업함 등록 버튼.
+     ※ 칩은 입력창에 텍스트만 채운다. 전송은 사용자가 직접 눌러야 한다. */
+  function ktDraftHTML() {
+    var d = ktDraft, html = "";
+    if (!ktState.room) return "";
+    if (d.busy === "replies") html += '<div class="kt-draft-busy">✨ 답장 초안을 만드는 중…</div>';
+    if (d.busy === "todos") html += '<div class="kt-draft-busy">📌 할 일을 뽑는 중…</div>';
+    if (d.error) html += '<p class="kt-draft-err" role="status">' + esc(d.error) + "</p>";
+    if (d.replies.length) {
+      html += '<article class="kt-draft-card"><header><strong>✨ 답장 초안</strong><span>칩을 누르면 입력창에 채워집니다 · 전송은 직접</span>' +
+        '<button type="button" class="kt-draft-x" data-kt-draft-close="replies" aria-label="답장 초안 닫기">✕</button></header><div class="kt-chips">';
+      d.replies.forEach(function (r, i) {
+        html += '<button type="button" class="kt-chip-reply" data-kt-reply="' + i + '"><b>' + esc(r.label) + "</b><span>" + esc(r.text) + "</span></button>";
+      });
+      html += "</div></article>";
+    }
+    if (d.todos.length || d.todoEmpty) {
+      html += '<article class="kt-draft-card kt-draft-todos"><header><strong>📌 할 일 추출</strong><span>담당을 고르고 작업함에 넣으면 바로 접수됩니다</span>' +
+        '<button type="button" class="kt-draft-x" data-kt-draft-close="todos" aria-label="할 일 목록 닫기">✕</button></header>';
+      if (d.todoEmpty) html += '<p class="kt-draft-err">이 대화에서 챙길 일을 찾지 못했습니다.</p>';
+      html += '<ul class="kt-todos">';
+      d.todos.forEach(function (t, i) {
+        var done = !!d.registered[t.task];
+        var target = d.target[t.task] || "jarvis";
+        html += '<li class="kt-todo' + (done ? " is-done" : "") + '"><div class="kt-todo-main"><strong>' + esc(t.title) + "</strong><span>" + esc(t.task) + "</span></div>" +
+          '<div class="kt-todo-acts"><select data-kt-todo-target="' + i + '" aria-label="작업함 담당"' + (done ? " disabled" : "") + '>' +
+          '<option value="jarvis"' + (target === "jarvis" ? " selected" : "") + '>🤖 자비스</option>' +
+          '<option value="relay"' + (target === "relay" ? " selected" : "") + '>🔄 3대장 릴레이</option></select>' +
+          '<button type="button" class="kt-todo-add" data-kt-todo-add="' + i + '"' + (done || d.busy === "todo:" + i ? " disabled" : "") + '>' +
+          (done ? "✅ 접수됨" : d.busy === "todo:" + i ? "등록 중…" : "작업함 등록") + "</button></div></li>";
+      });
+      html += "</ul></article>";
+    }
+    return html;
+  }
+
+  function ktPaintDraft() {
+    var box = document.getElementById("kt-draft");
+    if (box) box.innerHTML = ktDraftHTML();
+  }
+
   function ktQueueText() {
     var c = (ktState.status && ktState.status.outbox_counts) || {};
     var waiting = (c.pending || 0) + (c.claimed || 0), failed = c.failed || 0;
@@ -4316,6 +4362,9 @@
       '<button type="button" class="kt-sum-btn" id="kt-sum-btn"' + (ktState.room ? "" : " disabled") + ' title="방 요약">✦ 요약</button></div>';
     html += '<div class="kt-sum" id="kt-sum">' + ktSummaryHTML() + "</div>";
     html += '<div class="kt-thread" id="kt-thread">' + ktThreadHTML() + "</div>";
+    html += '<div class="kt-tools"><button type="button" class="kt-tool" id="kt-suggest-btn"' + (ktState.room ? "" : " disabled") + '>✨ 답장 초안</button>' +
+      '<button type="button" class="kt-tool" id="kt-todo-btn"' + (ktState.room ? "" : " disabled") + '>📌 할 일 추출</button></div>';
+    html += '<div class="kt-draft" id="kt-draft">' + ktDraftHTML() + "</div>";
     html += '<form class="kt-form" id="kt-form" autocomplete="off"><label class="sr" for="kt-input">보낼 메시지</label>' +
       '<textarea id="kt-input" rows="1" maxlength="4000" placeholder="' + (ktState.room ? esc(ktState.room) + "에 보낼 메시지" : "방을 고르면 보낼 수 있습니다") + '"' + (ktState.room ? "" : " disabled") + "></textarea>" +
       '<button type="submit" id="kt-send"' + (ktState.room ? "" : " disabled") + ">전송</button></form>" +
@@ -4337,6 +4386,7 @@
     if (blank) blank.hidden = !ktState.waking;
     var sum = document.getElementById("kt-sum");
     if (sum) sum.innerHTML = ktSummaryHTML();
+    ktPaintDraft();
     var title = document.getElementById("kt-room-title");
     if (title) title.textContent = ktState.room || "카톡";
     var sub = document.getElementById("kt-room-sub");
@@ -4355,6 +4405,9 @@
     if (input) { input.disabled = !ktState.room; input.placeholder = ktState.room ? ktState.room + "에 보낼 메시지" : "방을 고르면 보낼 수 있습니다"; }
     if (send) send.disabled = !ktState.room;
     if (sumBtn) sumBtn.disabled = !ktState.room;
+    var sugBtn = document.getElementById("kt-suggest-btn"), todoBtn = document.getElementById("kt-todo-btn");
+    if (sugBtn) sugBtn.disabled = !ktState.room || !!ktDraft.busy;
+    if (todoBtn) todoBtn.disabled = !ktState.room || !!ktDraft.busy;
   }
 
   function ktScrollThread(force) {
@@ -4442,6 +4495,7 @@
 
   function ktLoadRoom(room) {
     if (!room) return;
+    if (ktState.room !== room) ktClearDraft();
     ktState.room = room;
     ktState.roomLoading = true;
     ktPaint();
@@ -4593,6 +4647,100 @@
     });
   }
 
+  /* 방을 바꾸거나 닫을 때는 이전 방의 초안·할 일을 버린다(대화가 섞여 보이지 않게). */
+  function ktClearDraft() {
+    ktDraft.replies = []; ktDraft.todos = []; ktDraft.todoEmpty = false;
+    ktDraft.busy = ""; ktDraft.error = ""; ktDraft.target = {}; ktDraft.registered = {};
+    ktPaintDraft();
+  }
+
+  /* 한쪽 카드만 닫는다 — 다른 카드(초안/할 일)는 그대로 둔다. */
+  function ktCloseDraft(kind) {
+    if (kind === "todos") { ktDraft.todos = []; ktDraft.todoEmpty = false; }
+    else { ktDraft.replies = []; }
+    ktDraft.error = "";
+    ktPaint();
+  }
+
+  /* ✨ 답장 초안 — 서버는 후보만 만들고 발송하지 않는다. 받은 후보는 칩으로만 보여 준다. */
+  function ktSuggestReplies() {
+    var room = ktState.room;
+    if (!room || ktDraft.busy) return;
+    ktDraft.replies = []; ktDraft.error = ""; ktDraft.busy = "replies";
+    ktPaint();
+    ktApi("/api/office/kakao/suggest-replies", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
+      .then(function (res) {
+        ktDraft.busy = "";
+        ktDraft.replies = (Array.isArray(res.replies) ? res.replies : []).filter(function (r) { return r && String(r.text || "").trim(); });
+        if (!ktDraft.replies.length) ktDraft.error = "답장 후보를 받지 못했습니다. 다시 시도해 주세요.";
+        ktPaint();
+        if (ktDraft.replies.length) pushToast("✨ 답장 후보 " + ktDraft.replies.length + "개 · 칩을 눌러 입력창에 채우세요");
+      })
+      .catch(function (err) {
+        ktDraft.busy = "";
+        ktDraft.error = "❌ " + String((err && err.message) || "답장 초안을 만들지 못했습니다").slice(0, 90);
+        ktPaint();
+      });
+  }
+
+  /* 칩 → 입력창에 텍스트만 채우고 포커스. 절대 자동 전송(ktSend)하지 않는다. */
+  function ktFillReply(index) {
+    var r = ktDraft.replies[index], input = document.getElementById("kt-input");
+    if (!r || !input) return;
+    input.value = String(r.text || "");
+    input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+    pushToast("✍️ 입력창에 채웠어요 · 확인하고 직접 전송하세요");
+    blip(760, 0.04);
+  }
+
+  /* 📌 할 일 추출 — 후보만 받아 두고, 작업함 등록은 행별 버튼으로 하나씩 한다. */
+  function ktExtractTodos() {
+    var room = ktState.room;
+    if (!room || ktDraft.busy) return;
+    ktDraft.todos = []; ktDraft.todoEmpty = false; ktDraft.registered = {}; ktDraft.target = {};
+    ktDraft.error = ""; ktDraft.busy = "todos";
+    ktPaint();
+    ktApi("/api/office/kakao/extract-todos", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
+      .then(function (res) {
+        ktDraft.busy = "";
+        ktDraft.todos = (Array.isArray(res.todos) ? res.todos : []).filter(function (t) { return t && String(t.task || "").trim(); });
+        ktDraft.todoEmpty = !ktDraft.todos.length;
+        ktPaint();
+        if (ktDraft.todos.length) pushToast("📌 챙길 일 " + ktDraft.todos.length + "개 · 담당을 고르고 작업함에 넣으세요");
+      })
+      .catch(function (err) {
+        ktDraft.busy = "";
+        ktDraft.error = "❌ " + String((err && err.message) || "할 일을 뽑지 못했습니다").slice(0, 90);
+        ktPaint();
+      });
+  }
+
+  /* 할 일 → 기존 작업함 등록 경로(postTask, Apps Script doPost)를 그대로 재쓴다.
+     🔄 3대장 릴레이는 RELAY_PREFIX 를 붙여 1단계 서브봇이 집어 가게 한다. */
+  function ktAddTodo(index) {
+    var t = ktDraft.todos[index];
+    if (!t || !t.task || ktDraft.registered[t.task] || ktDraft.busy) return;
+    var target = ktDraft.target[t.task] === "relay" ? "relay" : "jarvis";
+    var text = (target === "relay" ? RELAY_PREFIX + " " : "") + t.task;
+    ktDraft.busy = "todo:" + index;
+    ktPaint();
+    postTask(text, "ceo", function (ok) {
+      ktDraft.busy = "";
+      if (!ok) {
+        pushToast("❌ 작업함 등록 실패 · 연결을 확인해 주세요");
+        ktPaint();
+        return;
+      }
+      ktDraft.registered[t.task] = target;
+      ktPaint();
+      loadTasks();
+      setTimeout(function () { loadTasks(); }, 4000);
+      pushToast(target === "relay" ? "🔄 3대장 릴레이로 접수했어요 · 1단계 서브봇부터 시작합니다" : "📋 작업함에 접수했어요 · 자비스가 처리합니다");
+      addLive((target === "relay" ? "🔄 3대장 릴레이" : "🤖 자비스") + " 작업함 접수 · " + String(t.title || t.task).slice(0, 40), "task");
+    });
+  }
+
   function bindKakaoEvents() {
     var shell = document.getElementById("kt-shell");
     if (!shell) return;
@@ -4603,6 +4751,14 @@
       if (t.closest("#kt-back")) { ktState.mobileOpen = false; ktPaint(); return; }
       if (t.closest("#kt-star")) { ktToggleFav(); return; }
       if (t.closest("#kt-sum-btn")) { ktSummarize(); return; }
+      if (t.closest("#kt-suggest-btn")) { ktSuggestReplies(); return; }
+      if (t.closest("#kt-todo-btn")) { ktExtractTodos(); return; }
+      var draftX = t.closest("[data-kt-draft-close]");
+      if (draftX) { ktCloseDraft(draftX.getAttribute("data-kt-draft-close")); return; }
+      var replyChip = t.closest("[data-kt-reply]");
+      if (replyChip) { ktFillReply(Number(replyChip.getAttribute("data-kt-reply"))); return; }
+      var addBtn = t.closest("[data-kt-todo-add]");
+      if (addBtn) { ktAddTodo(Number(addBtn.getAttribute("data-kt-todo-add"))); return; }
       if (t.closest("#kt-sum-clear")) { delete ktState.summary[ktState.room]; ktWrite(KT_SUM_KEY, ktState.summary); ktPaint(); return; }
       if (t.closest("#kt-older")) { ktLoadOlder(); blip(720, 0.04); return; }
       if (t.closest("#kt-refresh")) { ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
@@ -4613,6 +4769,13 @@
       ktState.query = search.value;
       var box = document.getElementById("kt-rooms");
       if (box) box.innerHTML = ktRoomsHTML();
+    });
+    /* 할 일 행의 담당 선택은 다시 그려져도 유지되도록 상태에 기억한다. */
+    shell.addEventListener("change", function (ev) {
+      var picker = ev.target && ev.target.closest ? ev.target.closest("[data-kt-todo-target]") : null;
+      if (!picker) return;
+      var item = ktDraft.todos[Number(picker.getAttribute("data-kt-todo-target"))];
+      if (item) ktDraft.target[item.task] = picker.value === "relay" ? "relay" : "jarvis";
     });
     var form = document.getElementById("kt-form");
     if (form) form.addEventListener("submit", function (ev) { ev.preventDefault(); var inp = document.getElementById("kt-input"); ktSend(inp ? inp.value : ""); });

@@ -1564,3 +1564,83 @@ test("모바일 카톡 탭은 목록 ↔ 대화 전환이 되고 가로 넘침·
     await context.close();
   }
 });
+
+/* ✨ 답장 초안 · 📌 할 일 추출 — 오발송 없이 입력창 채우기 / 작업함 접수 (2026-12-03) */
+test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담당으로 작업함에 접수한다", async () => {
+  const { context, page, errors, seen } = await openContext();
+  const draftCalls = [];
+  try {
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/suggest-replies", async route => {
+      let body = {};
+      try { body = JSON.parse(route.request().postData() || "{}"); } catch {}
+      draftCalls.push(body);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true, room: body.room, sent: false, message_count: 2,
+          replies: [
+            { label: "짧은 확인", text: "네, 알겠습니다." },
+            { label: "일정 조율", text: "조금 늦을 것 같아요." }
+          ]
+        })
+      });
+    });
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/extract-todos", async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true, room: "아내♥", message_count: 2,
+          todos: [{ title: "우유 사기", task: "집에 오는 길에 우유 사기" }]
+        })
+      });
+    });
+
+    await unlockPage(page);
+    await page.click('[data-screen="kakao"]');
+    await page.waitForSelector("#kt-rooms .kt-room");
+    await page.click('[data-kt-room="아내♥"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "아내♥");
+
+    /* ✨ 답장 초안 → 칩 2개, 칩을 누르면 입력창만 바뀐다(발송 없음) */
+    await page.fill("#kt-input", "치우면 안 되는 이전 입력");
+    await page.click("#kt-suggest-btn");
+    await page.waitForSelector(".kt-chip-reply");
+    assert.equal(await page.locator(".kt-chip-reply").count(), 2);
+    assert.deepEqual(draftCalls[0], { room: "아내♥" }, "초안 요청은 방 이름만 보냅니다");
+
+    await page.locator(".kt-chip-reply").nth(1).click();
+    assert.equal(await page.inputValue("#kt-input"), "조금 늦을 것 같아요.");
+    assert.equal(await page.evaluate(() => (document.activeElement || {}).id), "kt-input", "칩을 누르면 입력창에 포커스");
+    assert.equal(seen.kakao.some(i => i.method === "POST" && /\/api\/office\/kakao\/send/.test(i.url)), false, "답장 초안은 절대 자동 발송하면 안 됩니다");
+
+    /* 📌 할 일 추출 → 🔄 릴레이 선택 → 작업함 등록(릴레이 1단계 접두사) */
+    await page.click("#kt-todo-btn");
+    await page.waitForSelector(".kt-todo");
+    await page.selectOption("[data-kt-todo-target='0']", "relay");
+    await page.click("[data-kt-todo-add='0']");
+    await page.waitForSelector(".kt-todo.is-done");
+    assert.match(await page.locator(".kt-todo-add").first().textContent(), /✅ 접수됨/);
+    assert.ok(
+      await until(() => seen.post.some(item => String(item.body.task || "").startsWith("[릴레이 1단계: 서브봇→우현피클→자비스] "))),
+      "릴레이 접두사로 작업함에 접수되지 않았습니다"
+    );
+    assert.ok(
+      await until(() => seen.post.some(item => String(item.body.task || "").endsWith("집에 오는 길에 우유 사기"))),
+      "릴레이는 [릴레이 1단계] 접두사를 붙이고 지시문은 그대로 둡니다"
+    );
+    assert.equal(seen.kakao.some(i => i.method === "POST" && /\/api\/office\/kakao\/send/.test(i.url)), false, "할 일 등록도 카톡을 보내지 않습니다");
+
+    /* 다른 방으로 옮기면 초안·할 일 패널은 비워진다 */
+    await page.click('[data-kt-room="친가"]');
+    await page.waitForFunction(() => document.getElementById("kt-room-title").textContent === "친가");
+    assert.equal(await page.locator(".kt-chip-reply").count(), 0);
+    assert.equal(await page.locator(".kt-todo").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
