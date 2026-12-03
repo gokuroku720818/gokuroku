@@ -3036,8 +3036,9 @@
   function cancelTask(id, btn) {
     var t = findTaskById(id);
     if (!t || t.Status !== "pending") { pushToast("이미 처리가 시작되어 취소할 수 없습니다"); return; }
+    if (!taskIdOk(id)) { pushToast("작업 번호가 올바르지 않아 취소하지 않았습니다"); return; }
     var endBusy = beginBusyButton(btn, "취소 요청 중…", "취소");
-    postTask("[서브봇] TASK_CANCEL #" + id, "ceo", function (ok) {
+    postTask("[서브봇] TASK_CANCEL #" + String(id).trim(), "ceo", function (ok) {
       if (!ok) {
         endBusy();
         pushToast("❌ 취소 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
@@ -4057,6 +4058,62 @@
     return k.y + "-" + pad2(k.m) + "-" + pad2(k.d);
   }
 
+  /* ===== 입력 경계(레드팀 R16) — 화면에서 받은 값을 작업함 한 줄로 옮기기 전에 다듬는다.
+     작업함 행은 `[서브봇] CALENDAR_ADD {JSON}` 처럼 한 줄 명령이고 워커가 줄 단위로 읽는다.
+     제목·메모에 개행·제어문자·줄바꿈 유니코드가 섞이면 한 행이 둘로 갈라져 다른 명령을
+     끼워 넣을 수 있으므로, 여기서 한 줄로 접는다(값은 지우지 않고 공백으로 바꾼다). */
+  function oneLine(value, max) {
+    var text = String(value === null || value === undefined ? "" : value)
+      /* C0·C1 제어문자, 줄바꿈, 유니코드 줄/문단 구분자, BOM */
+      .replace(/[\u0000-\u0020\u007f-\u009f\u2028\u2029\ufeff]+/g, " ")
+      .replace(/ {2,}/g, " ")
+      .trim();
+    return max > 0 ? text.slice(0, max) : text;
+  }
+
+  /* 실제 달력 날짜만 통과 — 2026-02-31·2026-13-01·전각 숫자는 거절한다. */
+  function calDateOk(value) {
+    var text = String(value || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+    var y = Number(text.slice(0, 4)), m = Number(text.slice(5, 7)), d = Number(text.slice(8, 10));
+    if (y < 2000 || y > 2100) return false;
+    var at = new Date(Date.UTC(y, m - 1, d));
+    return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
+  }
+
+  function calTimeOk(value) {
+    return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(value || ""));
+  }
+
+  /* 일정 payload — 모든 문자열을 한 줄로 접고 길이를 자른 뒤 JSON 한 줄로 만든다. */
+  function calPayload(title, date, time, memo) {
+    return {
+      title: oneLine(title, 80),
+      date: String(date || "").trim(),
+      time: String(time || "").trim(),
+      memo: oneLine(memo, 500)
+    };
+  }
+
+  function calTaskText(payload) {
+    return "[서브봇] CALENDAR_ADD " + JSON.stringify(payload);
+  }
+
+  /* 작업함 행 번호 — 숫자만. 개행·`#`·공백이 섞이면 다른 행 명령을 끼워 넣을 수 있다. */
+  function taskIdOk(value) {
+    return /^[0-9]{1,12}$/.test(String(value || "").trim());
+  }
+
+  /* 수동 실행 키 — 허용 목록(safe_run.json)의 키 모양만 통과시킨다. */
+  function safeRunKey(value) {
+    var key = String(value || "");
+    return /^[a-z0-9][a-z0-9_-]{0,31}$/.test(key) ? key : "";
+  }
+
+  function briefDateOk(value) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""));
+  }
+
   function calError(text) {
     var el = document.getElementById("cal-err");
     if (!el) return;
@@ -4097,15 +4154,17 @@
 
   function ktSubmitCalendar() {
     if (calState.busy || !calState.key) return;
-    var title = String((document.getElementById("cal-summary") || {}).value || "").trim();
-    var date = String((document.getElementById("cal-date") || {}).value || "").trim();
-    var time = String((document.getElementById("cal-time") || {}).value || "").trim();
-    var memo = String((document.getElementById("cal-memo") || {}).value || "").trim();
+    var payload = calPayload(
+      (document.getElementById("cal-summary") || {}).value,
+      (document.getElementById("cal-date") || {}).value,
+      (document.getElementById("cal-time") || {}).value,
+      (document.getElementById("cal-memo") || {}).value
+    );
+    var title = payload.title;
     if (!title) { calError("제목을 적어 주세요."); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { calError("날짜를 골라 주세요."); return; }
-    if (time && !/^\d{2}:\d{2}$/.test(time)) { calError("시간은 HH:MM 형식이어야 합니다."); return; }
-    var payload = { title: title.slice(0, 80), date: date, time: time, memo: memo.slice(0, 500) };
-    var text = "[서브봇] CALENDAR_ADD " + JSON.stringify(payload);
+    if (!calDateOk(payload.date)) { calError("날짜를 골라 주세요."); return; }
+    if (payload.time && !calTimeOk(payload.time)) { calError("시간은 HH:MM 형식이어야 합니다."); return; }
+    var text = calTaskText(payload);
     var key = calState.key;
     calState.busy = true;
     var submit = document.getElementById("cal-submit");
@@ -7379,6 +7438,7 @@
 
   function loadBriefingDate(date) {
     if (!date || briefs.busy) return;
+    if (!briefDateOk(date)) return;   /* 서버가 준 날짜만 연다 — 경로·쿼리 조작 차단 */
     briefs.busy = date;
     briefs.date = date;
     paintBriefings();
@@ -7437,12 +7497,24 @@
     };
   }
 
-  /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다. */
+  /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다.
+     버튼은 5초 뒤 다시 눌리므로, 같은 키는 30초 안에 한 번만 접수해 중복 실행 행을 막는다. */
+  var runAcceptedAt = {};
+
   function runAutomation(key, name, btn) {
     if (!key || !btn || btn.disabled) return;
+    var safeKey = safeRunKey(key);
+    if (!safeKey) { pushToast("❌ 실행 키가 올바르지 않습니다"); return; }
+    var now = Date.now();
+    if (runAcceptedAt[safeKey] && now - runAcceptedAt[safeKey] < 30000) {
+      pushToast("방금 실행을 접수했어요 · 30초 뒤에 다시 시도해 주세요");
+      return;
+    }
+    runAcceptedAt[safeKey] = now;
     var endBusy = beginBusyButton(btn, "접수 중…");
-    postTask("[서브봇] RUN " + key, "ceo", function (ok) {
+    postTask("[서브봇] RUN " + safeKey, "ceo", function (ok) {
       if (!ok) {
+        delete runAcceptedAt[safeKey];
         endBusy();
         pushToast("❌ 실행 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
         return;

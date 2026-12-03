@@ -216,9 +216,11 @@ test("📅 할 일을 일정으로 등록할 때는 확인 시트에서 '등록'
 
   const submit = bodyOf(app, "function ktSubmitCalendar");
   assert.match(submit, /postTask\(text, "ceo"/, "등록은 기존 작업함 경로");
-  assert.match(submit, /\[서브봇\] CALENDAR_ADD /, "서브봇 워커가 처리할 표식");
-  assert.match(submit, /JSON\.stringify\(payload\)/, "제목·날짜·시간·메모를 JSON 한 줄로");
-  assert.match(submit, /\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$/, "날짜 형식 검증");
+  assert.match(submit, /calTaskText\(payload\)/, "서브봇 워커가 처리할 표식(한 줄 빌더)");
+  assert.match(bodyOf(app, "function calTaskText"), /\[서브봇\] CALENDAR_ADD /, "표식은 빌더 한 곳에만");
+  assert.match(submit, /calPayload\(/, "제목·날짜·시간·메모를 다듬어 JSON 한 줄로");
+  assert.match(submit, /calDateOk\(payload\.date\)/, "달력 날짜 검증");
+  assert.match(submit, /calTimeOk\(payload\.time\)/, "시간 범위 검증");
   assert.doesNotMatch(submit, /attendees|invite|초대/, "참석자 초대·외부 발송 없음");
 
   /* 목록 클릭은 모달만 열고, 등록 클릭은 확인 시트로 간다 */

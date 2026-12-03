@@ -51,7 +51,8 @@ test("수동 실행은 허용(safe_run) 액션에만 버튼이 있고, 작업함
   assert.match(paint, /row\.safe_run && row\.run_key/, "안전 목록에 있는 액션만 버튼");
   assert.match(paint, /data-run-key/, "버튼에 실행 키");
   const run = bodyOf(app, "function runAutomation");
-  assert.match(run, /postTask\("\[서브봇\] RUN " \+ key, "ceo"/, "작업함 경로로만 실행");
+  assert.match(run, /postTask\("\[서브봇\] RUN " \+ safeKey, "ceo"/, "작업함 경로로만 실행");
+  assert.match(run, /safeRunKey\(key\)/, "실행 키 모양 검사");
   assert.doesNotMatch(run, /\/api\/office\//, "백엔드에 직접 실행을 걸지 않는다");
   assert.doesNotMatch(run, /fetch\(/, "직접 실행 호출 없음");
 });
