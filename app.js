@@ -4065,7 +4065,8 @@
 
   var ktState = {
     loading: false, error: "", status: null, messages: [], loadedAt: "",
-    room: "", roomMessages: [], roomLoading: false, query: "", mobileOpen: false,
+    room: "", roomMessages: [], roomLoading: false, olderLoading: false, hasMore: false,
+    query: "", mobileOpen: false,
     fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
     sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
     summaryBusy: false, timer: 0, waking: false
@@ -4195,7 +4196,7 @@
     }
     var items = ktTimeline();
     if (!items.length) return '<p class="kt-empty">' + (ktState.roomLoading ? "대화를 불러오는 중…" : "이 방에는 아직 보관된 메시지가 없습니다.") + "</p>";
-    var html = "", day = "";
+    var html = ktOlderHTML(), day = "";
     items.forEach(function (it) {
       var key = ktDayKey(it.ms);
       if (key !== day) { day = key; html += '<div class="kt-day"><span>' + esc(ktDayLabel(it.ms)) + "</span></div>"; }
@@ -4210,6 +4211,13 @@
       }
     });
     return html;
+  }
+
+  /* 위로 더 — 메모리 버퍼를 넘어선 과거 대화를 서버 아카이브에서 이어 읽는다. */
+  function ktOlderHTML() {
+    if (!ktState.hasMore && !ktState.olderLoading) return "";
+    return '<div class="kt-older"><button type="button" id="kt-older"' + (ktState.olderLoading ? " disabled" : "") + ">" +
+      (ktState.olderLoading ? "이전 대화 불러오는 중…" : "↑ 이전 대화 더 보기") + "</button></div>";
   }
 
   /* 발신 말풍선 상태 — 서버가 들고 있는 실제 발송 단계를 그대로 보여 준다. */
@@ -4419,10 +4427,12 @@
     ktState.room = room;
     ktState.roomLoading = true;
     ktPaint();
-    return ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=200")
+    ktState.hasMore = false;
+    return ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=300&include_archive=1")
       .then(function (res) {
         if (ktState.room !== room) return;
         ktState.roomMessages = Array.isArray(res.messages) ? res.messages : [];
+        ktState.hasMore = !!res.has_more;
         ktState.roomLoading = false;
         ktState.error = "";
         if (!isMobile || ktState.mobileOpen) ktMarkSeen(room);
@@ -4440,6 +4450,42 @@
         if (ktState.room !== room) return;
         ktState.roomLoading = false;
         ktState.error = (err && err.message) || "대화를 불러오지 못했습니다";
+        ktPaint();
+      });
+  }
+
+  /* 위로 더: 가장 오래된 메시지보다 이전 것을 서버(메모리+아카이브)에서 가져와 붙인다. */
+  function ktLoadOlder() {
+    var room = ktState.room;
+    if (!room || ktState.olderLoading) return;
+    var oldest = 0;
+    ktState.roomMessages.forEach(function (m) {
+      var ms = ktMs(m.received_ms || m.received_at);
+      if (ms && (!oldest || ms < oldest)) oldest = ms;
+    });
+    if (!oldest) { ktState.hasMore = false; ktPaint(); return; }
+    ktState.olderLoading = true;
+    ktPaint();
+    ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=300&include_archive=1&before=" + (oldest + 1))
+      .then(function (res) {
+        if (ktState.room !== room) return;
+        var known = {}, merged = [];
+        ktState.roomMessages.forEach(function (m) { known[String(m.id)] = 1; merged.push(m); });
+        (Array.isArray(res.messages) ? res.messages : []).forEach(function (m) {
+          if (!known[String(m.id)]) { known[String(m.id)] = 1; merged.push(m); }
+        });
+        merged.sort(function (a, b) { return ktMs(a.received_ms || a.received_at) - ktMs(b.received_ms || b.received_at); });
+        var added = merged.length - ktState.roomMessages.length;
+        ktState.roomMessages = merged;
+        ktState.olderLoading = false;
+        ktState.hasMore = !!res.has_more && added > 0;
+        ktPaint();
+        if (!added) pushToast("더 불러올 이전 대화가 없습니다");
+      })
+      .catch(function (err) {
+        if (ktState.room !== room) return;
+        ktState.olderLoading = false;
+        pushToast("❌ " + String((err && err.message) || "이전 대화를 불러오지 못했습니다").slice(0, 90));
         ktPaint();
       });
   }
@@ -4540,6 +4586,7 @@
       if (t.closest("#kt-star")) { ktToggleFav(); return; }
       if (t.closest("#kt-sum-btn")) { ktSummarize(); return; }
       if (t.closest("#kt-sum-clear")) { delete ktState.summary[ktState.room]; ktWrite(KT_SUM_KEY, ktState.summary); ktPaint(); return; }
+      if (t.closest("#kt-older")) { ktLoadOlder(); blip(720, 0.04); return; }
       if (t.closest("#kt-refresh")) { ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
       if (t.closest("#kt-close")) { showScreen("dashboard"); return; }
     });

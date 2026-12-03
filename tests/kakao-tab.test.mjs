@@ -61,6 +61,14 @@ test("보낸 말풍선은 서버 발신 이력으로 발송 예약→전송 중�
   assert.match(app, /function ktSentFromStore/);
 });
 
+test("버퍼를 넘어선 과거 대화는 아카이브 페이징으로 이어 읽는다", () => {
+  assert.match(app, /inbox\?room=" \+ encodeURIComponent\(room\) \+ "&limit=300&include_archive=1"/);
+  assert.match(app, /function ktLoadOlder/, "위로 더 로더가 있어야 합니다");
+  assert.match(app, /id="kt-older"/, "이전 대화 더 보기 버튼");
+  assert.match(app, /before=" \+ \(oldest \+ 1\)/, "가장 오래된 시각을 커서로 씁니다");
+  assert.match(css, /\.kt-older button \{[^}]*min-height: 34px/);
+});
+
 test("카톡 화면은 데스크톱 2단 · 모바일 목록↔대화 · safe-area를 지킨다", () => {
   assert.match(css, /html\[data-view="kakao"\] \.panel\{position:fixed/);
   assert.match(css, /\.kt-body \{[^}]*grid-template-columns: 288px minmax\(0, 1fr\)/);
