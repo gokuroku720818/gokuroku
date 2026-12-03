@@ -4107,8 +4107,8 @@
   function ktWrite(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
 
   var ktState = {
-    loading: false, error: "", status: null, messages: [], loadedAt: "",
-    room: "", roomMessages: [], roomLoading: false, olderLoading: false, hasMore: false,
+    loading: false, error: "", listError: "", status: null, messages: [], loadedAt: "",
+    room: "", roomMessages: [], roomLoading: false, roomError: "", olderLoading: false, olderError: "", hasMore: false,
     query: "", mobileOpen: false,
     fav: ktRead(KT_FAV_KEY, []), seen: ktRead(KT_SEEN_KEY, {}),
     sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
@@ -4117,7 +4117,7 @@
 
   /* ✨ 답장 초안 · 📌 할 일 추출 — 서버는 초안/후보만 만들고 발송은 절대 하지 않는다.
      replies 칩은 입력창에 텍스트만 채우고, todos 는 사용자가 고른 담당으로 작업함에 등록한다. */
-  var ktDraft = { replies: [], todos: [], busy: "", error: "", target: {}, registered: {} };
+  var ktDraft = { replies: [], todos: [], busy: "", error: "", failed: "", target: {}, registered: {} };
 
   /* 예전 버전은 발신 기록에 상태가 없었다. 최근 것만 '발송 예약'으로 살리고,
      오래된 기록은 서버 발신 이력(/api/office/kakao/outbox)이 대신한다. */
@@ -4208,11 +4208,17 @@
   }
 
   function ktRoomsHTML() {
-    var rows = ktRoomRows();
+    var rows = ktRoomRows(), html = "";
+    /* 목록을 못 불러왔을 때 — 빈 화면 대신 원인과 원클릭 재시도를 남긴다. */
+    if (ktState.listError) {
+      html += '<div class="kt-fail" role="alert"><p>⚠️ 카톡을 불러오지 못했습니다</p><span>' + esc(ktState.listError) + "</span>" +
+        '<button type="button" class="kt-retry" id="kt-retry">↻ 다시 시도</button></div>';
+    }
     if (!rows.length) {
+      if (ktState.listError) return html;
       return '<p class="kt-empty">' + (ktState.query ? "검색 결과가 없습니다." : (ktState.loading ? "카톡을 불러오는 중…" : "아직 받은 카톡이 없습니다. 공기폰 메신저봇R이 켜져 있는지 확인해 주세요.")) + "</p>";
     }
-    return rows.map(function (r) {
+    return html + rows.map(function (r) {
       return '<button type="button" class="kt-room' + (r.room === ktState.room ? " is-on" : "") + '" data-kt-room="' + esc(r.room) + '">' +
         '<span class="kt-room-face" aria-hidden="true">' + (r.fav ? "⭐" : "💬") + "</span>" +
         '<span class="kt-room-main"><strong>' + esc(r.room) + "</strong><em>" + esc(r.text || "대화 없음") + "</em></span>" +
@@ -4242,7 +4248,13 @@
       return '<div class="kt-blank"><span aria-hidden="true">💬</span><strong>카톡방을 고르면 대화가 열립니다</strong><p>왼쪽 목록에서 방을 선택하거나 검색해 보세요. 받은 메시지는 브릿지가 보관한 최근 200건까지 보입니다.</p></div>';
     }
     var items = ktTimeline();
-    if (!items.length) return '<p class="kt-empty">' + (ktState.roomLoading ? "대화를 불러오는 중…" : "이 방에는 아직 보관된 메시지가 없습니다.") + "</p>";
+    if (!items.length) {
+      if (ktState.roomError) {
+        return '<div class="kt-fail" role="alert"><p>⚠️ 대화를 불러오지 못했습니다</p><span>' + esc(ktState.roomError) + "</span>" +
+          '<button type="button" class="kt-retry" id="kt-room-retry">↻ 다시 시도</button></div>';
+      }
+      return '<p class="kt-empty">' + (ktState.roomLoading ? "대화를 불러오는 중…" : "이 방에는 아직 보관된 메시지가 없습니다.") + "</p>";
+    }
     var html = ktOlderHTML(), day = "";
     items.forEach(function (it) {
       var key = ktDayKey(it.ms);
@@ -4260,8 +4272,13 @@
     return html;
   }
 
-  /* 위로 더 — 메모리 버퍼를 넘어선 과거 대화를 서버 아카이브에서 이어 읽는다. */
+  /* 위로 더 — 메모리 버퍼를 넘어선 과거 대화를 서버 아카이브에서 이어 읽는다.
+     실패하면 버튼을 무한 로딩으로 두지 않고, 원인과 원클릭 재시도를 그 자리에 남긴다. */
   function ktOlderHTML() {
+    if (ktState.olderError) {
+      return '<div class="kt-older is-error"><p role="alert">' + esc(ktState.olderError) + "</p>" +
+        '<button type="button" id="kt-older-retry">↻ 이전 대화 다시 시도</button></div>';
+    }
     if (!ktState.hasMore && !ktState.olderLoading) return "";
     return '<div class="kt-older"><button type="button" id="kt-older"' + (ktState.olderLoading ? " disabled" : "") + ">" +
       (ktState.olderLoading ? "이전 대화 불러오는 중…" : "↑ 이전 대화 더 보기") + "</button></div>";
@@ -4321,7 +4338,10 @@
     if (!ktState.room) return "";
     if (d.busy === "replies") html += '<div class="kt-draft-busy">✨ 답장 초안을 만드는 중…</div>';
     if (d.busy === "todos") html += '<div class="kt-draft-busy">📌 할 일을 뽑는 중…</div>';
-    if (d.error) html += '<p class="kt-draft-err" role="status">' + esc(d.error) + "</p>";
+    if (d.error) {
+      html += '<p class="kt-draft-err" role="status">' + esc(d.error) +
+        (d.failed ? ' <button type="button" class="kt-retry" data-kt-draft-retry="' + esc(d.failed) + '">↻ 다시 시도</button>' : "") + "</p>";
+    }
     if (d.replies.length) {
       html += '<article class="kt-draft-card"><header><strong>✨ 답장 초안</strong><span>칩을 누르면 입력창에 채워집니다 · 전송은 직접</span>' +
         '<button type="button" class="kt-draft-x" data-kt-draft-close="replies" aria-label="답장 초안 닫기">✕</button></header><div class="kt-chips">';
@@ -4473,6 +4493,29 @@
     ktWrite(KT_SEEN_KEY, ktState.seen);
   }
 
+  /* 네트워크 실패를 사용자가 바로 이해할 수 있는 한 문장으로 바꾼다.
+     Render 무료 서버는 잠들면 5xx·시간초과가 나므로 그 경우를 따로 안내한다. */
+  function ktErrText(err, fallback) {
+    var msg = String((err && err.message) || "").trim();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return "오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다";
+    }
+    if (err && err.name === "AbortError") return "응답이 너무 늦습니다 · 서버가 깨어나는 중일 수 있어요, 다시 시도해 주세요";
+    var status = Number(err && err.status) || 0;
+    if (status >= 500) return "서버가 잠시 응답하지 않습니다(콜드 스타트일 수 있음) · 잠시 뒤 다시 시도해 주세요";
+    if (!status && /Failed to fetch|NetworkError|Load failed|fetch/i.test(msg)) return "서버에 연결하지 못했습니다 · 다시 시도해 주세요";
+    return (msg || fallback || "연결하지 못했습니다").slice(0, 120);
+  }
+
+  /* 잠든 Render를 깨워 한 번 더 기다릴 가치가 있는 실패인지 — 시간초과·5xx·네트워크 자체 실패. */
+  function ktCanWake(err) {
+    if (!err) return false;
+    if (err.name === "AbortError") return true;
+    var status = Number(err.status) || 0;
+    if (status >= 500) return true;
+    return !status && /Failed to fetch|NetworkError|Load failed/i.test(String(err.message || ""));
+  }
+
   function ktApi(path, options, timeoutMs) {
     var cfg = loadBrainCfg(), opts = options || {};
     var headers = { "Accept": "application/json" };
@@ -4485,8 +4528,12 @@
         var json = null;
         try { json = raw ? JSON.parse(raw) : null; } catch (e) {}
         if (!resp.ok || !json || json.ok === false) {
-          if (resp.status === 401) throw new Error("오피스 세션이 만료됐습니다 · 새로고침 후 다시 로그인해 주세요");
-          throw new Error((json && (json.message || json.error)) || ("서버 응답 " + resp.status));
+          var status = resp.status;
+          var err = new Error(status === 401
+            ? "오피스 세션이 만료됐습니다 · 새로고침 후 다시 로그인해 주세요"
+            : ((json && (json.message || json.error)) || ("서버 응답 " + status)));
+          err.status = status;
+          throw err;
         }
         return json;
       });
@@ -4494,15 +4541,19 @@
   }
 
   /* Render 무료 서버는 15분 쉬면 잠에서 깨는 데 20~40초 걸린다.
-     짧게 먼저 찧어 보고, 응답이 없으면 '깨우는 중'으로 알린 뒤 더 길게 기다린다. */
+     짧게 먼저 찧어 보고, 시간초과·5xx·네트워크 실패면 '깨우는 중'으로 알린 뒤
+     더 길게 한 번 더 기다린다. 두 번째도 실패하면 화면이 원인과 재시도를 보여 준다. */
   function ktStatusOnce() {
     return ktApi("/api/office/kakao/status", null, KT_WAKE_TIMEOUT_MS).catch(function (err) {
-      if (!err || err.name !== "AbortError") throw err;
+      if (!ktCanWake(err)) throw err;
       ktState.waking = true;
       ktPaint();
       return ktApi("/api/office/kakao/status", null, KT_WAKE_WAIT_MS).then(function (st) {
         ktState.waking = false;
         return st;
+      }, function (err2) {
+        ktState.waking = false;
+        throw err2;
       });
     });
   }
@@ -4529,6 +4580,7 @@
         ktMergeOutbox(res[1]);
         ktState.loadedAt = hhmm();
         ktState.error = "";
+        ktState.listError = "";
         ktState.loading = false;
         if (!ktState.room) {
           var rows = ktRoomRows(), pick = ktState.fav[0] || (rows.length ? rows[0].room : "");
@@ -4541,7 +4593,9 @@
       .catch(function (err) {
         ktState.loading = false;
         ktState.waking = false;
-        ktState.error = (err && err.message) || "카톡 브릿지에 연결하지 못했습니다";
+        /* 빈 방 목록에 "아직 카톡이 없다"고 거짓말하지 않도록 원인을 따로 남긴다. */
+        ktState.listError = ktErrText(err, "카톡 방 목록을 불러오지 못했습니다");
+        ktState.error = ktState.listError;
         ktPaint();
       });
   }
@@ -4553,6 +4607,8 @@
     if (ktState.room !== room) ktClearDraft();
     ktState.room = room;
     ktState.roomLoading = true;
+    ktState.roomError = "";
+    ktState.olderError = "";
     ktPaint();
     ktState.hasMore = false;
     return ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=300&include_archive=1")
@@ -4561,6 +4617,7 @@
         ktState.roomMessages = Array.isArray(res.messages) ? res.messages : [];
         ktState.hasMore = !!res.has_more;
         ktState.roomLoading = false;
+        ktState.roomError = "";
         ktState.error = "";
         if (!isMobile || ktState.mobileOpen) ktMarkSeen(room);
         ktPaint();
@@ -4576,7 +4633,8 @@
       .catch(function (err) {
         if (ktState.room !== room) return;
         ktState.roomLoading = false;
-        ktState.error = (err && err.message) || "대화를 불러오지 못했습니다";
+        ktState.roomError = ktErrText(err, "대화를 불러오지 못했습니다");
+        ktState.error = ktState.roomError;
         ktPaint();
       });
   }
@@ -4592,6 +4650,7 @@
     });
     if (!oldest) { ktState.hasMore = false; ktPaint(); return; }
     ktState.olderLoading = true;
+    ktState.olderError = "";
     ktPaint();
     ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=300&include_archive=1&before=" + (oldest + 1))
       .then(function (res) {
@@ -4605,6 +4664,7 @@
         var added = merged.length - ktState.roomMessages.length;
         ktState.roomMessages = merged;
         ktState.olderLoading = false;
+        ktState.olderError = "";
         ktState.hasMore = !!res.has_more && added > 0;
         ktPaint();
         if (!added) pushToast("더 불러올 이전 대화가 없습니다");
@@ -4612,8 +4672,11 @@
       .catch(function (err) {
         if (ktState.room !== room) return;
         ktState.olderLoading = false;
-        pushToast("❌ " + String((err && err.message) || "이전 대화를 불러오지 못했습니다").slice(0, 90));
+        /* 무한 로딩으로 두지 않는다 — 버튼 자리에 원인과 재시도를 남긴다. */
+        ktState.olderError = ktErrText(err, "이전 대화를 불러오지 못했습니다");
+        ktState.hasMore = true;
         ktPaint();
+        pushToast("❌ " + ktState.olderError.slice(0, 90));
       });
   }
 
@@ -4645,7 +4708,7 @@
             .then(function (out) { ktMergeOutbox(out); ktPaint(); }).catch(function () {});
         }, 2500);
       })
-      .catch(function (err) { pushToast("❌ " + String((err && err.message) || "전송 예약에 실패했습니다").slice(0, 90)); })
+      .catch(function (err) { pushToast("❌ " + ktErrText(err, "전송 예약에 실패했습니다").slice(0, 90)); })
       .then(function () { var b = document.getElementById("kt-send"); if (b) { b.disabled = !ktState.room; b.textContent = "전송"; } });
   }
 
@@ -4705,7 +4768,7 @@
   /* 방을 바꾸거나 닫을 때는 이전 방의 초안·할 일을 버린다(대화가 섞여 보이지 않게). */
   function ktClearDraft() {
     ktDraft.replies = []; ktDraft.todos = []; ktDraft.todoEmpty = false;
-    ktDraft.busy = ""; ktDraft.error = ""; ktDraft.target = {}; ktDraft.registered = {};
+    ktDraft.busy = ""; ktDraft.error = ""; ktDraft.failed = ""; ktDraft.target = {}; ktDraft.registered = {};
     ktPaintDraft();
   }
 
@@ -4713,7 +4776,7 @@
   function ktCloseDraft(kind) {
     if (kind === "todos") { ktDraft.todos = []; ktDraft.todoEmpty = false; }
     else { ktDraft.replies = []; }
-    ktDraft.error = "";
+    ktDraft.error = ""; ktDraft.failed = "";
     ktPaint();
   }
 
@@ -4722,21 +4785,22 @@
   function ktSuggestReplies() {
     var room = ktState.room;
     if (!room || ktDraft.busy) return;
-    ktDraft.replies = []; ktDraft.error = ""; ktDraft.busy = "replies";
+    ktDraft.replies = []; ktDraft.error = ""; ktDraft.failed = ""; ktDraft.busy = "replies";
     ktPaint();
     ktApi("/api/office/kakao/suggest-replies", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
       .then(function (res) {
         if (ktState.room !== room) return;   /* 방을 바꾸면 늦게 온 후보를 버린다 */
         ktDraft.busy = "";
         ktDraft.replies = (Array.isArray(res.replies) ? res.replies : []).filter(function (r) { return r && String(r.text || "").trim(); });
-        if (!ktDraft.replies.length) ktDraft.error = "답장 후보를 받지 못했습니다. 다시 시도해 주세요.";
+        if (!ktDraft.replies.length) { ktDraft.error = "답장 후보를 받지 못했습니다."; ktDraft.failed = "replies"; }
         ktPaint();
         if (ktDraft.replies.length) pushToast("✨ 답장 후보 " + ktDraft.replies.length + "개 · 칩을 눌러 입력창에 채우세요");
       })
       .catch(function (err) {
         if (ktState.room !== room) return;
         ktDraft.busy = "";
-        ktDraft.error = "❌ " + String((err && err.message) || "답장 초안을 만들지 못했습니다").slice(0, 90);
+        ktDraft.failed = "replies";
+        ktDraft.error = "❌ " + ktErrText(err, "답장 초안을 만들지 못했습니다");
         ktPaint();
       });
   }
@@ -4758,7 +4822,7 @@
     var room = ktState.room;
     if (!room || ktDraft.busy) return;
     ktDraft.todos = []; ktDraft.todoEmpty = false; ktDraft.registered = {}; ktDraft.target = {};
-    ktDraft.error = ""; ktDraft.busy = "todos";
+    ktDraft.error = ""; ktDraft.failed = ""; ktDraft.busy = "todos";
     ktPaint();
     ktApi("/api/office/kakao/extract-todos", { method: "POST", body: JSON.stringify({ room: room }) }, KT_DRAFT_TIMEOUT_MS)
       .then(function (res) {
@@ -4772,7 +4836,8 @@
       .catch(function (err) {
         if (ktState.room !== room) return;
         ktDraft.busy = "";
-        ktDraft.error = "❌ " + String((err && err.message) || "할 일을 뽑지 못했습니다").slice(0, 90);
+        ktDraft.failed = "todos";
+        ktDraft.error = "❌ " + ktErrText(err, "할 일을 뽑지 못했습니다");
         ktPaint();
       });
   }
@@ -4817,12 +4882,20 @@
       if (t.closest("#kt-todo-btn")) { ktExtractTodos(); return; }
       var draftX = t.closest("[data-kt-draft-close]");
       if (draftX) { ktCloseDraft(draftX.getAttribute("data-kt-draft-close")); return; }
+      var draftRetry = t.closest("[data-kt-draft-retry]");
+      if (draftRetry) {
+        if (draftRetry.getAttribute("data-kt-draft-retry") === "todos") ktExtractTodos(); else ktSuggestReplies();
+        return;
+      }
       var replyChip = t.closest("[data-kt-reply]");
       if (replyChip) { ktFillReply(Number(replyChip.getAttribute("data-kt-reply"))); return; }
       var addBtn = t.closest("[data-kt-todo-add]");
       if (addBtn) { ktAddTodo(Number(addBtn.getAttribute("data-kt-todo-add"))); return; }
       if (t.closest("#kt-sum-clear")) { delete ktState.summary[ktState.room]; ktWrite(KT_SUM_KEY, ktState.summary); ktPaint(); return; }
       if (t.closest("#kt-older")) { ktLoadOlder(); blip(720, 0.04); return; }
+      if (t.closest("#kt-older-retry")) { ktLoadOlder(); blip(720, 0.04); return; }
+      if (t.closest("#kt-room-retry")) { ktLoadRoom(ktState.room); blip(720, 0.04); return; }
+      if (t.closest("#kt-retry")) { ktState.listError = ""; ktPaint(); ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
       if (t.closest("#kt-refresh")) { ktLoad({ forceRoom: true }); blip(700, 0.04); return; }
       if (t.closest("#kt-close")) { showScreen("dashboard"); return; }
     });
@@ -8387,6 +8460,8 @@
       });
     }
     loadTasks();
+    /* 온라인으로 돌아오면 카톡 화면도 스스로 복구한다(오프라인 안내가 사라진다). */
+    if (sel && sel.type === "kakao") ktLoad({ forceRoom: !!ktState.room });
   }
 
   function startTaskPolling() {
