@@ -8,10 +8,11 @@ const DATA_URL = "https://example.test/app/data/status.enc.json";
 /* 캐시 이름은 sw.js에서 직접 읽는다 — 배포마다 버전이 올라가도 테스트가 따라간다. */
 const ACTIVE_CACHE = "jabis-office-" + source.match(/var CACHE = CACHE_PREFIX \+ "(v\d+)";/)[1];
 
-function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true, status: 200, clone() { return this; } }) } = {}) {
+function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true, status: 200, clone() { return this; } }), deleteError = null } = {}) {
   const handlers = new Map();
   const storage = new Map();
   const pending = [];
+  let claims = 0;
   const makeCache = name => ({
     entries: new Map(),
     async addAll(urls) {
@@ -27,18 +28,22 @@ function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true,
       return storage.get(name);
     },
     async keys() { return [...storage.keys()]; },
-    async delete(name) { return storage.delete(name); }
+    async delete(name) {
+      if (deleteError && name === deleteError) throw new Error("cache delete failed");
+      return storage.delete(name);
+    }
   };
   const self = {
     location: { origin: "https://example.test" },
     registration: { scope: "https://example.test/app/" },
-    clients: { async claim() {} },
+    clients: { async claim() { claims += 1; } },
     skipWaiting() {},
     addEventListener(type, handler) { handlers.set(type, handler); }
   };
   vm.runInNewContext(source, { self, caches, URL, Headers, Response, fetch: fetchImpl, Promise });
   return {
     storage, handlers, pending,
+    claims: () => claims,
     async dispatch(type, event = {}) {
       let dispatching = true;
       event.waitUntil = promise => {
@@ -160,4 +165,98 @@ test("query-free keys apply only to the status envelope, so other data files kee
     "https://example.test/app/data/rooms.json?t=1",
     DATA_URL
   ]);
+});
+
+/* ── Round 13: 캐시·네트워크 폴백 우선순위 ───────────────────────────── */
+
+const INDEX_URL = "https://example.test/app/index.html";
+
+function navigateRequest(url) {
+  return { method: "GET", url, mode: "navigate" };
+}
+
+async function respond(worker, request) {
+  let response;
+  await worker.dispatch("fetch", { request, respondWith(promise) { response = promise; } });
+  return response;
+}
+
+test("navigation stores fresh HTML under the query-free index key, not the address with ?pw=", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("<html>new</html>", { status: 200 }) });
+  const response = await respond(worker, navigateRequest("https://example.test/app/?pw=1234"));
+
+  assert.equal(response.status, 200);
+  const cache = worker.storage.get(ACTIVE_CACHE);
+  assert.deepEqual([...cache.entries.keys()], [INDEX_URL],
+    "주소에 붙은 쿼리(비밀번호 포함)가 캐시 키로 남으면 안 됩니다");
+  assert.equal(await (await cache.entries.get(INDEX_URL)).text(), "<html>new</html>");
+});
+
+test("offline navigation with a query falls back to the installed index.html", async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
+  await worker.dispatch("install");
+  const cache = worker.storage.get(ACTIVE_CACHE);
+  cache.entries.set(INDEX_URL, new Response("<html>offline shell</html>", { status: 200 }));
+
+  const response = await respond(worker, navigateRequest("https://example.test/app/?v=20261204gc42"));
+
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "<html>offline shell</html>");
+});
+
+test("server error page on navigation does not replace the cached app shell", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("maintenance", { status: 503 }) });
+  await worker.dispatch("install");
+  const cache = worker.storage.get(ACTIVE_CACHE);
+  cache.entries.set(INDEX_URL, new Response("<html>shell</html>", { status: 200, headers: { "x-test": "shell" } }));
+
+  const response = await respond(worker, navigateRequest("https://example.test/app/"));
+
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "<html>shell</html>");
+  const kept = cache.entries.get(INDEX_URL);
+  assert.equal(kept.status, 200);
+  assert.equal(kept.headers.get("x-test"), "shell", "오류 응답을 캐시에 덮어쓰면 안 됩니다");
+});
+
+test("offline navigation without any cached shell returns a valid 504, never undefined", async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
+  const response = await respond(worker, navigateRequest("https://example.test/app/"));
+
+  assert.equal(response.status, 504);
+  assert.equal(response.headers.get("x-office-cache"), "miss");
+});
+
+test("offline static asset without a cached copy returns a valid 504, never undefined", async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
+  const response = await respond(worker, {
+    method: "GET", url: "https://example.test/app/app.js?v=20261204gc42", mode: "no-cors"
+  });
+
+  assert.equal(response.status, 504);
+  assert.equal(response.headers.get("x-office-cache"), "miss");
+});
+
+test("a failing old-cache delete does not stop cleanup of the rest or clients.claim()", async () => {
+  const worker = createWorker({ deleteError: "jabis-office-v140" });
+  worker.storage.set("jabis-office-v140", {});
+  worker.storage.set("jabis-office-v141", {});
+  worker.storage.set("another-app-v9", {});
+
+  await worker.dispatch("activate");
+
+  assert.deepEqual([...worker.storage.keys()].sort(), ["another-app-v9", "jabis-office-v140"].sort(),
+    "못 지운 캐시만 남고 나머지 구버전 캐시는 정리되어야 합니다");
+  assert.equal(worker.claims(), 1, "정리 도중 오류가 나도 새 워커가 화면을 제어해야 합니다");
+});
+
+test("a cached non-OK status envelope is treated as a miss, not served as data", async () => {
+  const worker = createWorker({ fetchImpl: async () => new Response("", { status: 503 }) });
+  const cache = worker.storage.get(ACTIVE_CACHE) || (await worker.dispatch("install"), worker.storage.get(ACTIVE_CACHE));
+  cache.entries.set(DATA_URL, new Response("bad", { status: 404 }));
+
+  const response = await respond(worker, { method: "GET", url: `${DATA_URL}?t=9`, mode: "no-cors" });
+
+  assert.equal(response.status, 503, "오류 응답을 캐시 적중으로 돌려주면 안 됩니다");
+  assert.notEqual(response.status, 404);
 });
