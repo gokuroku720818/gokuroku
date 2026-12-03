@@ -3075,6 +3075,23 @@
 
   /* ===================== 8.5 작업함(시트 연동) ===================== */
 
+  /* 사용자가 취소를 요청한 행 — 시트 반영(≤5분) 전까지 화면에 '취소 요청'으로 보여 준다.
+     15분이 지난 기록은 버려 직접 시트 상태를 믿게 한다. */
+  var CANCEL_KEY = "jabis-office-task-cancel-v1";
+  var cancelRequested = {};
+  try {
+    var savedCancel = JSON.parse(localStorage.getItem(CANCEL_KEY) || "{}");
+    var cut = Date.now() - 15 * 60 * 1000;
+    Object.keys(savedCancel || {}).forEach(function (id) {
+      var at = Number(savedCancel[id]) || 0;
+      if (at > cut) cancelRequested[id] = at;
+    });
+  } catch (e) { cancelRequested = {}; }
+  function saveCancelRequested() {
+    try { localStorage.setItem(CANCEL_KEY, JSON.stringify(cancelRequested)); } catch (e) {}
+  }
+  function isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }
+
   var tasks = [];
   var tasksLoaded = false;
   var tasksAt = 0;        /* 마지막 성공 시각 — 화면에는 이 시각만 '갱신'으로 표시한다 */
@@ -3189,6 +3206,7 @@
     if (s === "running") return "처리 중";
     if (s === "done") return "완료";
     if (s === "failed") return "실패";
+    if (s === "canceled" || s === "cancelled") return "취소됨";
     return s || "—";
   }
 
@@ -3370,13 +3388,16 @@
   function taskItemHTML(t) {
     var reply=taskReplyText(t), result=taskResultText(t);
     var kind=taskKind(t), meta=taskOwnerMeta(t);
+    var cancelling = isCancelRequested(t) && t.Status === "pending";
     var preview=reply||result;
     var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(kind==="jarvis"?"답변 대기 중":meta.label+" 답변 대기 중"))+'</span>';
     return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(kind==="uwon"?" is-partner":"")+(kind==="relay"?" is-relay":"")+(kind==="servant"?" is-servant":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
-      '<span class="tr-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
+      '<span class="tr-status ' + esc(cancelling ? "canceled" : t.Status) + '">' + esc(cancelling ? "취소 요청" : statusLabel(t.Status)) + '</span>' +
       '<span class="tr-body"><span class="tr-title">' + (kind==="jarvis"?"":ownerBadgeHTML(kind)+" ") + esc(taskTitle(t)) + '</span>' +
       '<span class="tr-meta">' + esc(meta.name) + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
-      '<span class="tr-go" aria-hidden="true">답변 보기 ›</span></li>';
+      (t.Status === "pending" && !cancelling
+        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '" aria-label="이 작업 취소">취소</button>'
+        : '<span class="tr-go" aria-hidden="true">답변 보기 ›</span>') + '</li>';
   }
 
   function liveOutputsHTML(roomId, staticOuts) {
@@ -3449,7 +3470,8 @@
   function tasksHTML() {
     var list = filteredTasks();
     var open = list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
-    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed"; });
+    /* 취소된 행도 '지난 일'에 남긴다 — 어느 목록에도 없으면 취소한 작업이 사라진 것처럼 보인다. */
+    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed" || t.Status === "canceled" || t.Status === "cancelled"; });
     /* 담당 필터 때문에 비었는지, 정말 작업이 없는지 구분한다 —
        "완료된 작업이 아직 없습니다"라고 하면 다른 담당의 작업은 있는데 없다고 알리는 셈이다. */
     var filterEmpty = taskFilter !== "all" && !list.length && tasks.length > 0;
@@ -3501,6 +3523,7 @@
   function bindTaskRows(root) {
     if (!root) return;
     bindTaskResultActions(root);
+    bindTaskCancel(root);
     var openers = root.querySelectorAll("[data-task-open]");
     for (var o = 0; o < openers.length; o++) {
       (function (el) {
@@ -3720,6 +3743,56 @@
         });
       })(savers[j]);
     }
+  }
+
+  /* 작업함 행 취소 — 앱은 시트를 직접 고칠 수 없다(Apps Script 는 쓰기=새 행만).
+     그래서 [서브봇] TASK_CANCEL #<Id> 행으로 접수하고, 서브봇 워커가 대상 행을 canceled 로 바꾼다.
+     잘못 누르지 않게 첫 클릭은 '정말 취소?' 확인이고, 두 번째 클릭에만 요청을 보낸다. */
+  var cancelArm = { id: "", timer: 0 };
+
+  function bindTaskCancel(root) {
+    if (!root) return;
+    var btns = root.querySelectorAll("[data-task-cancel]");
+    for (var i = 0; i < btns.length; i++) {
+      (function (b) {
+        b.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var id = b.getAttribute("data-task-cancel");
+          if (cancelArm.id !== id) {
+            cancelArm.id = id;
+            clearTimeout(cancelArm.timer);
+            cancelArm.timer = setTimeout(function () { cancelArm.id = ""; renderPanel(); }, 6000);
+            b.textContent = "정말 취소?";
+            b.classList.add("armed");
+            return;
+          }
+          clearTimeout(cancelArm.timer);
+          cancelArm.id = "";
+          cancelTask(id, b);
+        });
+      })(btns[i]);
+    }
+  }
+
+  function cancelTask(id, btn) {
+    var t = findTaskById(id);
+    if (!t || t.Status !== "pending") { pushToast("이미 처리가 시작되어 취소할 수 없습니다"); return; }
+    if (btn) { btn.disabled = true; btn.textContent = "취소 요청 중…"; }
+    postTask("[서브봇] TASK_CANCEL #" + id, "ceo", function (ok) {
+      if (!ok) {
+        if (btn) { btn.disabled = false; btn.textContent = "취소"; }
+        pushToast("❌ 취소 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
+        return;
+      }
+      cancelRequested[String(id)] = Date.now();
+      saveCancelRequested();
+      renderPanel();
+      loadTasks();
+      setTimeout(function () { loadTasks(); }, 4000);
+      pushToast("🛑 취소 요청을 접수했어요 · 서브봇 워커가 곧 취소합니다");
+      addLive("🛑 작업 취소 요청 · " + taskTitle(t).slice(0, 40), "warn");
+    });
   }
 
   function openTaskDetail(id) {

@@ -620,6 +620,17 @@ html[data-theme="light"] .task-row { background: #f6f9fe; }
 .tr-status.running { background: rgba(127, 212, 255, .16); color: #9fd7ff; }
 .tr-status.done { background: rgba(91, 224, 138, .14); color: #6fdba0; }
 .tr-status.failed { background: rgba(255, 120, 120, .16); color: #ff9b9b; }
+.tr-status.canceled { background: rgba(180, 180, 200, .16); color: #b9c2d0; }
+.tm-chip.canceled { background: rgba(180, 180, 200, .18); color: #b9c2d0; }
+.tr-cancel {
+  flex: 0 0 auto; align-self: center;
+  font-size: 10px; font-weight: 800; padding: 4px 8px; border-radius: 8px;
+  border: 1px solid rgba(255, 120, 120, .38); background: rgba(255, 120, 120, .1);
+  color: #ffb4b4; cursor: pointer; white-space: nowrap;
+}
+.tr-cancel:hover, .tr-cancel.armed { background: rgba(255, 120, 120, .22); border-color: rgba(255, 120, 120, .6); }
+.tr-cancel[disabled] { opacity: .6; cursor: default; }
+html[data-theme="light"] .tr-cancel { color: #a12b2b; background: #fdeeee; border-color: #f0bfbf; }
 .tr-body { flex: 1 1 auto; min-width: 0; display: block; }
 .tr-title {
   display: block; font-size: 11.5px; line-height: 1.45; color: #dbe8f6;
