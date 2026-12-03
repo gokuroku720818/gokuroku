@@ -69,6 +69,20 @@ test("버퍼를 넘어선 과거 대화는 아카이브 페이징으로 이어 �
   assert.match(css, /\.kt-older button \{[^}]*min-height: 34px/);
 });
 
+test("공기폰 무음 단절·발신 지연은 카톡 탭 상단 배지로 알린다", () => {
+  /* 서버 status 의 생존 신호만 읽는다(브릿지 키·선점 엔드포인트 금지). */
+  assert.match(app, /function ktBridgeNotice/, "배지 문구를 만드는 함수가 있어야 합니다");
+  assert.match(app, /last_bridge_seen_at/);
+  assert.match(app, /bridge_silent_seconds/);
+  assert.match(app, /stale_outbox_count/);
+  assert.match(app, /bridge_alert_active/);
+  assert.match(app, /id="kt-bridge"/, "상단 배지 요소");
+  assert.match(app, /⚠️ 공기폰 연결 지연 \(마지막 응답 " \+ mins \+ "분 전\)/);
+  assert.match(app, /" · 미전송 " \+ stale \+ "건 대기"/, "미전송 대기 건수를 함께 안내합니다");
+  assert.match(app, /bridge\.hidden = !bn/, "지연이 풀리면 배지를 감춥니다");
+  assert.match(css, /\.kt-bridge \{[^}]*border: 1px solid rgba\(224, 108, 96, \.45\)/);
+});
+
 test("카톡 화면은 데스크톱 2단 · 모바일 목록↔대화 · safe-area를 지킨다", () => {
   assert.match(css, /html\[data-view="kakao"\] \.panel\{position:fixed/);
   assert.match(css, /\.kt-body \{[^}]*grid-template-columns: 288px minmax\(0, 1fr\)/);

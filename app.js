@@ -4273,6 +4273,20 @@
     if (!waiting && !failed) return "";
     return "⏳ 공기폰 발신 대기 " + waiting + "건" + (failed ? " · 실패 " + failed + "건" : "");
   }
+  /* 공기폰(메신저봇R) 생존 신호 — 서버 status 의 last_bridge_seen_at·bridge_silent_seconds 를 읽는다.
+     15분 넘게 응답이 없거나(bridge_alert_active) 발신이 밀려 있으면 상단에 경고 배지를 띄운다. */
+  function ktBridgeNotice() {
+    var st = ktState.status || {};
+    if (!st.last_bridge_seen_at) return "";
+    var silent = Number(st.bridge_silent_seconds || 0);
+    var limit = Number(st.bridge_silent_alert_seconds || 900);
+    var stale = Number(st.stale_outbox_count || 0);
+    if (!st.bridge_alert_active && !(silent >= limit)) return "";
+    var mins = Math.max(1, Math.round(silent / 60));
+    var text = "⚠️ 공기폰 연결 지연 (마지막 응답 " + mins + "분 전)";
+    if (stale > 0) text += " · 미전송 " + stale + "건 대기";
+    return text;
+  }
   function ktChipText() {
     if (ktState.waking) return "서버 깨우는 중…";
     if (ktState.error) return "연결 오류";
@@ -4287,6 +4301,8 @@
       '<p>메신저봇R 브릿지로 받은 카톡 · 보낸 메시지는 공기폰이 전송합니다</p></div>' +
       '<div class="kt-head-actions"><button type="button" class="b-icon-btn" id="kt-refresh" title="새로고침" aria-label="카톡 새로고침">⟳</button>' +
       '<button type="button" class="p-close" id="kt-close" aria-label="카톡 닫기">✕</button></div></header>';
+    var bridgeNotice = ktBridgeNotice();
+    html += '<p class="kt-bridge" id="kt-bridge" role="status"' + (bridgeNotice ? "" : " hidden") + ">" + esc(bridgeNotice) + "</p>";
     html += '<p class="kt-wake" id="kt-wake"' + (ktState.waking ? "" : " hidden") + '>⏳ Render 서버를 깨우는 중입니다 · 보통 20~40초 걸립니다</p>';
     html += '<div class="kt-body"><aside class="kt-rooms-col" aria-label="카톡방 목록"><div class="kt-search">' +
       '<label class="sr" for="kt-search">카톡방 검색</label><input id="kt-search" type="search" placeholder="방 이름 · 메시지 검색" value="' + esc(ktState.query) + '" autocomplete="off" /></div>' +
@@ -4331,6 +4347,8 @@
     if (chip) { chip.textContent = ktChipText(); chip.classList.toggle("is-error", !!ktState.error); }
     var queue = document.getElementById("kt-queue"), qt = ktQueueText();
     if (queue) { queue.textContent = (ktState.error ? "⚠ " + ktState.error : qt); queue.hidden = !ktState.error && !qt; }
+    var bridge = document.getElementById("kt-bridge"), bn = ktBridgeNotice();
+    if (bridge) { bridge.textContent = bn; bridge.hidden = !bn; }
     var shell = document.getElementById("kt-shell");
     if (shell) shell.classList.toggle("kt-open", !!ktState.room && (!!ktState.mobileOpen || !isMobile));
     var input = document.getElementById("kt-input"), send = document.getElementById("kt-send"), sumBtn = document.getElementById("kt-sum-btn");
