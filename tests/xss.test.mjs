@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   scanHtmlSinks, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES,
   CSS_URL_PROPS, CSS_URL_PROP_NAMES, DOM_WRITE_RULES, CSS_CUSTOM_PROP_RE, DIMENSION_UNIT,
+  normalizeCssText, isDangerousCss,
 } from "./lib/html-sink-scan.mjs";
 
 /* Round 5 — XSS·DOM 주입 전수 검사.
@@ -392,4 +393,63 @@ test("사용자 입력을 textContent 로만 넣는 곳도 유지된다", () => 
   assert.match(app, /document\.getElementById\("tm-title"\)\.textContent/);
   assert.match(app, /document\.getElementById\("tm-reply"\)\.textContent/);
   assert.match(app, /document\.getElementById\("tm-result"\)\.textContent/);
+});
+
+/* ---------- 11. CSS 백슬래시 이스케이프 정규화 (Round 9) ---------- */
+
+test("Round 9 — normalizeCssText 는 CSS 이스케이프·주석을 브라우저가 읽는 글자로 되돌린다", () => {
+  /* 16진 이스케이프: `u\72 l(` → `url(` (이스케이프 뒤 공백 1개는 구분자로 소비된다) */
+  assert.equal(normalizeCssText("u\\72 l(x)"), "url(x)");
+  /* 6자리 0 패딩 */
+  assert.equal(normalizeCssText("\\000075 rl(x)"), "url(x)");
+  /* 비-16진 문자 이스케이프는 그 문자 자체 */
+  assert.equal(normalizeCssText("url\\(x\\)"), "url(x)");
+  /* 주석은 토큰화 전에 지워진다 — `u/* * /rl(` 도 `url(` 이 된다(공백 없이 쓴 주석) */
+  assert.equal(normalizeCssText("u/**/rl(x)"), "url(x)");
+  /* 일반 값은 그대로(오탐 방지) */
+  assert.equal(normalizeCssText("color: red"), "color: red");
+  assert.equal(normalizeCssText("content: '\\201C'"), "content: '“'");
+  /* 이스케이프가 없으면 원문 그대로 돌려준다 */
+  const plain = "background: linear-gradient(90deg, #fff, #000)";
+  assert.equal(normalizeCssText(plain), plain);
+  /* 잘못게 된 코드포인트·빈 문자열도 안전하게 처리 */
+  assert.equal(normalizeCssText(""), "");
+  assert.equal(normalizeCssText(null), "");
+  assert.equal(normalizeCssText("a\\110000b"), "a\uFFFDb");
+  assert.equal(normalizeCssText("a\\0 b"), "a\uFFFDb");
+});
+
+test("Round 9 — 이스케이프·주석으로 흐린 위험 CSS 도 위반으로 잡는다", () => {
+  /* 위험 판정만 보려고 다른 위험 요소(javascript: 등)는 넣지 않고 `//호스트/파일` 만 쓴다. */
+  const cases = [
+    ["16진 이스케이프 url(", 'function f(el) { el.style.cssText = "background: u\\72 l(//evil.example/x.png)"; }'],
+    ["6자리 0 패딩 url(", 'function f(el) { el.style.cssText = "background: \\000075 rl(//evil.example/x.png)"; }'],
+    ["괄호 이스케이프 url\\28", 'function f(el) { el.style.cssText = "background: url\\28 //evil.example/x.png\\29"; }'],
+    ["주석으로 끊은 url(", 'function f(el) { el.style.cssText = "background: u/**/rl(//evil.example/x.png)"; }'],
+    ["이스케이프 expression(", 'function f(el) { el.style.cssText = "width: expr\\65 ssion(alert(1))"; }'],
+    ["커스텀 프로퍼티의 이스케이프 url(", 'function f(el) { el.style.setProperty("--x", "\\75 rl(//evil.example/x.png)"); }'],
+  ];
+  for (const [label, src] of cases) {
+    const r = scanHtmlSinks(src);
+    assert.ok(r.violations.length >= 1, `${label} 을(를) 잡지 못했습니다`);
+    assert.match(r.violations[0].message, /위험한 CSS/, `${label}: ${r.violations[0].message}`);
+  }
+  /* 정상적인 이스케이프(따옴표 문자 등)는 걸리지 않는다 */
+  const ok = scanHtmlSinks("function f(el) { el.style.cssText = \"content: '\\201C'\"; }");
+  assert.equal(ok.violations.length, 0, ok.violations.map(v => v.message).join(" / "));
+  assert.equal(isDangerousCss("content: '\\201C'"), false);
+  assert.equal(isDangerousCss("background: u\\72 l(x)"), true);
+  assert.equal(isDangerousCss("color: red"), false);
+});
+
+test("Round 9 — 스캐너의 CSS 검사 호출부는 모두 이스케이프 정규화를 거친다", async () => {
+  /* 새 css 검사 지점이 DANGEROUS_CSS 를 직접 부르면 이스케이프 우회가 다시 열린다. */
+  const scanner = await readFile(new URL("./lib/html-sink-scan.mjs", import.meta.url), "utf8");
+  const body = scanner.slice(scanner.indexOf("export function isDangerousCss"));
+  const inside = body.slice(0, body.indexOf("\n}"));
+  const total = (scanner.match(/DANGEROUS_CSS\.test\(/g) || []).length;
+  const inHelper = (inside.match(/DANGEROUS_CSS\.test\(/g) || []).length;
+  assert.equal(total, inHelper, "isDangerousCss 밖에서 DANGEROUS_CSS 를 직접 검사하는 지점이 있습니다");
+  assert.equal(inHelper, 2, "원문과 정규화 본문을 모두 검사해야 합니다");
+  assert.match(inside, /normalizeCssText\(/);
 });

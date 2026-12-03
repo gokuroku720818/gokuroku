@@ -17,6 +17,9 @@
  *   5) 금지 싱크 (Round 8) — `x.outerHTML = 값`, `x.innerHTML = 값`(setHTML 밖), `insertAdjacentHTML()`,
  *      `document.write|writeln()`, `eval()`, `new Function()`. 값이 그대로 마크업·코드가 되는
  *      우회 통로라서 쓰는 것 자체가 위반이다. HTML 주입은 setHTML() 한 곳으로만 모은다.
+ *   6) CSS 이스케이프 정규화 (Round 9) — `u\72 l(`, `\000075 rl(`, `expr\65 ssion(`, `u/* * /rl(`
+ *      처럼 백슬래시 이스케이프·주석으로 철자를 흔든 값도 브라우저가 읽는 글자로 되돌린 뒤
+ *      `url()`·`expression()`·`@import`·`behavior:` 검사를 지난다(normalizeCssText·isDangerousCss).
  *
  * 규칙: 문자열로 이어 붙이는 값(잎)은 다음 중 하나여야 한다.
  *   - 문자열/숫자 리터럴
@@ -81,6 +84,46 @@ const DOM_WRITE_RULES = {
 /* 실행으로 이어지는 리터럴 — 이런 값이 그대로 들어가면 규칙 위반 */
 const DANGEROUS_URL = /^\s*(javascript|vbscript|file)\s*:|^\s*data\s*:\s*(text\/html|image\/svg)/i;
 const DANGEROUS_CSS = /(url\s*\(|expression\s*\(|javascript\s*:|@import|behavior\s*:)/i;
+
+/* ---------- CSS 백슬래시 이스케이프 정규화 (Round 9) ----------
+   CSS 는 `u\72 l(`, `\000075 rl(`, `expr\65 ssion(` 처럼 이스케이프로 철자를 흩을 수 있고,
+   주석(`u/**\/rl(`)도 토큰화 전에 지워진다. 원문 그대로 정규식을 대면 이런 값이
+   `url(`·`expression(`·`@import`·`behavior:` 검사를 그냥 빠져나간다.
+   브라우저가 읽는 것과 같은 글자로 되돌린 뒤 검사한다.
+     \\ + 16진수 1~6자리(+ 뒤따르는 공백 1개) → 그 코드포인트
+     \\ + 개행 → 없음
+     \\ + 그 밖의 문자 → 그 문자
+   역슬래시가 없고 주석도 없으면 원문을 그대로 돌려준다(빠른 경로). */
+const CSS_ESCAPE_SEQ = /\\(?:([0-9a-fA-F]{1,6})[ \t\r\n\f]?|([\s\S]))/g;
+
+export function normalizeCssText(value) {
+  const text = String(value == null ? "" : value);
+  if (!text) return text;
+  /* CSS 주석은 토큰화 전에 제거된다 — `u/**\/rl(` 도 `url(` 이 된다. */
+  const withoutComments = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (withoutComments.indexOf("\\") < 0) return withoutComments;
+  return withoutComments.replace(CSS_ESCAPE_SEQ, (match, hex, literal) => {
+    if (hex) {
+      const code = parseInt(hex, 16);
+      if (!Number.isFinite(code) || code === 0 || code > 0x10ffff) return "\ufffd";
+      try {
+        return String.fromCodePoint(code);
+      } catch (err) {
+        return "\ufffd";
+      }
+    }
+    if (literal === "\n" || literal === "\r" || literal === "\f") return "";
+    return literal;
+  });
+}
+
+/* CSS 위험 패턴 검시 — 원문과 이스케이프를 되돌린 본문 모두 본다. */
+export function isDangerousCss(value) {
+  const text = String(value == null ? "" : value);
+  if (DANGEROUS_CSS.test(text)) return true;
+  const normalized = normalizeCssText(text);
+  return normalized !== text && DANGEROUS_CSS.test(normalized);
+}
 /* 치수 단위만 담은 문자열 조각 — `Math.round(h) + "px"` 의 "px" */
 const DIMENSION_UNIT = /^(?:\s*(?:px|r?em|%|vh|vw|vmin|vmax|svh|dvh|ch|ex|pt|pc|cm|mm|in|deg|s|ms)\s*)+$/i;
 /* 값이 아니라 대상 기술자라서 검사하지 않는 객체(dataset·classList) */
@@ -322,7 +365,7 @@ export function scanHtmlSinks(src) {
         /* url( … ) 괄호만 담은 조각은 허용하고, 그 안에 위험 CSS 가 있는지 본다. */
         const lit = unquote(s[0].val);
         const inner = lit.replace(/url\s*\(\s*/gi, "").replace(/^\s*\)+\s*$/, "");
-        if (DANGEROUS_CSS.test(inner)) report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(s));
+        if (isDangerousCss(inner)) report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(s));
         continue;
       }
       report(ctx, `style 값이 safeUrl() 을 거치지 않은 값과 이어집니다: ${flat(s)}`, flat(s));
@@ -347,7 +390,7 @@ export function scanHtmlSinks(src) {
     if (t.length === 1 && literalToken(t[0])) {
       if (t[0].type === "tpl") return report(ctx, "동적 템플릿을 CSS 값으로 직접 넣지 않습니다", flat(t));
       const lit = unquote(t[0].val);
-      if (DANGEROUS_CSS.test(lit)) return report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(t));
+      if (isDangerousCss(lit)) return report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(t));
       return;
     }
     if (t.length === 1 && t[0].type === "id") return resolveIdent(t[0].val, ctx, false, "css");
@@ -385,7 +428,7 @@ export function scanHtmlSinks(src) {
       if (t[0].type === "tpl") return report(ctx, "동적 템플릿을 URL·스타일에 직접 넣지 않습니다", flat(t));
       const lit = unquote(t[0].val);
       if (url && DANGEROUS_URL.test(lit)) return report(ctx, `위험한 URL 스킴이 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(t));
-      if (!url && DANGEROUS_CSS.test(lit)) return report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(t));
+      if (!url && isDangerousCss(lit)) return report(ctx, `위험한 CSS 가 그대로 들어갑니다: ${lit.slice(0, 40)}`, flat(t));
       return;
     }
     if (t.length === 1 && t[0].type === "id") return resolveIdent(t[0].val, ctx, false, mode);
@@ -679,5 +722,5 @@ export function scanHtmlSinks(src) {
 
 export {
   SANITIZERS, TEXT_HELPERS, CONST_TABLES, CONST_TEXT, NUMERIC_NAMES, DOM_WRITE_RULES, DANGEROUS_URL,
-  CSS_URL_PROPS, CSS_URL_PROP_NAMES, CSS_CUSTOM_PROP_RE, DIMENSION_UNIT,
+  CSS_URL_PROPS, CSS_URL_PROP_NAMES, CSS_CUSTOM_PROP_RE, DIMENSION_UNIT, DANGEROUS_CSS,
 };
