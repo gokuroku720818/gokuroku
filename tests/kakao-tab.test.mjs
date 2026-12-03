@@ -11,6 +11,22 @@ const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
 const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
 
+/* 함수 본문만 잘라 계약을 검사한다(주석·다른 호출부와 섞이지 않게). */
+function bodyOf(source, marker) {
+  const start = source.indexOf(marker);
+  assert.notEqual(start, -1, `${marker} 를 찾지 못했습니다`);
+  const open = source.indexOf("{", start + marker.length);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") depth += 1;
+    else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  throw new Error(`${marker} 본문의 끝을 찾지 못했습니다`);
+}
+
 test("💬 카톡 탭이 상단 내비게이션에 있고 카톡 화면으로 전환한다", () => {
   assert.match(html, /data-screen="kakao"[^>]*>💬 카톡<\/button>/);
   assert.match(app, /if\(name==="kakao"\)root\.dataset\.view="kakao"/);
@@ -26,6 +42,20 @@ test("카톡은 오피스 프록시만 호출하고 브릿지 키·선점 엔드
   assert.doesNotMatch(app, /X-Bridge-Key/, "브릿지 키를 브라우저에 두면 안 됩니다");
   assert.match(app, /outbox 는 조회가 아니라 발신 큐 '선점\(claim\)'/, "선점 금지 이유를 코드에 남겨야 합니다");
   assert.match(app, /ktQueueText[\s\S]*outbox_counts/, "대기열은 status 의 outbox_counts 로만 표시합니다");
+});
+
+test("오프라인이면 카톡 머리가 '연결됨' 대신 오프라인을 말하고, 다시 연결되면 스스로 갱신한다", () => {
+  const chip = bodyOf(app, "function ktChipText(");
+  /* 오프라인 판정이 상태(error)보다 먼저다 — 끊긴 회선이면 원인을 '연결 오류'로 뭉개지 않는다. */
+  assert.match(chip, /if \(isOffline\(\)\) return "오프라인/, "오프라인일 때 '연결됨'을 그대로 두면 저장된 대화를 새 대화로 오해합니다");
+  assert.ok(chip.indexOf("isOffline()") < chip.indexOf("ktState.error"), "오프라인 판정이 오류 문구보다 앞서야 합니다");
+  assert.match(app, /function isOffline\(\) \{\s*return typeof navigator !== "undefined" && navigator\.onLine === false;/);
+  assert.match(app, /chip\.classList\.toggle\("is-error", !!ktState\.error \|\| isOffline\(\)\)/, "오프라인 배지도 오류색이어야 눈에 띕니다");
+  assert.match(app, /window\.addEventListener\("offline", function \(\) \{\s*if \(sel && sel\.type === "kakao"\) ktPaint\(\);/, "끊긴 순간 바로 다시 그려야 합니다");
+  assert.match(app, /window\.addEventListener\("online", function \(\) \{\s*if \(!isUnlocked\(\)\) return;\s*refreshAfterReconnect\(\);/, "연결되면 카톡 화면이 스스로 복구해야 합니다");
+  assert.match(app, /if \(isOffline\(\)\) return "오프라인입니다 · 인터넷이 연결되면 자동으로 다시 시도합니다";/);
+  const canWake = bodyOf(app, "function ktCanWake(");
+  assert.match(canWake, /if \(isOffline\(\)\) return false;/, "오프라인이면 45초 깨우기 대기를 붙잡지 않습니다");
 });
 
 test("카톡 화면 구성 — 검색·⭐즐겨찾기·미확인 배지·말풍선·요약·전송", () => {

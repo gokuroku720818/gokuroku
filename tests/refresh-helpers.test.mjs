@@ -74,7 +74,6 @@ test("부분 실패는 이름 목록을 토스트와 라이브 배너에 함께 
   const helper = bodyOf(app, "function reportPartialFailure(");
   assert.match(helper, /if \(!failed \|\| !failed\.length\) return false;/);
   assert.match(helper, /failed\.join\(" · "\)/);
-  assert.match(helper, /pushToast\("⚠️ " \+ names \+ "을\(를\) 갱신하지 못했습니다 · 화면은 마지막 값입니다"\)/);
   assert.match(helper, /addLive\(scope \+ " 일부 실패 · " \+ names, "warn"\)/);
   assert.match(helper, /return true;/);
 
@@ -82,8 +81,32 @@ test("부분 실패는 이름 목록을 토스트와 라이브 배너에 함께 
   const dash = app.slice(app.indexOf('dashRefreshButton.addEventListener("click"'), app.indexOf("function paintDashboard("));
   assert.match(dash, /if \(!statusOk\) missing\.push\("현황"\);/);
   assert.match(dash, /if \(!tasksOk\) missing\.push\("작업함"\);/);
-  assert.match(dash, /reportPartialFailure\("대시보드 새로고침", missing\)/);
+  assert.match(dash, /reportPartialFailure\("대시보드 새로고침", missing, \{ staleText: "화면은 마지막 값입니다" \}\)/);
   assert.doesNotMatch(app, /addLive\("대시보드 새로고침 일부 실패/, "배너 문구를 호출부마다 만들지 않습니다");
+});
+
+test("staleText 는 '마지막 값'을 보장하는 호출부만 붙이고, 없으면 화면 상태를 단정하지 않는다", () => {
+  const helper = bodyOf(app, "function reportPartialFailure(");
+  /* 보장 문구는 헬퍼 안에 하드코딩하지 않는다 — 호출부가 넘길 때만 붙는다. */
+  assert.doesNotMatch(helper, /화면은 마지막 값입니다/, "기본 문구로 굳히면 보장이 없는 화면에도 붙습니다");
+  assert.match(helper, /opts && opts\.staleText/);
+  assert.match(helper, /stale \? " · " \+ stale : ""/);
+
+  /* 실제 문구를 함수로 돌려 확인한다 — 호출부가 무엇을 넘기느냐에 따라 달라져야 한다. */
+  const make = new Function("pushToast", "addLive", "return (function (scope, failed, opts)" + helper + ");");
+  const toasts = [], lives = [];
+  const call = make(t => toasts.push(t), (m, s) => lives.push([m, s]));
+  call("대시보드 새로고침", ["현황", "작업함"], { staleText: "화면은 마지막 값입니다" });
+  call("시세 새로고침", ["시세"]);
+  call("시세 새로고침", [], { staleText: "화면은 마지막 값입니다" });
+  assert.deepEqual(toasts, [
+    "⚠️ 현황 · 작업함을(를) 갱신하지 못했습니다 · 화면은 마지막 값입니다",
+    "⚠️ 시세을(를) 갱신하지 못했습니다",
+  ], "staleText 가 없으면 '마지막 값' 보장을 붙이지 않습니다");
+  assert.deepEqual(lives, [
+    ["대시보드 새로고침 일부 실패 · 현황 · 작업함", "warn"],
+    ["시세 새로고침 일부 실패 · 시세", "warn"],
+  ]);
 });
 
 test("빈 상태 문구는 한 조립기로 만들고 이스케이프를 지난다", () => {
