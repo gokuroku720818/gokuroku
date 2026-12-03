@@ -4,7 +4,7 @@ var CACHE = CACHE_PREFIX + "v136";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261203gc36",
+  "./styles.css?v=20261204gc37",
   "./app.js?v=20261204gc37",
   "./manifest.json",
   "./icon.svg",
