@@ -92,6 +92,38 @@ test("카톡 화면은 데스크톱 2단 · 모바일 목록↔대화 · safe-ar
   assert.match(css, /\.kt-room \{[^}]*min-height: 56px/);
 });
 
+test("✨ 답장 초안은 후보만 받아 입력창에 채우고 절대 자동 전송하지 않는다", () => {
+  /* 카톡 오발송 금지 — 초안 생성·칩 채우기 어느 경로도 발송 API를 부르면 안 된다. */
+  assert.match(app, /id="kt-suggest-btn"/);
+  assert.match(app, /\/api\/office\/kakao\/suggest-replies/);
+  assert.match(app, /KT_DRAFT_TIMEOUT_MS = 60000/);
+  assert.match(app, /function ktSuggestReplies/);
+  assert.match(app, /function ktFillReply/, "칩 → 입력창 채우기 함수");
+  const suggest = app.slice(app.indexOf("function ktSuggestReplies"), app.indexOf("function ktFillReply"));
+  assert.doesNotMatch(suggest, /ktSend\(/, "초안을 받은 뒤 자동 전송하면 안 됩니다");
+  assert.doesNotMatch(suggest, /\/api\/office\/kakao\/send/, "초안 경로는 발송 API를 부르지 않습니다");
+  const fill = app.slice(app.indexOf("function ktFillReply"), app.indexOf("function ktExtractTodos"));
+  assert.match(fill, /input\.value = String\(r\.text/, "입력창에 텍스트만 채웁니다");
+  assert.match(fill, /input\.focus\(\)/);
+  assert.doesNotMatch(fill, /ktSend\(/, "칩을 눌러도 자동 전송하지 않습니다");
+  assert.match(app, /확인하고 직접 전송하세요/);
+  assert.match(css, /\.kt-chip-reply \{/);
+});
+
+test("📌 할 일 추출은 담당(자비스/3대장 릴레이)을 골라 기존 작업함 경로로 접수한다", () => {
+  assert.match(app, /id="kt-todo-btn"/);
+  assert.match(app, /\/api\/office\/kakao\/extract-todos/);
+  assert.match(app, /function ktExtractTodos/);
+  assert.match(app, /data-kt-todo-target/, "행별 담당 선택");
+  assert.match(app, /value="relay"[^>]*>\uD83D\uDD04 3대장 릴레이/, "릴레이 선택지");
+  assert.match(app, /\u2705 접수됨/, "접수된 행은 완료 표시");
+  const add = app.slice(app.indexOf("function ktAddTodo"), app.indexOf("function bindKakaoEvents"));
+  assert.match(add, /postTask\(text, "ceo"/, "Apps Script 작업함 등록 경로를 그대로 재사용합니다");
+  assert.match(add, /RELAY_PREFIX \+ " "/, "릴레이는 [릴레이 1단계: 서브봇→우현피클→자비스] 접두사를 붙입니다");
+  assert.match(css, /\.kt-tools \{/);
+  assert.match(css, /\.kt-todo-add \{/);
+});
+
 test("캐시 버전은 index.html 과 sw.js 가 함께 올라간다", () => {
   const htmlVersion = html.match(/app\.js\?v=(\w+)/)[1];
   assert.equal(html.match(/styles\.css\?v=(\w+)/)[1], htmlVersion);
