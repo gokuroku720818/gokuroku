@@ -168,7 +168,7 @@ test("캐시 버전은 index.html 과 sw.js 가 함께 올라간다", () => {
 test("카톡 폴링은 화면 생명주기를 따르고 겹친 요청을 한 벌로 합친다", () => {
   assert.match(app, /function ktStopPolling\(\)/, "폴링을 멈추는 문이 있어야 합니다");
   assert.match(app, /clearInterval\(ktState\.timer\)/);
-  assert.match(app, /else\{ktStopPolling\(\);/, "다른 화면으로 가면 카톡 폴링을 멈춥니다");
+  assert.match(app, /if\(name!=="kakao"\)ktStopPolling\(\);/, "다른 화면으로 가면(피클 대화 포함) 카톡 폴링을 멈춥니다");
   assert.match(app, /if \(closed && closed\.type === "kakao"\) ktStopPolling\(\);/, "패널을 닫아도 멈춥니다");
   assert.match(app, /if \(!sel \|\| sel\.type !== "kakao"\) return;\s*ktLoad/, "패널이 없으면 폴링이 요청하지 않습니다");
   assert.match(app, /if \(ktState\.loading && !force\) return;/, "겹친 ktLoad 는 진행 중인 한 벌에 합칩니다");
