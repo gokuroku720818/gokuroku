@@ -1929,6 +1929,7 @@ html[data-theme="light"] .gc-tc-open { color: #145070; background: #eaf5ff; bord
 .gc-shell[data-gc-tab="board"] .gc-board-col { flex: 1 1 auto; }
 .gc-shell[data-gc-tab="agents"] .gc-chat-col,
 .gc-shell[data-gc-tab="agents"] .gc-board-col { display: none; }
+/* 1:1 방(자비스·우현·서브봇)은 같은 2열 레이아웃을 쓴다 — 방 이름만 다르다 */
 
 /* =========================================================
    🤝 에이전트 채팅방 — 피클 3대장 릴레이 (서브봇 → 우현피클 → 자비스)
@@ -2050,7 +2051,9 @@ html[data-layout="mobile"] .gc-obs-head { padding: 8px 10px 2px; }
 html[data-layout="mobile"] .gc-obs-feed { padding: 8px 8px 12px; }
 html[data-layout="mobile"] .gc-obs-composer { padding: 7px 8px calc(9px + env(safe-area-inset-bottom)); }
 
-/* 좁은 화면 — 서브 탭으로 대화·작업함·에이전트 방을 원터치 전환 */
+/* 지금 방 표시 — 입력창 위에 담당을 한 줄로 알린다 */
+.gc-room-pill { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 6px; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--muted); font-size: 9.5px; font-weight: 700; }
+/* 좁은 화면 — 방 탭으로 대화·작업함·릴레이·옵시디언 방을 원터치 전환 */
 html[data-layout="mobile"] .gc-subtabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
 /* 서브 탭이 4개라 좁은 화면에서는 두 줄로 나눠 이름을 잘리지 않게 보여 준다 */
 html[data-layout="mobile"] .gc-subtabs .gc-subtab { flex: 1 1 45%; }
@@ -2059,7 +2062,9 @@ html[data-layout="mobile"] .gc-subtab.is-on { border-color: var(--accent); backg
 html[data-layout="mobile"] .gc-subtab b { margin-left: 3px; padding: 0 5px; border-radius: 999px; background: rgba(127, 212, 255, .16); color: var(--accent); font: 700 9px var(--mono); }
 html[data-layout="mobile"] .gc-split-layout { display: flex; overflow: hidden; }
 html[data-layout="mobile"] .gc-board-col { flex: 1 1 auto; }
-html[data-layout="mobile"] .gc-shell[data-gc-tab="chat"] .gc-board-col { display: none; }
+html[data-layout="mobile"] .gc-shell[data-gc-tab="chat"] .gc-board-col,
+html[data-layout="mobile"] .gc-shell[data-gc-tab="uwon"] .gc-board-col,
+html[data-layout="mobile"] .gc-shell[data-gc-tab="servant"] .gc-board-col { display: none; }
 html[data-layout="mobile"] .gc-shell[data-gc-tab="board"] .gc-chat-col { display: none; }
 html[data-layout="mobile"] .gc-shell[data-gc-tab="agents"] .gc-chat-col,
 html[data-layout="mobile"] .gc-shell[data-gc-tab="agents"] .gc-board-col { display: none; }

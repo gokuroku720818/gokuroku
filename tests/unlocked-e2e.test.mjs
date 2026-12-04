@@ -791,110 +791,27 @@ test("unified work endpoint failure shows an error instead of false success", as
   }
 });
 
-test("all chat input streams relay messages, final verdict, and dispatches action task", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    const requests = [];
-    const sheetPosts = [];
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
-      requests.push(JSON.parse(route.request().postData() || "{}"));
-      await route.fallback();
-    });
-    await page.route("https://script.google.com/**", async route => {
-      if (route.request().method() === "POST") {
-        sheetPosts.push(JSON.parse(route.request().postData() || "{}"));
-      }
-      await route.fallback();
-    });
-    await page.fill("#cmd-input", "@브레인 형식으로 입력해도 연쇄 숙의");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].message, "@브레인 형식으로 입력해도 연쇄 숙의");
-    const conversation = await page.locator("#panel-body").innerText();
-    assert.match(conversation, /피클 비서/);
-    assert.match(conversation, /리서치 팩트 확인 완료/);
-    assert.match(conversation, /제미나이 전략 초안 제안/);
-    assert.match(conversation, /그록 현실성 반박 제시/);
-    assert.match(conversation, /피클 최종 결재/);
-    assert.match(conversation, /피클 최종 결재 보고서 본문입니다/);
-    assert.equal(await page.locator("#panel-body .gc-msg-card").count(), 3);
-    assert.equal(await page.locator("#panel-body .gc-verdict-card").count(), 1);
-    assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
-
-    await page.click("#panel-body [data-work-dispatch]");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("작업함"));
-    assert.equal(sheetPosts.length, 1);
-    assert.equal(sheetPosts[0].task, "블로그 1주차 초안 작성해줘");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
-test("결재 카드 버튼은 피드를 다시 그린 뒤에도 시트에 작업을 보낸다 (H2)", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    const sheetPosts = [];
-    let resolvePost;
-    const posted = new Promise(resolve => { resolvePost = resolve; });
-    await page.route("https://script.google.com/**", async route => {
-      if (route.request().method() === "POST") {
-        const body = JSON.parse(route.request().postData() || "{}");
-        sheetPosts.push(body);
-        resolvePost(body);
-      }
-      await route.fallback();
-    });
-    await page.fill("#cmd-input", "결재 카드 버튼 재렌더링 확인");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
-    assert.equal(await page.locator("#panel-body [data-work-dispatch]").count(), 1);
-
-    /* 작업함 필터를 누르면 gcPaint가 피드 노드를 통째로 새로 만든다.
-       예전에는 이때 버튼 바인딩이 끊겨 클릭이 먹통이었다. */
-    await page.click('#panel-body [data-gc-filter="done"]');
-    await page.waitForFunction(() => document.querySelector('#gc-board-filters [data-gc-filter="done"]')?.getAttribute("aria-pressed") === "true");
-    await page.click("#panel-body [data-work-dispatch]");
-
-    /* 토스트 문구는 POST 응답 토스트로 곧 덮인다. 경쟁하지 않고 실제
-       시트 POST와 그 뒤에도 남는 화면 상태로 확인한다. */
-    const postedBody = await Promise.race([
-      posted,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("버튼을 눌렀지만 시트 POST가 5초 안에 도착하지 않았습니다")), 5000))
-    ]);
-    assert.equal(sheetPosts.length, 1, "다시 그린 뒤에도 버튼이 시트 POST를 보내야 합니다");
-    assert.equal(postedBody.task, "블로그 1주차 초안 작성해줘");
-    assert.equal(postedBody.pw, TEST_PASS);
-    /* 버튼은 다시 그려져도 살아 있고, 필터 선택도 유지된다. */
-    assert.equal(await page.locator("#panel-body [data-work-dispatch]").count(), 1);
-    assert.equal(await page.getAttribute('#gc-board-filters [data-gc-filter="done"]', "aria-pressed"), "true");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
 test("대화 비우기(🧹)는 한 번 더 누를 때만 실행된다 (M6)", async () => {
-  const { context, page, errors } = await openContext();
+  const { context, page, errors } = await openContext(undefined, [
+    { Id: 301, Task: "대화 비우기 확인", Room: "ceo", Status: "done", Reply: "확인했어요", Result: "", CreatedAt: "2026-12-04 09:00:00", UpdatedAt: "2026-12-04 09:05:00" }
+  ]);
   try {
     await unlockPage(page);
-    await page.fill("#cmd-input", "비우기 확인 테스트");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
-    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 1);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector("#b-thread-wrap .gc-task-turn[data-task='301']");
 
+    const before = await page.locator("#b-thread-wrap .gc-task-turn").count();
     await page.click("#b-clear-btn");
-    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 1, "첫 탭으로는 지워지면 안 됩니다");
+    assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), before, "첫 탭으로는 지워지면 안 됩니다");
     assert.equal(await page.textContent("#b-clear-btn"), "⚠️");
     assert.match(await page.textContent("#toast"), /한 번 더 누르면/);
 
     await page.click("#b-clear-btn");
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("대화를 비웠습니다"));
-    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 0, "두 번째 탭에서 기록이 비워져야 합니다");
+    assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), 0, "두 번째 탭에서 이 방의 기록이 가려져야 합니다");
     assert.equal(await page.textContent("#b-clear-btn"), "🧹", "비운 뒤 버튼 표시가 돌아와야 합니다");
+    /* 작업함 보드에는 그대로 남는다 — 비우기는 대화 피드만 가린다 */
+    assert.equal(await page.locator("#gc-board-list .gc-task-card[data-task='301']").count(), 1);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -1263,6 +1180,61 @@ test("접속 PIN은 DOM 값으로 남지 않고 placeholder로만 알린다 (M5)
     Assignee: "서브봇"
   }
 ];
+
+test("💬 피클 대화 — 5개 전용 방이 기록·입력창을 분리하고 초안을 지킨다", async () => {
+  const ROOM_TASKS = [
+    { Id: 401, Task: "자비스 방 작업", Room: "ceo", Status: "done", Reply: "자비스 답변", Result: "", CreatedAt: "2026-12-04 09:00:00", UpdatedAt: "2026-12-04 09:05:00" },
+    { Id: 402, Task: "[우현피클] 우현 방 작업", Room: "ceo", Status: "done", Reply: "우현 답변", Result: "", CreatedAt: "2026-12-04 09:10:00", UpdatedAt: "2026-12-04 09:12:00" },
+    { Id: 403, Task: "[서브봇] 서브봇 방 작업", Room: "ceo", Status: "done", Reply: "서브봇 답변", Result: "", CreatedAt: "2026-12-04 09:20:00", UpdatedAt: "2026-12-04 09:22:00" }
+  ];
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const { context, page, errors } = await openContext(viewport, ROOM_TASKS);
+    try {
+      await unlockPage(page);
+      await page.click('[data-screen="chat"]');
+      await page.waitForSelector('#b-thread-wrap .gc-task-turn[data-task="401"]');
+      assert.equal(await page.locator(".gc-subtab").count(), 5, "방은 5개여야 합니다");
+      for (const [tab, name] of [["chat", "자비스"], ["uwon", "우현"], ["servant", "서브봇"], ["agents", "릴레이 채팅방"], ["obsidian", "옵시디언 검색방"]]) {
+        assert.match(await page.textContent(`[data-gc-tab-btn="${tab}"]`), new RegExp(name), `${name} 방 버튼이 없습니다`);
+      }
+      /* 기본 방(자비스)에는 자비스 작업만 보인다 */
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 1);
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="402"]').count(), 0);
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="403"]').count(), 0);
+      assert.match(await page.textContent("#panel-body .gc-app-bar h2"), /자비스/);
+
+      /* 우현 방 — 우현 작업만, 입력창·안내도 그 방 */
+      await page.click('[data-gc-tab-btn="uwon"]');
+      await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "uwon");
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="402"]').count(), 1);
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 0);
+      assert.match(await page.textContent("#panel-body .gc-app-bar h2"), /우현/);
+      assert.match(await page.getAttribute("#gc-input", "placeholder"), /우현/);
+
+      /* 방을 옮겨도 초안은 그 방에 남는다 */
+      await page.fill("#gc-input", "우현 방 초안");
+      await page.click('[data-gc-tab-btn="servant"]');
+      await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "servant");
+      assert.equal(await page.inputValue("#gc-input"), "", "다른 방 입력창에 초안이 새면 안 됩니다");
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="403"]').count(), 1);
+      await page.click('[data-gc-tab-btn="uwon"]');
+      await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "uwon");
+      assert.equal(await page.inputValue("#gc-input"), "우현 방 초안");
+
+      /* 작업 결과물 보드도 지금 방 작업만 */
+      assert.equal(await page.locator('#gc-board-list .gc-task-card[data-task="402"]').count(), 1);
+      assert.equal(await page.locator('#gc-board-list .gc-task-card[data-task="403"]').count(), 0);
+
+      if (viewport.width === 390) {
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
 
 test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그리고 지시를 작업함 접두사로 보낸다", async () => {
   const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);

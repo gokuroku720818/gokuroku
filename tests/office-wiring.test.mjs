@@ -213,25 +213,20 @@ test("피클 대화 화면은 대화 피드·작업함 보드·방 전환을 한
   assert.match(thread, /data-work-deeper/);
   assert.match(thread, /data-work-save/);
   const panel = bodyOf(app, "function groupChatHTML(");
-  assert.match(panel, /피클 비서/);
-  assert.match(panel, /피클에게 직접 지시하고 답변받기/);
-  /* 피클 대화 탭은 좌 대화 피드 · 우 작업함 보드의 통합 화면이다 */
+  /* 피클 대화 화면은 방 목록 + 좌 대화 피드 + 우 작업함 보드의 통합 화면이다 */
   assert.match(panel, /gc-split-layout/);
   assert.match(panel, /gc-board-list/);
-  assert.match(panel, /data-gc-owner/);
   assert.match(panel, /data-gc-tab-btn/);
+  assert.match(panel, /GC_TAB_ORDER\.forEach/);
   assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(/);
 });
 
-test("피드 다시 그리기는 작업 카드의 📋·🔥·💾 버튼 핸들러를 다시 붙인다", () => {
-  /* gcPaint가 setHTML로 피드를 교체하므로 bindWorkButtons를 같이 호출하지 않으면
-     💾 옵시디언 보관 버튼이 눌러도 아무 반응이 없다(2026-12-02 사용자 보고). */
+test("피드 다시 그리기는 작업 카드 핸들러를 다시 붙인다", () => {
+  /* gcPaint가 setHTML로 피드를 교체하므로 bindTaskRows를 같이 호출하지 않으면
+     카드·취소·결과물 버튼이 눌러도 아무 반응이 없다(2026-12-02 사용자 보고). */
   const paint = bodyOf(app, "function gcPaint(");
   assert.match(paint, /setHTML\(thread, gcFeedHTML\(\)\)/, "피드를 다시 그리는 지점이 바뀌었습니다");
-  assert.match(paint, /bindWorkButtons\(thread\)/, "다시 그린 작업 카드에 버튼 핸들러를 붙이지 않습니다");
-  const bind = bodyOf(app, "function bindWorkButtons(");
-  assert.match(bind, /data-work-save/);
-  assert.match(bind, /saveWorkToObsidian\(/);
+  assert.match(paint, /bindTaskRows\(thread\)/, "다시 그린 작업 카드에 버튼 핸들러를 붙이지 않습니다");
 });
 
 test("업무 스트림은 유휴·전체 시간 초과로 끊기고 workBusy는 finally에서 반드시 풀린다 (M4)", () => {
@@ -294,8 +289,8 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
   assert.match(prefix, /SERVANT_TAG/);
   assert.match(prefix, /RELAY_PREFIX/);
   assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(gcTaskPrefix\(kind\) \+ text/);
-  assert.match(bodyOf(app, "function groupChatHTML("), /GC_TARGETS\.forEach/);
-  assert.match(app, /relay: "🔄 3대장 릴레이 · 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스/);
+  assert.match(bodyOf(app, "function groupChatHTML("), /GC_TAB_ORDER\.forEach/);
+  assert.match(app, /relay: "🔄 3대장 릴레이/);
 });
 
 test("릴레이 작업은 1·2·3단계와 현재 담당자를 피드·보드에 함께 보여 준다", () => {
