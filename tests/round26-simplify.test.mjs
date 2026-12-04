@@ -102,7 +102,7 @@ test("app.js 를 고쳤으면 index.html ?v= 와 sw.js CACHE 가 같거나 더 �
   const qv = index.match(/app\.js\?v=([A-Za-z0-9]+)/);
   const cache = sw.match(/var CACHE = CACHE_PREFIX \+ "v([0-9]+)"/);
   assert.ok(qv && cache, "버전 표기를 찾지 못했습니다");
-  const day = "20261204";
+  const day = "20261205";
   assert.ok(qv[1].startsWith(day), "index.html ?v= 가 이번 변경 날짜가 아닙니다: " + qv[1]);
   assert.ok(Number(cache[1]) >= 181, "sw.js CACHE 가 올라가지 않았습니다: " + cache[1]);
 });
