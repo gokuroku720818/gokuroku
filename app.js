@@ -6920,17 +6920,6 @@
     if (el) el.textContent = text;
   }
 
-  function dashCount(value, unit) {
-    if (value === null || value === undefined || value === "" || typeof value === "boolean") return "—";
-    /* 스크립트가 "1,234" 처럼 쉼표·공백을 넣어 보내도 숫자로 읽는다(— 로 떨어지면 패치가 안 된 것처럼 보인다). */
-    var raw = String(value).replace(/[\s,_]/g, "");
-    var n = Number(raw);
-    if (!raw || isNaN(n) || !isFinite(n) || n < 0) return "—";
-    n = Math.round(n);
-    return (n >= 1000 ? n.toLocaleString("en-US") : String(n)) + (unit || "");
-  }
-
-
   /* 📱 폰 피클 활동 내역 — 본폰(@ajiu1) 피클이 작업을 마칠 때마다 status.enc.json 의
      dashboard.pickleActivities 에 비식별 요약을 쌓는다. 화면은 그 배열만 읽어 시간순(최신 먼저)으로 보여 준다.
      항목: { time: "YYYY-MM-DD HH:MM", title: "한 줄 제목", summary: "짧은 설명", status: "done|running|failed|skipped|info" } */
@@ -8197,7 +8186,6 @@
 
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
-    var blog = (dash && dash.blog) || {};
     var tasks = (dash && Array.isArray(dash.openTasks)) ? dash.openTasks : [];
     var routines = (dash && Array.isArray(dash.routines)) ? dash.routines : [];
     /* 정기 자동화는 비공개 볼트 스냅샷(실행 이력·다음 예정)이 있으면 그것을 쓴다. */
@@ -8208,17 +8196,11 @@
       ? "현황 자료를 기다리는 중입니다"
       : (dashUpdated ? "현황 기준 " + dashUpdated : "현황 기준 시각 없음"));
 
-    /* KPI 1 — 블로그 오늘 조회수 (dashCount 가 빈 값·모양 이상을 알아서 — 로 둔다) */
-    dashText("dash-blog-views", dashCount(blog.todayViews, "회"));
-    dashText("dash-blog-sub", "네이버 검색 " + (blog.searchShare || "—") + " · 다음 " + (blog.daumShare || "—"));
-    dashText("dash-blog-foot", "어제 " + dashCount(blog.yesterdayViews, "회") +
-      (blog.updatedAt ? " · " + blog.updatedAt + " 기준" : ""));
-
-    /* KPI 2 — 열린 일 (사용자 메모 + 숨기지 않은 상태 항목) */
+    /* KPI 1 — 열린 일 (사용자 메모 + 숨기지 않은 상태 항목) */
     openTaskRows = tasks;
     paintOpenCount();
 
-    /* KPI 3 — 정기 자동화 */
+    /* KPI 2 — 정기 자동화 */
     var onCount = routineRows.filter(function (r) { return r && r.state !== "paused" && r.state !== "off"; }).length;
     dashText("dash-routine-count", routineRows.length ? "가동 " + onCount + "건" : "—");
     dashText("dash-routine-sub", routineRows.length

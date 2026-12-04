@@ -518,8 +518,7 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
         return {
           view: document.documentElement.dataset.view,
           homeVisible: !document.getElementById("work-home").hidden,
-          blogViews: text("dash-blog-views"),
-          blogSub: text("dash-blog-sub"),
+          blogKpi: !!document.getElementById("kpi-blog") || !!document.getElementById("dash-blog-views"),
           openCount: text("dash-open-count"),
           openSub: text("dash-open-sub"),
           routineCount: text("dash-routine-count"),
@@ -534,8 +533,7 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
 
       assert.equal(dash.view, "dash", "기본 화면은 대시보드여야 합니다");
       assert.equal(dash.homeVisible, true);
-      assert.equal(dash.blogViews, "20회");
-      assert.match(dash.blogSub, /90\.0%/);
+      assert.equal(dash.blogKpi, false, "블로그 오늘 조회수 KPI 는 완전히 제거되어야 합니다");
       assert.equal(dash.openCount, "2건");
       assert.match(dash.openSub, /1건/);
       assert.equal(dash.routineCount, "가동 1건");

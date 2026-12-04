@@ -138,21 +138,10 @@ test("작업함 목록의 취소 버튼도 running 에서 보인다", () => {
 
 /* ── 현황 숫자 ──────────────────────────────────────────────── */
 
-function makeCounts() {
-  return new Function(
-    ["esc", "dashCount"].map(extractFn).join("\n") + "\nreturn { dashCount: dashCount };"
-  )();
-}
-
-test("조회수 숫자는 쉼표가 붙어 와도 그대로 보인다", () => {
-  const api = makeCounts();
-  assert.equal(api.dashCount(1234, "회"), "1,234회");
-  assert.equal(api.dashCount("1,234", "회"), "1,234회");
-  assert.equal(api.dashCount(" 1234 ", "회"), "1,234회");
-  assert.equal(api.dashCount(0, "회"), "0회");
-  assert.equal(api.dashCount("", "회"), "—");
-  assert.equal(api.dashCount(null, "회"), "—");
-  assert.equal(api.dashCount("abc", "회"), "—");
+test("블로그 오늘 조회수와 그 숫자 꾸밈 헬퍼는 제거됐다 (2026-12-04 사용자 지시)", () => {
+  /* KPI 타일을 없애면서 dashCount 도 쓰는 곳이 없어져 함께 지웠다 — 죽은 코드를 남기지 않는다. */
+  assert.equal(/function dashCount\(/.test(app), false);
+  assert.doesNotMatch(app, /dash-blog-/);
 });
 
 test("제거한 성장 추이 카드의 꾸밈 헬퍼(dashStat)는 남지 않는다", () => {

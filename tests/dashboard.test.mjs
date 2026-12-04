@@ -26,7 +26,6 @@ function bodyOf(source, marker) {
 
 test("대시보드 KPI·위젯 자리가 index.html에 모두 있다", () => {
   for (const id of [
-    "dash-blog-views", "dash-blog-sub", "dash-blog-foot",
     "dash-open-count", "dash-routine-count",
     "dash-open-tasks", "dash-routine-list",
     "dash-tasks-btn", "home-work-btn", "home-news-btn"
@@ -42,11 +41,13 @@ test("성장 추이·경제 지표 카드는 대시보드에서 제거됐다 (�
   /* 사용자 지시(2026-12-04): 블로그·유튜브 성장 추이와 경제 지표(증시·관심종목)는 보지 않는다. */
   for (const id of ["dash-growth", "dash-market", "kpi-market", "dash-trend", "dash-top-posts",
     "dash-rankings", "dash-shorts", "dash-yt-meta", "dash-indices", "dash-watchlist",
-    "dash-market-summary", "dash-market-refresh", "dash-market-lead"]) {
+    "dash-market-summary", "dash-market-refresh", "dash-market-lead",
+    "kpi-blog", "dash-blog-views", "dash-blog-sub", "dash-blog-foot"]) {
     assert.equal(html.includes(`id="${id}"`), false, `${id} 가 아직 index.html에 있습니다`);
   }
   assert.doesNotMatch(app, /market-quotes/, "제거한 증시 조회를 아직 부릅니다");
-  assert.doesNotMatch(app, /function (?:paintTrend|dashRankedList|refreshMarketQuotes)\b/);
+  assert.doesNotMatch(app, /function (?:paintTrend|dashRankedList|refreshMarketQuotes|dashCount)\b/);
+  assert.doesNotMatch(app, /dash-blog-/, "블로그 조회수 KPI 배선이 아직 남아 있습니다");
 });
 
 test("홍보 문구형 업무 홈(접수·배정·실행·검증)은 남아 있지 않다", () => {
