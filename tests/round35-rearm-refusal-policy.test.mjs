@@ -172,7 +172,7 @@ function loadRefusalStore(store, now) {
   localStorage.setItem = (key, value) => { localStorage.writes += 1; setItem(key, value); };
   const api = new Function(
     "Date", "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
-    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n") + "\n" +
+    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n") + "\n" +
       vars[0] + persist[0].trim() + "\n" +
       [extractFn("cancelRefusalAt")].join("\n") +
       "\nreturn { at: cancelRefusalAt, store: function () { return cancelRefused; }, load: loadCancelRefused, prune: pruneCancelRefused, keys: function () { return Object.keys(cancelRefused); } };"

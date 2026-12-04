@@ -261,7 +261,7 @@ before(async () => {
   const started = await startServer(statusFixture());
   sharedServer = started.server;
   sharedUrl = started.url;
-  sharedBrowser = await chromium.launch({ headless: true });
+  sharedBrowser = await chromium.launch({ headless: true, timeout: 60000 });
 });
 
 after(async () => {
@@ -271,18 +271,24 @@ after(async () => {
 
 async function openPage(options = {}) {
   const context = await sharedBrowser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  /* CI 는 여러 테스트 파일을 동시에 돌려 브라우저가 느려질 때가 있다. 기본 30초(Playwright)는
+     `round28-memo-conflict` 에서 1회 타임아웃을 냈다(Round 39 관측, 재실행 통과). 화면을 두 번
+     여는 대신 세션을 **첫 문서 전에** 심고 한 번만 열어, 네비게이션 대기 자체를 줄인다. */
+  await context.setDefaultTimeout(60000);
+  await context.addInitScript(() => {
+    try {
+      sessionStorage.setItem("jabis-office-google-session", "memo-token");
+      sessionStorage.setItem("jabis-office-pass", "google-session");
+    } catch (e) { /* about:blank 등 저장소가 없는 문서 */ }
+  });
   const page = await context.newPage();
+  page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   const server = memoServer(options);
   await mockRoutes(page, server, options);
-  await page.goto(sharedUrl, { waitUntil: "networkidle" });
-  await page.evaluate(() => {
-    sessionStorage.setItem("jabis-office-google-session", "memo-token");
-    sessionStorage.setItem("jabis-office-pass", "google-session");
-  });
-  await page.reload({ waitUntil: "networkidle" });
+  await page.goto(sharedUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
   await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
   if (!options.brokenRead) {

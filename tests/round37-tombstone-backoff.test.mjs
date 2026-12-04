@@ -54,7 +54,7 @@ function makeTabs(ls, now) {
   const body = [
     extractFn("readPersisted"),
     extractFn("tombstoneKey"),
-    extractFn("readTombstones"),
+    extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
     extractFn("writeTombstones"),
     extractFn("applyTombstones"),
     extractFn("stampPastTombstones"),
@@ -151,7 +151,7 @@ function loadAwaitingBare(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 블록을 찾지 못했습니다");
   const helpers = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"),
+    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
     extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
     extractFn("mergePersisted"), extractFn("persistedMemory")
   ].join("\n");

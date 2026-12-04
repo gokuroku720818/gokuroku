@@ -1435,6 +1435,35 @@
   var MERGE_TOMBSTONE_MAX = 200;
   function tombstoneKey(key) { return key + "-drop-v1"; }
   function readTombstones(key) { return readPersisted(tombstoneKey(key)); }
+  /* ── 지운 표식의 바닥값 (Round 40) ─────────────────────────────────
+     지운 표식도 개수 상한(200)을 넘으면 오래된 것부터 밀려난다. 그 뒤 다른 탭이 삭제 전에
+     읽어 둔 저장본을 올리면, 표식이 사라진 아주 오래된 값이 되살아난다. 밀려난 표식 중
+     가장 늦은 지운 시각을 `…-drop-floor-v1` 한 값으로 남기고, 병합·복원에서 그 시각 이하의
+     값은 버린다 — 표식 하나하나를 무한히 들지 않고도 부활 경계를 지킨다. 바닥값의 수명은
+     값과 같다(TTL): 수명이 지난 값은 어차피 만료되므로 그보다 오래된 바닥값은 읽지 않는다.
+     대가로 바닥값보다 오래된 **다른** 기억도 함께 잊을 수 있지만, 그 방향은 시트 상태를
+     그대로 믿는 안전한 폴백이다(지운 값이 살아나는 쪽이 더 나쁘다). */
+  function tombstoneFloorKey(key) { return key + "-drop-floor-v1"; }
+  function readTombstoneFloor(key, ttlMs) {
+    try {
+      var at = Number(localStorage.getItem(tombstoneFloorKey(key))) || 0;
+      if (!at) return 0;
+      var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
+      return at > Date.now() - ttl ? at : 0;
+    } catch (e) { return 0; }
+  }
+  function writeTombstoneFloor(key, at, ttlMs) {
+    var floor = Number(at) || 0;
+    if (!floor) return 0;
+    var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
+    if (floor <= Date.now() - ttl) return 0;
+    try {
+      var prev = Number(localStorage.getItem(tombstoneFloorKey(key))) || 0;
+      if (floor <= prev) return prev;
+      localStorage.setItem(tombstoneFloorKey(key), String(floor));
+      return floor;
+    } catch (e) { return 0; }
+  }
   /* `ttlMs` 는 그 기억의 값 수명이다 — 지운 표식은 값이 살아 있을 수 있는 동안만 필요하므로
      기억마다 같은 수명을 쓴다(값 15분짜리에 24시간 표식을 남기면 저장소만 낡은 표식으로 찬다). */
   function writeTombstones(key, tombs, ttlMs) {
@@ -1446,18 +1475,27 @@
       var at = Number(tombs[keys[i]]) || 0;
       if (at > cut) out[keys[i]] = at;
     }
+    /* 상한 밖으로 밀려난 표식은 시각만 바닥값으로 남긴다 — 그 키의 옛 값이 다른 탭에서
+       되살아나지 않게(위 바닥값 주석). */
+    var evictedFloor = 0;
+    for (var j = MERGE_TOMBSTONE_MAX; j < keys.length; j++) {
+      evictedFloor = Math.max(evictedFloor, Number(tombs[keys[j]]) || 0);
+    }
+    if (evictedFloor) writeTombstoneFloor(key, evictedFloor, ttlMs);
     /* 빈 표식은 만들지 않는다 — 지운 적 없는 기억(취소 거절)이 저장할 때마다 `…-drop-v1: {}`
        를 남겨 저장소를 어지럽히던 잡음(Round 38). 다만 이미 있던 표식이 만료로 비면 지운다. */
     if (!Object.keys(out).length && !localStorage.getItem(tombstoneKey(key))) return out;
     try { localStorage.setItem(tombstoneKey(key), JSON.stringify(out)); } catch (e) {}
     return out;
   }
-  function applyTombstones(key, store) {
+  function applyTombstones(key, store, ttlMs) {
     var tombs = readTombstones(key);
     Object.keys(tombs).forEach(function (id) {
       var k = taskIdKey(id), at = Number(tombs[id]) || 0;
       if (at > 0 && store[k] && store[k] <= at) delete store[k];
     });
+    var floor = readTombstoneFloor(key, ttlMs);
+    if (floor) Object.keys(store).forEach(function (id) { if (store[id] <= floor) delete store[id]; });
     return store;
   }
   /* 다시 넣는 값의 시각 — tombstone 과 같은 밀리초에 지웠다 다시 넣어도 살아나게 늦춘다. */
@@ -1486,6 +1524,9 @@
       var k = taskIdKey(id), at = Number(tombs[id]) || 0;
       if (at > 0 && merged[k] && merged[k] <= at) delete merged[k];
     });
+    /* 상한 밖으로 밀려난 표식의 바닥값 — 저장본에서 되살아나려는 옛 값을 여기서 막는다. */
+    var floor = readTombstoneFloor(key, ttlMs);
+    if (floor) Object.keys(merged).forEach(function (id) { if (merged[id] <= floor) delete merged[id]; });
     var now = Date.now();
     (drop || []).forEach(function (id) {
       var k = taskIdKey(id);
@@ -1558,7 +1599,7 @@
         var at = Number(saved[id]) || 0;
         if (at > cut) store[taskIdKey(id)] = at;
       });
-      applyTombstones(key, store);
+      applyTombstones(key, store, ttlMs);
       /* 부팅 때 정리한 결과는 저장소에도 반영한다 — 저장 전까지 상한을 넘긴 채 두지 않는다. */
       if (prune()) { try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {} }
       return store;
@@ -2332,6 +2373,8 @@
       ? (tasksFail >= 2 ? "작업함 연결 지연 · " + tasksStamp() + " 기준" : "작업함 연결됨")
       : "작업함 불러오는 중…";
     html += '<div class="p-state"><span class="live-dot"></span>' + stateText + "</div>";
+    /* watch 지연 안내 — 작업함을 보는 사람에게도 '지금 멈춘 것이 아니다'를 알린다(Round 40). */
+    html += '<div class="p-backoff" id="tasks-backoff" role="status" aria-live="polite" hidden></div>';
     html += '<p class="p-now">' + (open.length ? open.length + "건 처리 대기·진행 중" : (filterEmpty ? "이 담당의 대기 중 작업 없음 · 전체 " + tasks.length + "건" : "대기 중인 작업이 없습니다")) + "</p>";
     html += taskFilterBarHTML();
 
@@ -2371,6 +2414,17 @@
     if (!root) return;
     bindTaskResultActions(root);
     bindTaskCancel(root);
+    /* 백오프 안내의 [⟳ 지금 다시] — 작업함 패널에서도 같은 수동 재시도를 쓴다(한 번만 묶는다). */
+    if (root.getAttribute("data-news-retry-bound") !== "1") {
+      root.setAttribute("data-news-retry-bound", "1");
+      root.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-news-retry]") : null;
+        if (!btn) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        retryNewsNow();
+      });
+    }
     var openers = root.querySelectorAll("[data-task-open]");
     for (var o = 0; o < openers.length; o++) {
       (function (el) {
@@ -3951,6 +4005,7 @@
     } else if (sel.type === "tasks") {
       setHTML(panelBody, tasksHTML());
       bindTaskFilters();
+      paintTasksBackoff();
     } else if (sel.type === "groupchat") {
       setHTML(panelBody, groupChatHTML());
       bindGroupChatEvents();
@@ -7043,20 +7098,38 @@
 
   /* 보여 주는 순서 — 당첨 → 발표대기 → 응모완료 → 미당첨 → 기타, 같은 상태 안에서는 **앞으로 올** 마감 임박 순.
      이미 지난 마감은 '임박'이 아니므로 같은 상태 안에서 뒤로 보낸다. */
+  /* 마감 표기를 정렬용 날짜 하나로 접는다 (Round 40).
+     `2026-12-13 23:30` → `2026-12-13`, `2027-01`(월 단위) → 그 달 **말일**(`2027-01-31`),
+     `2027`(연 단위) → `2027-12-31`. 예전에는 날짜 접두사만 인식해 월 단위 마감이
+     "마감 없음"으로 맨 뒤로 밀렸다 — 아직 오지 않은 마감이 지난 마감보다 뒤에 서는 셈이었다.
+     읽을 수 없는 값은 빈 문자열(마감 없음)로 두고 정렬에서 맨 뒤로 보낸다. */
+  function evDueDate(value) {
+    var s = String(value == null ? "" : value).trim().replace(/^["']|["']$/g, "");
+    var m = s.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=[ T]|$)/);
+    if (!m) return "";
+    var y = Number(m[1]);
+    if (m[2] === undefined) return y + "-12-31";      /* 연 단위는 그 해 말일 */
+    var mo = Number(m[2]);
+    if (mo < 1 || mo > 12) return "";
+    var last = new Date(y, mo, 0).getDate();          /* 그 달의 마지막 날(윤년 포함) */
+    var day = m[3] === undefined ? last : Number(m[3]);
+    if (day < 1 || day > last) return "";
+    return y + "-" + pad2(mo) + "-" + pad2(day);
+  }
+  function evDueRank(value, today) {
+    var key = evDueDate(value);
+    if (!key) return 2;                               /* 마감 없음·이상값은 맨 뒤 */
+    return key < today ? 1 : 0;                       /* 지난 마감은 앞으로 올 마감 뒤 */
+  }
   function evSort(rows) {
     function rank(row) { var at = EV_STATUS_ORDER.indexOf(evStatusOf(row)); return at < 0 ? 99 : at; }
     var today = ymd(new Date());
-    function due(row) {
-      var d = String((row && row.deadline) || "");
-      if (!/^\d{4}-\d{2}-\d{2}/.test(d)) return 2;   /* 마감 없음·이상값은 맨 뒤 */
-      return d.slice(0, 10) < today ? 1 : 0;          /* 지난 마감은 앞으로 올 마감 뒤 */
-    }
     return rows.slice().sort(function (a, b) {
       var diff = rank(a) - rank(b);
       if (diff) return diff;
-      var pa = due(a), pb = due(b);
+      var pa = evDueRank(a && a.deadline, today), pb = evDueRank(b && b.deadline, today);
       if (pa !== pb) return pa - pb;
-      var da = String((a && a.deadline) || ""), db = String((b && b.deadline) || "");
+      var da = evDueDate(a && a.deadline), db = evDueDate(b && b.deadline);
       if (da !== db) return (da || "9999").localeCompare(db || "9999");
       return String((a && a.event) || "").localeCompare(String((b && b.event) || ""));
     });
@@ -7745,6 +7818,7 @@
       setHTML(back, backHTML);
       back.hidden = !backHTML;
     }
+    paintTasksBackoff();   /* 작업함 패널이 열려 있으면 watch 지연 안내도 같은 순간에 맞춘다 */
   }
   function loadNewsAnalyses(force) {
     if (!isUnlocked()) return;
@@ -7810,28 +7884,51 @@
     var now = Date.now(), at = 0, kind = "";
     var analyses = Number(newsAnalyses.retryAt) || 0;
     if (analyses > now) { at = analyses; kind = "result"; }
-    newsSyncJobs.forEach(function (job) {
-      /* 실패로 뒤로 밀린 watch 만 알린다 — 정상 순번을 기다리는 30초는 '지연'이 아니다. */
-      if (job.kind !== "watch" || job.at <= now || !newsWatchBackoff.fails) return;
-      if (!at || job.at < at) { at = job.at; kind = "watch"; }
-    });
+    /* 작업함 폴링이 실패로 밀렸는가 — watch 일정이 아직 없어도(단계표 진행 중) 다음 읽기가
+       백오프로 밀린 사실은 같다. `retryAt` 하나로 판정하면 안내가 사라졌다 생기는 일이 없다. */
+    var watchAt = Number(newsWatchBackoff.retryAt) || 0;
+    if (watchAt > now && (!at || watchAt < at)) { at = watchAt; kind = "watch"; }
     if (!at) return null;
     return { at: at, inMs: at - now, kind: kind };
   }
+  /* ── 수동 재시도 가드 (Round 40) ────────────────────────────────
+     [⟳ 지금 다시] 연타는 매번 쿨다운을 풀어 서버를 두드린다. 한 번 누르면 요청이 끝날
+     때까지(busy) 다시 받지 않고, 끝난 뒤에도 최소 간격(NEWS_RETRY_MIN_MS) 동안은 받지 않는다.
+     그 시도가 또 실패하면 같은 백오프 규칙으로 다시 물러나므로, 연타가 규칙의 우회로가 되지 않는다. */
+  var NEWS_RETRY_MIN_MS = 20000;
+  var newsRetry = { at: 0, busy: false };
+  function newsRetryLeft(now) {
+    var t = Number(now) || Date.now();
+    var left = newsRetry.at ? NEWS_RETRY_MIN_MS - (t - newsRetry.at) : 0;
+    return newsRetry.busy ? Math.max(left, 1000) : Math.max(0, left);
+  }
+  function newsRetryBlocked(now) { return newsRetry.busy || newsRetryLeft(now) > 0; }
   /* 남은 시간은 분 단위로 반올림해 보여 준다 — 초 단위 카운트다운은 화면을 다시 그리지 않으면
      멈춰 보이고, 다시 그리는 타이머를 새로 만들면 일정표(timer 하나) 원칙이 깨진다. */
-  function newsBackoffHTML() {
-    var notice = newsBackoffNotice();
+  function newsBackoffHTML(noticeOpt) {
+    var notice = noticeOpt || newsBackoffNotice();
     if (!notice) return "";
     var when = new Date(notice.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     var mins = Math.max(1, Math.ceil(notice.inMs / 60000));
     var what = notice.kind === "watch" ? "작업함 확인" : "결과 다시 읽기";
+    /* 연타·진행 중에는 버튼을 비활성으로 — 눌러도 요청이 나가지 않는다(가드가 한 번 더 막는다). */
+    var blocked = newsRetryBlocked(), left = newsRetryLeft();
+    var label = newsRetry.busy ? "재시도 중…" : (blocked ? "잠시 후 (" + Math.max(1, Math.ceil(left / 1000)) + "초)" : "⟳ 지금 다시");
     return '<span class="news-backoff-text">' +
       esc(what + " 지연 · " + when + "에 자동 재시도 (약 " + mins + "분)") + '</span>' +
-      '<button type="button" class="news-backoff-retry" data-news-retry="1" aria-label="지금 다시 시도">⟳ 지금 다시</button>';
+      '<button type="button" class="news-backoff-retry" data-news-retry="1"' + (blocked ? " disabled" : "") +
+      ' aria-label="지금 다시 시도">' + esc(label) + '</button>';
   }
-  /* 수동 재시도 — 쿨다운을 지우고 지금 한 번 두드린다. 기다리는 취소가 있으면 작업함도 바로 읽는다. */
+  /* 수동 재시도 — 쿨다운을 지우고 지금 한 번 두드린다. 지연이 watch(작업함 확인)면 작업함도
+     바로 한 번 읽는다(결과 재읽기만 읽고 작업함은 옛 채로 두지 않게). */
   function retryNewsNow() {
+    if (newsRetryBlocked()) return false;
+    var now = Date.now();
+    newsRetry.at = now;
+    newsRetry.busy = true;
+    /* 지우기 전에 지연 종류를 기억한다 — watch 지연이면 작업함을 실제로 한 번 읽는다. */
+    var watchDelayed = (Number(newsWatchBackoff.retryAt) || 0) > now ||
+      newsSyncJobs.some(function (job) { return job.kind === "watch" && job.at > now; });
     newsAnalysesFails = 0;
     newsAnalyses.retryAt = 0;
     newsWatchBackoff.fails = 0;
@@ -7839,9 +7936,33 @@
     newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "watch"; });
     armNewsSync();
     addLive("뉴스 동기화 수동 재시도", "task");
-    if (newsHasWaitingCancel()) loadTasks(function (ok, payload) { noteNewsPoll(ok, payload); paintNewsAnalyses(); });
-    loadNewsAnalyses(true);
+    var pending = [];
+    if (watchDelayed || newsHasWaitingCancel()) {
+      pending.push(new Promise(function (resolve) {
+        loadTasks(function (ok, payload) { noteNewsPoll(ok, payload); resolve(); });
+      }));
+    }
+    var read = loadNewsAnalyses(true);
+    if (read && typeof read.then === "function") pending.push(read);
+    var finish = function () {
+      newsRetry.busy = false;
+      newsRetry.at = Date.now();   /* 완료 시점부터 최소 간격을 센다 */
+      paintNewsAnalyses();
+    };
+    if (pending.length) Promise.all(pending).then(finish, finish);
+    else window.setTimeout(finish, 0);
     paintNewsAnalyses();
+    return true;
+  }
+  /* 작업함 패널의 지연 안내 (Round 40) — watch 지연은 작업함을 보는 사람에게도 보여야 한다.
+     뉴스 화면과 같은 안내·같은 [⟳ 지금 다시] 버튼을 쓰되, watch 종류만 그린다. */
+  function paintTasksBackoff() {
+    var el = document.getElementById("tasks-backoff");
+    if (!el) return;
+    var notice = newsBackoffNotice();
+    var html = notice && notice.kind === "watch" ? newsBackoffHTML(notice) : "";
+    setHTML(el, html);
+    el.hidden = !html;
   }
   /* 접수 전 한 번 확인 — 연타·오조작으로 작업함에 행이 쌓이지 않게 한다.
      window.confirm 은 모바일에서 흐름을 끊어(앱 규칙) 모달로 묻고, [접수]를 눌렀을 때만 진행한다. */
@@ -8520,7 +8641,11 @@
       return Object.freeze({
         jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length,
         /* Round 39 — 지연 안내·수동 재시도를 테스트가 직접 본다(읽기 전용). */
-        retryInMs: notice ? notice.inMs : 0, backoff: notice ? notice.kind : ""
+        retryInMs: notice ? notice.inMs : 0, backoff: notice ? notice.kind : "",
+        /* Round 40 — 재시도 가드(진행 중·최소 간격)와 작업함 읽기 횟수(수동 재시도가 실제로
+           `loadTasks` 를 불렀는지)를 읽는다. */
+        retrying: newsRetry.busy, retryGuardMs: newsRetryLeft(),
+        tasksReads: tasksSeq, tasksBackoff: !!(notice && notice.kind === "watch")
       });
     },
     /* 현황 로드 상태 — 읽기 전용 진단이라 실사용에도 남긴다(내부를 바꾸지 않는다). */

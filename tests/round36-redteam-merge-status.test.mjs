@@ -93,7 +93,7 @@ function makeTab(localStorage) {
   const store = {};
   const api = new Function(
     "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
-    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") +
+    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") +
     "\nreturn { merge: mergePersisted, read: readPersisted };",
   )(
     localStorage,
@@ -175,7 +175,7 @@ test("깨진 저장 값(배열·문자열·NaN)이 병합을 죽이지 않는다
 function loadAwaiting(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 영속화 블록을 찾지 못했습니다");
-  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n");
+  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n");
   const api = new Function(
     "localStorage", "Date", "taskIdKey", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
     helpers + "\nvar newsAwaiting = {};\n" + block[0] + "\n" + extractFn("newsAwaitingResult") +
