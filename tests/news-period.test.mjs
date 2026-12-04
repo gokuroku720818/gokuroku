@@ -61,7 +61,8 @@ test("결과는 오피스 세션으로 /api/office/news-analyses 에서 5분 캐
   assert.match(load, /\/api\/office\/news-analyses/);
   assert.match(load, /officeAuthHeaders\(headers\)/);
   assert.match(load, /NEWS_ANALYSIS_TTL_MS/);
-  assert.match(bodyOf(app, "function newsAnalysisFor("), /created_at/, "최신 결과를 고르지 않습니다");
+  assert.match(bodyOf(app, "function newsLatestRow("), /stampMs\(row\.created_at\)/, "최신 결과를 시각으로 고르지 않습니다");
+  assert.match(bodyOf(app, "function newsAnalysisFor("), /newsLatestRow\(newsAnalyses\.items, key\)/);
   assert.match(css, /\.news-acc\s*\{/);
   assert.match(css, /\.news-acc\[open\] summary::before/);
 });

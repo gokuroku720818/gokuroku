@@ -345,7 +345,7 @@ test("작업함 결과물 모달은 📋 전문 복사·💾 옵시디언 업로
   const upload = bodyOf(app, "function uploadTaskToObsidian(");
   assert.match(upload, /postObsidianSave\(/);
   assert.match(upload, /afterObsidianSave\(/);
-  assert.match(upload, /taskSavedPaths\[t\.Id\]/, "저장 경로를 작업 건에 남기지 않습니다");
+  assert.match(upload, /taskSavedPaths\[t\.__k \|\| t\.Id\]/, "저장 경로를 작업 건에 남기지 않습니다");
   assert.match(upload, /\[결과물\]/);
   assert.match(upload, /\[담당\]/);
 

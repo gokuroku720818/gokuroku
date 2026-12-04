@@ -80,6 +80,7 @@ const names = [
   "taskReplyText",
   "taskResultText",
   "taskTitle",
+  "stampMs",
   "taskStampMs",
   "idNum",
   "cleanTaskRow",
@@ -209,7 +210,7 @@ test("행 Id 를 Number() 로 바꾸지 않는다 — A-12·007 도 열린다", 
   assert.equal(/openTaskDetail\(Number\(/.test(app), false, "Id 를 숫자로 바꾸면 비정규 Id 행이 열리지 않는다");
   assert.equal(/Number\(el\.getAttribute\("data-task"\)/.test(app), false);
   assert.match(app, /var id = el\.getAttribute\("data-task"\);/);
-  assert.match(app, /openTaskDetail\(el\.getAttribute\("data-task-open"\)\)/);
+  assert.match(app, /openTaskDetail\(el\.getAttribute\("data-task-open"\), el\.getAttribute\("data-task-key"\)\)/);
 });
 
 test("결과 전문 보기(details·summary)는 카드 클릭과 겹치지 않는다", () => {
