@@ -30,11 +30,14 @@ function extractFn(name) {
 }
 
 function makeEvents(initial) {
+  const pad2 = app.match(/var pad2 = function \(n\) \{ return \(n < 10 \? "0" : ""\) \+ n; \};/);
+  assert.ok(pad2, "pad2 도우미를 찾지 못했습니다");
   const source =
+    pad2[0] + "\n" +
     "var evState = " + JSON.stringify({ owner: "all", status: "all", items: [], updated: "", error: "", loaded: true, ...initial }) + ";\n" +
     'var EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];\n' +
     'var EV_OWNER_CHOICES = [{ key: "all", label: "전체" }, { key: "오공", label: "오공" }, { key: "우현", label: "우현" }];\n' +
-    ["esc", "safeUrl", "shortWhen", "emptyStateHTML", "evOwnerOf", "evStatusOf", "evRows", "evSort",
+    ["esc", "safeUrl", "shortWhen", "emptyStateHTML", "ymd", "evOwnerOf", "evStatusOf", "evRows", "evSort",
       "evCount", "evOwnerCount", "evStatusCount", "evRowHTML", "eventsHTML", "evFiltersHTML", "evSummaryHTML"].map(extractFn).join("\n") +
     "\nreturn { state: evState, eventsHTML: eventsHTML, evRowHTML: evRowHTML, evOwnerOf: evOwnerOf, evStatusOf: evStatusOf," +
     " evRows: evRows, evSort: evSort, evFiltersHTML: evFiltersHTML, evSummaryHTML: evSummaryHTML };";
@@ -135,7 +138,7 @@ test("상태별 건수·담당별 건수와 빈·오류·로딩 문구", () => {
   const empty = makeEvents({ items: [] });
   assert.match(empty.eventsHTML(), /등록된 경품 이벤트가 없습니다/);
 
-  const broken = makeEvents({ items: [], error: "load" });
+  const broken = makeEvents({ items: [], loaded: false, error: "load" });
   assert.match(broken.eventsHTML(), /불러오지 못했어요/);
 
   const loading = makeEvents({ items: [], loaded: false, error: "" });
@@ -171,4 +174,57 @@ test("시트 동기화는 safe_run 키 events 를 작업함 RUN 행으로 접수
   assert.match(toast.join("\\n"), /시트 동기화도 접수/);
   api.requestEventsSync();
   assert.equal(calls.length, 1, "자동화 버튼과 같은 30초 쿨다운 — 두 번 접수하지 않는다");
+});
+
+/* ── Round 21 — 정확성·논리: 필터·배지 정합성 ───────────────────────── */
+
+test("칩 숫자는 반대쪽 필터를 반영한다 — 담당을 고르면 상태 숫자가 그 담당 안의 수", () => {
+  const ev = makeEvents({ items: ROWS });
+  ev.state.owner = "오공";
+  /* 오공 행은 만족도 조사(응모완료)·경품 당첨된 건(당첨) 둘뿐 */
+  assert.match(ev.evSummaryHTML(), /당첨 <b>1<\/b>/);
+  assert.match(ev.evSummaryHTML(), /응모완료 <b>1<\/b>/);
+  assert.doesNotMatch(ev.evSummaryHTML(), /발표대기/, "그 담당에 없는 상태 칩은 보이지 않는다");
+
+  /* 상태를 고르면 담당 숫자가 그 상태 안의 수가 된다. */
+  ev.state.owner = "all";
+  ev.state.status = "응모완료";
+  assert.match(ev.evFiltersHTML(), /전체 <b>1<\/b>/);
+  assert.match(ev.evFiltersHTML(), /오공 <b>1<\/b>/);
+  assert.match(ev.evFiltersHTML(), /우현 <b>0<\/b>/);
+});
+
+test("지금 걸러 둔 상태는 0건이 돼도 칩이 남아 해제할 수 있다", () => {
+  const ev = makeEvents({ items: ROWS });
+  ev.state.owner = "우현";
+  ev.state.status = "응모완료";   /* 우현에게는 응모완료가 없다 */
+  assert.equal(ev.evRows().length, 0);
+  assert.match(ev.eventsHTML(), /이 조건에 맞는 이벤트가 없습니다/);
+  assert.match(ev.evSummaryHTML(), /응모완료 <b>0<\/b>/, "해제할 칩이 사라졌습니다");
+});
+
+test("같은 상태 안에서 지난 마감은 앞으로 올 마감 뒤로 간다", () => {
+  const rows = [
+    { id: "a", owner: "오공", event: "지난 응모", deadline: "2026-11-20", status: "응모완료" },
+    { id: "b", owner: "오공", event: "이번 주 응모", deadline: "2026-12-06", status: "응모완료" },
+    { id: "c", owner: "오공", event: "마감 없음", deadline: "", status: "응모완료" },
+  ];
+  const ev = makeEvents({ items: rows });
+  assert.deepEqual(ev.evSort(rows).map((r) => r.id), ["b", "a", "c"]);
+});
+
+test("이전에 받은 목록이 있으면 갱신 실패에도 마지막 목록을 보여 준다", () => {
+  const ev = makeEvents({ items: ROWS, error: "load" });
+  const html = ev.eventsHTML();
+  assert.match(html, /갱신하지 못했습니다/, "갱신 실패 안내가 없습니다");
+  assert.match(html, /환경 퀴즈/, "마지막으로 받은 목록을 숨겼습니다");
+  const never = makeEvents({ items: [], loaded: false, error: "load" });
+  assert.match(never.eventsHTML(), /불러오지 못했어요/);
+});
+
+test("실패한 읽기는 5분 캐시를 태우지 않고 30초 뒤 다시 시도한다", () => {
+  const load = extractFn("loadEvents");
+  assert.match(load, /DASH_VIEW_TTL_MS \+ 30000/, "실패 재시도 간격이 없습니다");
+  const news = extractFn("loadNewsAnalyses");
+  assert.match(news, /NEWS_ANALYSIS_TTL_MS \+ 30000/, "뉴스도 같은 규칙을 써야 합니다");
 });

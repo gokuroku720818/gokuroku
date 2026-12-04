@@ -46,7 +46,8 @@ test("대시보드는 dashboard.pickleActivities 를 읽어 카드에 그린다"
 
 test("활동 항목은 최신순 정렬이고 최대 20건으로 자른다", () => {
   const fn = bodyOf(app, "function pickleActivities(");
-  assert.match(fn, /out\.sort\(function \(a, b\) \{ return b\.at - a\.at; \}\)/);
+  assert.match(fn, /out\.sort\(function \(a, b\) \{ return \(b\.at - a\.at\) \|\| \(b\.i - a\.i\); \}\)/,
+    "최신순 + 같은 시각은 나중에 온 항목이 먼저여야 합니다");
   assert.match(fn, /PICKLE_ACT_MAX/);
   assert.match(app, /var PICKLE_ACT_MAX = 20;/);
   /* 제목이 빈 행은 버린다 — 빈 줄만 쌓이지 않게. */
@@ -63,4 +64,55 @@ test("빈 상태와 카드 스크롤 스타일이 있다", () => {
   const fn = bodyOf(app, "function paintPickleActivities(");
   assert.match(fn, /아직 올라온 활동이 없습니다/);
   assert.match(css, /\.pa-list\s*\{[^}]*max-height/);
+});
+
+/* ── Round 21 — 정확성·논리: 활동 내역 정렬·상태 배지 ─────────────── */
+
+function fnSource(name) {
+  const start = app.indexOf("function " + name + "(");
+  assert.ok(start >= 0, `${name} 함수를 찾지 못했습니다`);
+  const open = app.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < app.length; i += 1) {
+    if (app[i] === "{") depth += 1;
+    else if (app[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return app.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${name} 함수 본문이 닫히지 않았습니다`);
+}
+
+function makeActivities() {
+  const statusStart = app.indexOf("var PICKLE_ACT_STATUS = {");
+  assert.ok(statusStart >= 0);
+  const statusEnd = app.indexOf("};", statusStart);
+  const source =
+    "var PICKLE_ACT_MAX = 20;\n" +
+    app.slice(statusStart, statusEnd + 2) + "\n" +
+    [ "pickleActTimeMs", "pickleActivities" ].map(fnSource).join("\n") +
+    "\nreturn { pickleActivities: pickleActivities, status: PICKLE_ACT_STATUS };";
+  return new Function(source)();
+}
+
+test("같은 시각의 활동은 배열에 나중에 온 것이 먼저 나온다(정렬 고정)", () => {
+  const api = makeActivities();
+  const rows = [
+    { time: "2026-12-04 09:00", title: "먼저 올린 일", status: "done" },
+    { time: "2026-12-04 09:00", title: "나중 올린 일", status: "done" },
+    { time: "2026-12-04 10:00", title: "가장 최근", status: "running" }
+  ];
+  assert.deepEqual(api.pickleActivities(rows).map((r) => r.title), ["가장 최근", "나중 올린 일", "먼저 올린 일"]);
+});
+
+test("취소된 활동도 배지가 있다 — 모르는 상태는 원문을 그대로 짧게", () => {
+  const api = makeActivities();
+  assert.equal(api.status.canceled.label, "취소");
+  assert.equal(api.status.cancelled.label, "취소");
+  const list = api.pickleActivities([
+    { time: "2026-12-04 09:00", title: "취소된 일", status: "Canceled" },
+    { time: "2026-12-04 08:00", title: "처음 보는 상태", status: "blocked_by_policy" }
+  ]);
+  assert.equal(list[0].status, "canceled", "상태는 소문자로 통일해야 배지가 맞습니다");
+  assert.equal(list[1].status, "blocked_by_policy");
 });
