@@ -1364,9 +1364,7 @@
     }
   ];
 
-  var REPORT_TILE = { c: 9, r: 6 };   /* 대표실, 대표 책상 앞 */
   var SPEED = 36;
-  var pendingReports = 0;
 
   var chars = [];
 
@@ -1378,7 +1376,6 @@
     ch.mode = "idle";
     ch.dir = "down";
     ch.bph = i * 1.37 + 0.4;
-    ch.nextGreet = nowMs() + 2500 + i * 900;
     ch.walkPhase = 0;
     ch.path = [];
     ch.onArrive = null;
@@ -1542,11 +1539,6 @@
 
   function routine(ch) {
     if (ch.mode === "walk") return;
-    /* 보고가 들어오는 동안은 비서실장이 자리를 지킨다 */
-    if (ch.id === "jarvis" && pendingReports > 0) {
-      ch.nextThink = nowMs() + 1500;
-      return;
-    }
     if (ch.mode === "sit" || ch.mode === "stand") {
       leaveSeat(ch, function () { routineFree(ch); });
       return;
@@ -1694,66 +1686,13 @@
     g.closePath();
   }
 
-  /* ===================== 5-c. 캐릭터끼리 인사 ===================== */
-
-  var GREET_A = ["\ud83d\udc4b \uc548\ub155\ud558\uc138\uc694!", "\ud83d\ude4c \uc5b4, \ubc18\uac00\uc6cc\uc694", "\u2728 \uc218\uace0\ud558\uc138\uc694!", "\ud83d\udc4b \uc88b\uc740 \ud558\ub8e8\uc608\uc694"];
-  var GREET_B = ["\ud83d\ude0a \ub124, \ubc18\uac00\uc6cc\uc694", "\ud83d\udc4b \ud654\uc774\ud305!", "\ud83d\udca1 \uc88b\uc740 \uc0dd\uac01\uc774\uc5d0\uc694", "\ud83d\ude4c \uace0\uc0dd \ub9ce\uc544\uc694"];
-  var greetCd = {};
-  var greetCheck = 0;
-
-  function roomAtPoint(x, y) {
-    var c = Math.floor(x / TILE), r = Math.floor(y / TILE);
-    for (var k in MAP) {
-      var m = MAP[k];
-      if (c >= m.cols[0] && c <= m.cols[1] && r >= m.rows[0] && r <= m.rows[1]) return k;
-    }
-    return "corridor";
-  }
-
-  function updateGreetings(dt) {
-    greetCheck -= dt;
-    if (greetCheck > 0) return;
-    greetCheck = 0.55;
-    var now = nowMs();
-    for (var i = 0; i < chars.length; i++) {
-      for (var j = i + 1; j < chars.length; j++) {
-        var a = chars[i], b = chars[j];
-        if (a.mode === "walk" || b.mode === "walk") continue;
-        if (now < (a.greetUntil || 0) || now < (b.greetUntil || 0)) continue;
-        if (now < (a.nextGreet || 0) || now < (b.nextGreet || 0)) continue;
-        var dx = b.x - a.x, dy = b.y - a.y;
-        if (dy > 26 || dy < -26) continue;
-        var d2 = dx * dx + dy * dy;
-        if (d2 > 900 || d2 < 64) continue;
-        /* 벽 너머로 손 흔들지 않도록 같은 공간일 때만 */
-        if (roomAtPoint(a.x, a.y) !== roomAtPoint(b.x, b.y)) continue;
-        var key = a.id + ">" + b.id;
-        if (now < (greetCd[key] || 0)) continue;
-        dbgSpawn.greet++;
-        greetCd[key] = now + 26000;
-        a.nextGreet = now + 22000;
-        b.nextGreet = now + 22000;
-        if (a.mode !== "sit") a.dir = Math.abs(dx) > 5 ? (dx > 0 ? "right" : "left") : "down";
-        if (b.mode !== "sit") b.dir = Math.abs(dx) > 5 ? (dx > 0 ? "left" : "right") : "down";
-        a.greetUntil = now + 1900;
-        b.greetUntil = now + 1900;
-        a.bubble = { text: pick(GREET_A) }; a.bubbleUntil = now + 2000;
-        b.bubble = { text: pick(GREET_B) }; b.bubbleUntil = now + 2000;
-        var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        spawnFx(mx, my - 17, "sparkle", 4, "#ffe9a8");
-        spawnFx(mx, my - 13, "heart", 1, "#ff9ec0");
-        return;   /* 한 번에 한 쌍만 — 과하지 않게 */
-      }
-    }
-  }
-
   /* 캐릭터 상태 → 렌더 옵션 */
   /* ===================== 5-b. 이펙트 (반짝이·하트·전구·펄스) ===================== */
 
   var fxList = [];
   var pulseList = [];
   var FX_MAX = 60;
-  var dbgSpawn = { fx: 0, pulse: 0, greet: 0, poke: 0 };
+  var dbgSpawn = { fx: 0, pulse: 0, poke: 0 };
 
   function spawnFx(x, y, kind, n, color) {
     dbgSpawn.fx++;
@@ -4800,93 +4739,31 @@
     return RULES[RULES.length - 1];
   }
 
+  /* 지시는 모두 피클(자비스)이 받는다 — RULES 의 agent 는 'jarvis' 하나뿐이라
+     다른 부서로 걸어가 보고하는 분기는 2026-12-04 개편 뒤로 도달하지 않는다(Round 30 제거). */
   function dispatchCommand(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
     var rule = matchRule(text);
     var agent = charById(rule.agent) || charById("jarvis");
-    var jarvis = charById("jarvis");
+    if (!agent) return;
 
     addLive(text, "user");
     pushSessionLog(rule.room, rule.label + " 지시 접수", "planned");
     pushToast(agent.name + "에게 지시 · " + rule.label);
     blip(880, 0.06);
 
-    if (jarvis) {
-      jarvis.bubble = { text: "📥 지시 접수" };
-      jarvis.bubbleUntil = nowMs() + 2600;
-      /* 지시를 받을 때는 비서실장이 대표실 책상으로 돌아와 있는다 */
-      if (jarvis.id !== agent.id) {
-        goSeat(jarvis, "📥 지시 접수", 24000);
-      }
-    }
-
-    /* 자비스 본인이 담당하는 지시 */
-    if (agent.id === "jarvis") {
-      if (agent.mode === "sit") setBubble(agent, "🫡 지시 확인 중!", 2400);
-      else goSeat(agent, "🫡 지시 확인 중!", 2400);
-      agent.working = true;
-      setTimeout(function () {
-        setBubble(agent, rule.workBubble, 12000);
-        pushSessionLog(rule.room, rule.label + " · 보고 취합", "active");
-        addLive(agent.name + " · " + rule.reply, "agent");
-        blip(660, 0.07);
-      }, 2400);
-      return;
-    }
-
-    /* 다른 부서: 대표실로 걸어와 보고 → 자기 자리로 복귀 */
-    agent.bubble = null;
-
-    var onReport = function () {
-      agent.mode = "stand";
-      agent.dir = "up";
-      setBubble(agent, "🫡 지시 확인 중!", 3400);
-
-      setTimeout(function () {
-        pushSessionLog(rule.room, rule.label + " · 지시 수령 완료", "done");
-        addLive(agent.name + " · 지시 확인, 자리로 복귀", "agent");
-        setBubble(agent, "🚶 복귀 중", 2400);
-
-        var back = walkToTile(agent, agent.approach, function () {
-          stepTo(agent, agent.seat, function () { settleSeat(agent, rule.workBubble, 20000); });
-        });
-
-        if (!back) {
-          agent.x = agent.seat.x;
-          agent.y = agent.seat.y;
-          settleSeat(agent, rule.workBubble, 20000);
-        }
-
-        setTimeout(function () {
-          pushSessionLog(rule.room, rule.label + " · 보고 도착", "done");
-          addLive(agent.name + " · " + rule.reply, "done");
-          pendingReports = Math.max(0, pendingReports - 1);
-          if (jarvis) {
-            jarvis.bubble = { text: "✅ 보고 확인" };
-            jarvis.bubbleUntil = nowMs() + 3600;
-          }
-          pushToast(agent.name + " 보고 · " + rule.reply);
-          blip(760, 0.08);
-        }, 9000);
-      }, 3400);
-    };
-
-    pendingReports += 1;
-
-    var goReport = function () {
-      var ok = walkToTile(agent, REPORT_TILE, onReport);
-      if (!ok) {
-        agent.x = agent.seat.x;
-        agent.y = agent.seat.y;
-        pendingReports = Math.max(0, pendingReports - 1);
-        settleSeat(agent, rule.workBubble, 20000);
-      }
-    };
-
-    /* 앉아 있었다면 먼저 자리에서 일어난다 */
-    if (agent.mode === "sit" || agent.mode === "stand") leaveSeat(agent, goReport);
-    else goReport();
+    agent.bubble = { text: "📥 지시 접수" };
+    agent.bubbleUntil = nowMs() + 2600;
+    if (agent.mode === "sit") setBubble(agent, "🫡 지시 확인 중!", 2400);
+    else goSeat(agent, "🫡 지시 확인 중!", 2400);
+    agent.working = true;
+    setTimeout(function () {
+      setBubble(agent, rule.workBubble, 12000);
+      pushSessionLog(rule.room, rule.label + " · 보고 취합", "active");
+      addLive(agent.name + " · " + rule.reply, "agent");
+      blip(660, 0.07);
+    }, 2400);
   }
 
   /* ===================== 11.5 업무 서버 연결 상태 ===================== */
@@ -6668,7 +6545,6 @@
     var now = nowMs();
     ch.hopStart = now;
     ch.hopUntil = now + 470;
-    ch.greetUntil = Math.max(ch.greetUntil || 0, now + 900);
     var col = ch.pal.accent || ch.pal.hair;
     ripple(ch.x, ch.y - 0.5, col, true);
     spawnFx(ch.x, ch.y - 22, "sparkle", 5, col);
@@ -8310,7 +8186,6 @@
     }
 
     animT = tSec;
-    updateGreetings(dt, tSec);
     updateFx(dt);
     render(tSec, dt);
     updateMobileStatus(tSec);
@@ -8556,7 +8431,7 @@
     loadState: function () { return { mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }; },
     stats: function () {
       return {
-        fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, greetings: dbgSpawn.greet, pokes: dbgSpawn.poke,
+        fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, pokes: dbgSpawn.poke,
         liveFx: fxList.length, livePulses: pulseList.length,
         frames: frameSeq, animating: !!rafId
       };
