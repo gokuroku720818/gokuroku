@@ -728,7 +728,7 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
       if (viewport.width === 390) {
         await page.click("#p-close");
         const roomButtons = await page.locator("#mstatus button[data-ms='room']").count();
-        assert.equal(roomButtons, 4);
+        assert.equal(roomButtons, 0, "정리된 부서 방 버튼이 남아 있습니다");
         assert.equal(await page.locator("#mstatus button[data-ms='debate']").count(), 0);
       }
 
