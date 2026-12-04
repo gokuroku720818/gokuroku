@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc60" />
+<link rel="stylesheet" href="styles.css?v=20261204gc62" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -245,6 +245,18 @@
           <div class="news-controls"><span class="dash-tag" id="news-updated">불러오는 중</span><button type="button" class="news-refresh" id="news-refresh">⟳ 새로고침</button></div>
         </header>
       <section class="news-weekly" aria-labelledby="news-weekly-title"><div class="news-weekly-top"><div><div class="news-eyebrow">WEEKLY INTELLIGENCE · 최근 7일</div><h3 id="news-weekly-title">이번 주 뉴스가 말하는 것</h3><p>개별 기사보다 중요한 흐름과 시장·산업 시사점을 종합합니다.</p></div><button type="button" class="news-weekly-btn" id="news-weekly-generate">✦ AI 주간 종합분석</button></div><div class="news-weekly-stats" id="news-weekly-stats"><span>최근 7일 뉴스 집계 중…</span></div><div class="news-weekly-result" id="news-weekly-result" aria-live="polite"><div class="news-weekly-placeholder">AI 주간 종합분석을 누르면 핵심 흐름·시사점·다음 주 관찰 포인트를 생성합니다.</div></div><div class="news-weekly-foot" id="news-weekly-foot">시트에 저장된 뉴스 요약을 바탕으로 분석합니다.</div></section>
+      <section class="news-period" aria-labelledby="news-period-title">
+        <div class="news-period-top">
+          <div>
+            <div class="news-eyebrow">PERIOD ANALYSIS · 기간별</div>
+            <h3 id="news-period-title">기간별 뉴스 분석</h3>
+            <p>기간을 고르면 작업함에 분석을 접수하고, 자비스가 올린 결과를 여기서 접었다 펼쳐 봅니다.</p>
+          </div>
+          <div class="news-period-btns" id="news-period-btns" role="group" aria-label="분석 기간 선택"></div>
+        </div>
+        <div class="news-period-list" id="news-period-list" aria-live="polite"><div class="news-state">기간별 분석 결과를 확인하고 있습니다…</div></div>
+        <p class="news-period-foot" id="news-period-foot">결과는 분석이 끝나면 자동으로 표시됩니다 · 비식별 요약만 표시합니다</p>
+      </section>
         <div class="news-toolbar"><label class="sr" for="news-category">분야 필터</label><select id="news-category" class="news-select"><option value="">전체 분야</option></select>
           <label class="sr" for="news-search">뉴스 검색</label><input id="news-search" class="news-search" type="search" placeholder="제목·요약 검색" autocomplete="off"><span class="news-count" id="news-count">—</span></div>
         <div class="news-grid" id="news-grid" aria-live="polite"><div class="news-state">뉴스 시트를 확인하고 있습니다…</div></div>
@@ -376,7 +388,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc60"></script>
+<script src="app.js?v=20261204gc62"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
