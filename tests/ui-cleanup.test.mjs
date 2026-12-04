@@ -50,3 +50,43 @@ test("버전 상향이 index.html·sw.js 에서 함께 이뤄진다", () => {
   assert.match(sw, /var CACHE = CACHE_PREFIX \+ "v\d+";/);
   assert.match(sw, new RegExp(`app\\.js\\?v=${htmlV[1]}`));
 });
+
+/* ---------- Round 29 정리: 자가발전·외부 모델 캐릭터가 남아 있지 않은가 ---------- */
+
+test("자가발전 회의·스케줄러·코드 자동수정 흔적이 저장소에 남아 있지 않다", async () => {
+  const { existsSync } = await import("node:fs");
+  const { readFile } = await import("node:fs/promises");
+  const root = new URL("../", import.meta.url);
+  assert.equal(existsSync(new URL("selfdev/", root)), false, "selfdev/ 가 아직 있습니다");
+  for (const doc of [
+    "docs/security/selfdev-safety.md",
+    "docs/superpowers/specs/2026-12-01-selfdev-safety-design.md",
+    "docs/superpowers/specs/2026-12-02-pickle-council-design.md"
+  ]) assert.equal(existsSync(new URL(doc, root)), false, doc + " 가 아직 있습니다");
+  const stub = await readFile(new URL("scripts/validate-selfdev-input.mjs", root), "utf8");
+  assert.match(stub, /selfdev_removed/, "폐기 안내 스텁이 아닙니다");
+  assert.doesNotMatch(stub, /readFile|argv\[2\]|spawn/, "검증기가 아직 입력을 처리합니다");
+});
+
+test("외부 모델·부서 캐릭터와 방이 앱에서 사라지고 피클(자비스)·대표실만 남는다", () => {
+  for (const name of ["gemini", "groq", "claude", "chatgpt", "research", "comms", "lounge", "care"]) {
+    assert.doesNotMatch(app, new RegExp(`"${name}"`), `${name} 캐릭터/방 참조가 남아 있습니다`);
+  }
+  for (const fn of ["noticeEngineName", "modelLabelHTML", "BRAIN_MEMBERS"]) {
+    assert.equal(app.includes(fn), false, `${fn} 가 남아 있습니다`);
+  }
+  assert.match(app, /id: "jarvis"[^]*?room: "ceo"/);
+  assert.equal((app.match(/var AGENTS = \[/g) || []).length, 1);
+  assert.match(app, /var MAP = \{\s*ceo:/);
+  assert.doesNotMatch(html, /gemini_model|groq_model/);
+  assert.match(html, /\?v=\d{8}gc\d+/);
+  assert.match(sw, /var CACHE = CACHE_PREFIX \+ "v\d+";/);
+});
+
+test("오피스 대화는 피클 한 사람만 부른다 (8인 페르소나·모델 선택기 없음)", () => {
+  assert.doesNotMatch(app, /직설적이고 장난기|차분하고 신중한 조언자|현실적인 해결사/,
+    "제거한 다중 페르소나 프롬프트가 남아 있습니다");
+  assert.doesNotMatch(app, /openrouter|nemotron|command-a|cerebras/i, "공급자 이름이 화면 코드에 남아 있습니다");
+  assert.match(app, /api\/office\/group-chat/);
+  assert.match(app, /api\/office\/chat/);
+});
