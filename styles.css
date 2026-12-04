@@ -1976,6 +1976,8 @@ html[data-theme="light"] .gc-agent-scope.is-on { background: #e4f2ff; color: #14
 .gc-relay-act { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-family: var(--sans); font-size: 9.5px; font-weight: 700; line-height: 1.4; cursor: pointer; }
 .gc-relay-act:hover { background: rgba(127, 212, 255, .12); color: #bde8ff; }
 .gc-relay-act[data-busy="1"] { opacity: .55; }
+.gc-relay-act.gc-relay-cancel { border-color: rgba(237,133,133,.45); color: #ed8585; }
+.gc-relay-act.gc-relay-cancel:hover { background: rgba(237,133,133,.12); color: #ffb3b3; }
 html[data-theme="light"] .gc-relay-act { background: #f4f8fd; color: #3a5470; border-color: #d3dded; }
 .gc-relay-user { display: flex; align-items: flex-start; gap: 7px; justify-content: flex-end; margin-bottom: 8px; }
 .gc-relay-face { flex: 0 0 auto; font-size: 14px; line-height: 1.5; }
