@@ -1496,7 +1496,7 @@
     return at;
   }
   /* 이 행에는 취소를 다시 보내지 않는다 — 이미 시작(running)했거나 워커가 거절했다.
-     뉴스 카드처럼 '되돌릴 수 없는 요청'은 running 도 막고, 일반 카드는 중단 요청을 남긴다. */
+     워커는 running 을 되돌리지 않으므로(Round 35) 뉴스·일반 카드 모두 running 을 막는다. */
   function cancelBlocked(t) {
     if (!t || t.local) return false;
     return cellText(t.Status).toLowerCase() === "running" || !!cancelRefusalAt(t);
