@@ -1386,12 +1386,34 @@ test("모바일에서도 🔄 릴레이 채팅방 전환·빈 상태 예시·가
 });
 
 /* 📚 옵시디언 검색방 — 볼트 고속 검색 (2026-12-03) */
-test("📚 옵시디언 검색방이 mode:obsidian NDJSON으로 답하고 참고 노트 칩을 그린다", async () => {
-  const { context, page, errors } = await openContext();
-  const chatPosts = [];
+test("📚 옵시디언 검색방은 Room=obsidian 작업함 행으로 접수·표시하고 취소한다", async () => {
+  const OBS_TASKS = [
+    {
+      Id: 301,
+      Task: "[자비스] [옵시디언 검색] 광주 여행 코스 노트 찾아줘",
+      Room: "obsidian",
+      Status: "done",
+      Reply: "광주 여행 코스 노트를 찾았습니다",
+      Result: "## 광주 여행 코스\n- 무등산 둘레길\n참고: [[광주 여행 코스]] [[주말 계획]]",
+      CreatedAt: "2026-12-04 09:00:00",
+      UpdatedAt: "2026-12-04 09:03:00"
+    },
+    {
+      Id: 302,
+      Task: "[자비스] [옵시디언 검색] 이번 달 블로그 아이디어 모아줘",
+      Room: "obsidian",
+      Status: "pending",
+      Reply: "",
+      Result: "",
+      CreatedAt: "2026-12-04 10:00:00",
+      UpdatedAt: "2026-12-04 10:00:00"
+    }
+  ];
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, OBS_TASKS);
+  const posts = [];
   page.on("request", req => {
-    if (req.method() === "POST" && req.url().includes("/api/office/group-chat")) {
-      try { chatPosts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    if (req.method() === "POST" && req.url().includes("script.google.com")) {
+      try { posts.push(JSON.parse(req.postData() || "{}")); } catch {}
     }
   });
   try {
@@ -1403,42 +1425,46 @@ test("📚 옵시디언 검색방이 mode:obsidian NDJSON으로 답하고 참고
     assert.equal(await page.locator(".gc-obsidian-col").isVisible(), true, "옵시디언 방이 보여야 합니다");
     assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
     assert.equal(await page.locator(".gc-board-col").isVisible(), false);
-    assert.equal(await page.locator(".gc-agents-col").isVisible(), false);
-    assert.equal(await page.locator(".gc-obs-empty").count(), 1, "빈 방 안내가 있어야 합니다");
+    assert.equal(await page.locator('[data-obs-task="301"]').count(), 1, "Room=obsidian 행이 피드에 보여야 합니다");
+    assert.equal((await page.textContent("#gc-obs-count")).trim(), "2");
 
-    /* 빠른 질문 칩 → 그대로 전송 */
+    /* 완료 행 — 접두사를 걷어 낸 질문, Reply/Result 본문, [[노트]] 칩 */
+    const done = page.locator('[data-obs-task="301"]');
+    const doneText = await done.textContent();
+    assert.ok(!doneText.includes("[자비스]") && !doneText.includes("[옵시디언 검색]"), "접두사가 제목에 남아 있습니다");
+    assert.match(doneText, /광주 여행 코스 노트 찾아줘/);
+    assert.match(await done.locator(".gc-obs-card").textContent(), /무등산 둘레길/);
+    assert.deepEqual(
+      await done.locator("[data-obs-copy]").allTextContents(),
+      ["📄 [[광주 여행 코스]]", "📄 [[주말 계획]]"]
+    );
+
+    /* 진행 중 행 — 로딩 안내 + 취소 버튼(두 번 눌러야 접수) */
+    const live = page.locator('[data-obs-task="302"]');
+    assert.match(await live.textContent(), /자비스가 볼트에서 찾는 중/);
+    const cancel = live.locator("[data-task-cancel]");
+    assert.equal(await cancel.count(), 1, "진행 중 검색은 취소할 수 있어야 합니다");
+    await cancel.click();
+    await page.waitForTimeout(200);
+    assert.equal(posts.some(p => /TASK_CANCEL #302/.test(p.task || "")), false, "첫 탭은 확인만 합니다");
+    await cancel.click();
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("취소"), null, { timeout: 5000 });
+    assert.ok(posts.some(p => p.task === "[서브봇] TASK_CANCEL #302" && p.room === "ceo"), "취소 요청이 서브봇 워커 행으로 접수되어야 합니다");
+
+    /* 칩 → 새 질문은 백엔드 검색이 아니라 작업함 Room=obsidian 행으로 */
     await page.click("[data-obs-chip]");
-    await page.waitForFunction(() => document.querySelectorAll(".gc-obs-turn").length === 1);
-    await page.waitForSelector(".gc-obs-card");
-    assert.equal(chatPosts.length, 1);
-    assert.equal(chatPosts[0].mode, "obsidian", "mode:obsidian으로 보내야 합니다");
-    assert.equal(chatPosts[0].stream, true);
-    assert.match(chatPosts[0].message, /메모 요약/);
-
-    /* 답변·모델·참고 노트 칩([[위키링크]] + 경로 title) */
-    const card = await page.textContent(".gc-obs-card");
-    assert.match(card, /무등산 코스 노트를 찾았습니다/);
-    assert.match(card, /gemini-4-hydrogen/);
-    assert.deepEqual(await page.locator(".gc-obs-note").allTextContents(),
-      ["📄 [[광주 여행 코스]]", "📄 [[주말 계획]]"]);
-    assert.equal(await page.getAttribute(".gc-obs-note", "title"), "10_Projects/광주 여행 코스.md");
-    assert.equal(await page.locator(".gc-obs-loading").count(), 0, "답이 오면 로딩 줄이 사라져야 합니다");
-    assert.equal((await page.textContent("#gc-obs-count")).trim(), "1");
-
-    /* 직접 질문 — Enter 전송, 입력창 비움, 이전 질문이 맥락(history)으로 실린다 */
-    await page.fill("#gc-obs-input", "그 노트 더 자세히 알려줘");
-    await page.press("#gc-obs-input", "Enter");
-    await page.waitForFunction(() => document.querySelectorAll(".gc-obs-turn").length === 2);
-    await page.waitForFunction(() => document.querySelectorAll(".gc-obs-card").length === 2);
+    await page.waitForFunction(() => !!document.querySelector(".gc-obs-pending"));
+    const sent = posts.filter(p => (p.task || "").indexOf("[옵시디언 검색]") >= 0).pop();
+    assert.ok(sent, "작업함 POST 가 없습니다");
+    assert.equal(sent.room, "obsidian", "Room=obsidian 으로 접수해야 자비스가 집습니다");
+    assert.match(sent.task, /^\[자비스\] \[옵시디언 검색\] 내가 최근에 적은 메모 요약해줘$/);
     assert.equal(await page.inputValue("#gc-obs-input"), "");
-    assert.equal(chatPosts.length, 2);
-    assert.ok(Array.isArray(chatPosts[1].history) && chatPosts[1].history.length >= 2, "이전 대화 맥락을 보내야 합니다");
-
-    /* 전용 로컬 기록 — 일반 피드·작업함과 섞이지 않는다 */
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-office-obsidian-v1") || "[]"));
-    assert.equal(stored.length, 2);
-    assert.match(stored[1].question, /그 노트 더 자세히/);
-    assert.equal(await page.locator("#b-thread-wrap .gc-obs-turn").count(), 0);
+    assert.equal((await page.textContent("#gc-obs-count")).trim(), "3", "접수 중인 질문도 세야 합니다");
+    /* 모바일 390×844 — 긴 질문·답변·칩이 가로로 넘치지 않는다 */
+    const docW = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(docW <= 1, `문서 가로 넘침 ${docW}px`);
+    const feed = await page.locator("#gc-obs-feed").evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(feed.sw <= feed.cw + 1, `옵시디언 피드 가로 넘침 ${feed.sw - feed.cw}px`);
 
     /* 일반 대화 탭은 그대로다 */
     await page.click('[data-gc-tab-btn="chat"]');

@@ -149,33 +149,41 @@ test("피클 대화는 5개 전용 방(자비스·우현·서브봇·릴레이·
   assert.match(css, /\.gc-agent-pipe/, "파이프라인 스타일이 없습니다");
 });
 
-test("📚 옵시디언 검색방은 서브탭·전용 피드·mode:obsidian 호출·참고 노트 칩을 배선한다", () => {
+test("📚 옵시디언 검색방은 Room=obsidian 작업함 행으로 접수하고 Reply/Result 를 그린다", () => {
   const panel = bodyOf(app, "function groupChatHTML(");
   assert.match(panel, /obsidianHTML\(\)/, "옵시디언 검색방 본문을 그리지 않습니다");
 
   const paint = bodyOf(app, "function gcPaint(");
   assert.match(paint, /paintObsidianFeed\(\)/, "다시 그릴 때 옵시디언 피드를 갱신하지 않습니다");
 
-  /* 전용 기록 — 일반 피드·작업함과 섞이지 않는 로컬 키를 쓴다 */
-  assert.match(app, /var OBS_KEY = "jabis-office-obsidian-v1"/);
-  assert.match(bodyOf(app, "function saveObsTurns("), /localStorage\.setItem\(OBS_KEY/);
+  /* 기록 규격 — Room=obsidian + [자비스] [옵시디언 검색] 접두사, Assignee 없이도 자비스가 집는다 */
+  assert.match(app, /var OBSIDIAN_ROOM = "obsidian";/);
+  assert.match(app, /var OBSIDIAN_TAG = "\[옵시디언 검색\]";/);
+  assert.match(app, /var OBSIDIAN_PREFIX = "\[자비스\] " \+ OBSIDIAN_TAG;/);
+  const kind = bodyOf(app, "function taskKind(");
+  assert.match(kind, /OBSIDIAN_ROOM/, "Room=obsidian 행을 옵시디언 작업으로 분류하지 않습니다");
 
-  /* 전송은 기존 group-chat 스트림 파서를 재사용하고 mode:"obsidian"으로 부른다 */
+  /* 전송은 백엔드 검색이 아니라 작업함 POST — room 은 obsidian 고정 */
   const send = bodyOf(app, "function askObsidian(");
-  assert.match(send, /streamGroupChat\(/, "NDJSON 스트림 파서를 재사용하지 않습니다");
-  assert.match(send, /mode: "obsidian"/);
-  assert.match(send, /stream: true/);
-  assert.match(bodyOf(app, "function streamGroupChat("), /\/api\/office\/group-chat/);
-  assert.match(bodyOf(app, "function streamGroupChat("), /officeAuthHeaders\(headers\)/,
-    "기존 group-chat과 같은 세션 헤더를 싣지 않습니다");
+  assert.match(send, /postTask\(payload, OBSIDIAN_ROOM/, "작업함에 Room=obsidian 으로 접수하지 않습니다");
+  assert.doesNotMatch(send, /streamGroupChat|mode: "obsidian"/, "직접 검색 API 를 아직 부릅니다");
+  assert.match(send, /taskSendBlocked\(payload, OBSIDIAN_ROOM\)/, "더블 클릭 중복 접수를 막지 않습니다");
 
-  /* context의 notes(경로·[[위키링크]])와 reply 본문을 그린다 */
-  const turn = bodyOf(app, "function obsTurnHTML(");
-  assert.match(turn, /obsNoteChipHTML/, "참고 노트 칩을 그리지 않습니다");
+  /* 피드·보드는 시트 행을 읽는다 */
+  const feed = bodyOf(app, "function obsidianFeedHTML(");
+  assert.match(feed, /obsTasks\(\)/);
+  const card = bodyOf(app, "function obsTaskHTML(");
+  assert.match(card, /taskReplyText\(t\)/, "Reply 를 읽지 않습니다");
+  assert.match(card, /taskResultText\(t\)/, "Result 를 읽지 않습니다");
+  assert.match(card, /data-task-cancel/, "진행 중 검색을 취소할 수 없습니다");
+  assert.match(card, /brainBodyHTML\(/, "답변 본문 렌더러를 재사용하지 않습니다");
+  assert.match(bodyOf(app, "function obsLinksFrom("), /\[\[/, "[[노트]] 링크를 칩으로 뽑지 않습니다");
   assert.match(bodyOf(app, "function obsNoteChipHTML("), /data-obs-copy/);
-  assert.match(turn, /brainBodyHTML\(/, "답변 본문 렌더러를 재사용하지 않습니다");
-  assert.match(bodyOf(app, "function obsNoteChipHTML("), /reference/);
-  assert.match(bodyOf(app, "function obsNoteChipHTML("), /path/);
+
+  /* 개편 전 로컬 기록은 읽기 전용으로 호환 */
+  assert.match(app, /var OBS_KEY = "jabis-office-obsidian-v1"/);
+  assert.match(app, /obsLegacy/, "개편 전 기록을 읽지 않습니다");
+  assert.match(bodyOf(app, "function obsTurnHTML("), /obsNoteChipHTML/);
 
   const form = bodyOf(app, "function obsidianHTML(");
   assert.match(form, /id="gc-obs-form"/, "질문 입력창이 없습니다");

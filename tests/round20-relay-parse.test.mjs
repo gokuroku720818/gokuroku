@@ -39,11 +39,12 @@ const consts = [
   `var SERVANT_TAG = ${constOf("SERVANT_TAG")};`,
   `var RELAY_PREFIX = ${constOf("RELAY_PREFIX")};`,
   `var RELAY_ROOM = ${constOf("RELAY_ROOM")};`,
+  `var OBSIDIAN_ROOM = ${constOf("OBSIDIAN_ROOM")};`,
   `var TASK_SEND_GUARD_MS = ${constOf("TASK_SEND_GUARD_MS")};`,
   "var taskSendLog = {};",
 ].join("\n");
 
-const names = ["relayStage", "taskTitle", "taskKind", "taskPostRoom", "gcTaskPrefix", "taskSendKey", "taskSendBlocked", "taskSendMark"];
+const names = ["relayStage", "taskTitle", "taskKind", "taskPostRoom", "gcTaskPrefix", "taskSendKey", "taskSendBlocked", "taskSendMark", "obsLinksFrom"];
 const api = new Function(
   consts + "\n" +
     names.map(extractFn).join("\n") +
@@ -89,6 +90,7 @@ test("제목은 접두사만 떼고 본문·XSS 문자열은 그대로 둔다(�
 test("Room 이 1차 기준 — relay 행은 접두사가 서브봇이어도 릴레이로 분류한다", () => {
   assert.equal(api.taskKind({ Room: "relay", Task: "[서브봇] X" }), "relay");
   assert.equal(api.taskKind({ Room: "news-analysis", Task: "1년 분석" }), "news");
+  assert.equal(api.taskKind({ Room: "obsidian", Task: "[자비스] [옵시디언 검색] X" }), "obsidian");
   assert.equal(api.taskKind({ Room: "ceo", Task: "[릴레이 2단계: 자비스] X" }), "relay");
   assert.equal(api.taskKind({ Room: "ceo", Task: "[서브봇] X" }), "servant");
   assert.equal(api.taskKind({ Room: "ceo", Task: "[우현피클] X" }), "uwon");
@@ -157,4 +159,22 @@ test("XSS 페이로드는 시트 본문에 원문 그대로 실린다(전송 계
   const body = postTask.sent.at(-1);
   assert.equal(body.task, "[서브봇] " + payload);
   assert.equal(body.room, "ceo");
+});
+
+/* ── 4. 옵시디언 검색방 — 접두사·[[노트]] 추출 ───────────────────── */
+
+test("옵시디언 질문은 [자비스] [옵시디언 검색] 두 접두사를 걷어 낸 제목으로 보인다", () => {
+  assert.equal(api.taskTitle({ Task: "[자비스] [옵시디언 검색] 광주 여행 코스 노트 찾아줘" }), "광주 여행 코스 노트 찾아줘");
+  assert.equal(api.taskTitle({ Task: "[옵시디언 검색] 예전 형식" }), "예전 형식");
+  assert.equal(api.taskTitle({ Task: "[자비스] 예전 자비스 접두사" }), "예전 자비스 접두사");
+});
+
+test("답변의 [[위키링크]]만 칩으로 뽑고 중복·경로·앵커를 정리한다", () => {
+  const links = api.obsLinksFrom("참고: [[광주 여행 코스]] [[주말 계획|주말]] [[광주 여행 코스]] [[노트#섹션]] [[폴더/노트]]");
+  assert.deepEqual(links.map(l => l.reference), ["[[광주 여행 코스]]", "[[주말 계획]]", "[[노트]]", "[[폴더/노트]]"]);
+  assert.equal(links[0].title, "광주 여행 코스");
+  assert.equal(api.obsLinksFrom("링크 없음").length, 0);
+  assert.equal(api.obsLinksFrom(null).length, 0);
+  const many = api.obsLinksFrom(Array.from({ length: 10 }, (_, i) => `[[노트${i}]]`).join(" "));
+  assert.equal(many.length, 6, "칩은 최대 6개");
 });
