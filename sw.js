@@ -1,11 +1,11 @@
 /* 피클 비서실 · Pickle Office — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v165";
+var CACHE = CACHE_PREFIX + "v166";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261204gc65",
-  "./app.js?v=20261204gc65",
+  "./styles.css?v=20261204gc66",
+  "./app.js?v=20261204gc66",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
@@ -57,7 +57,10 @@ self.addEventListener("fetch", function (event) {
 
   /* HTML 은 네트워크 우선. 정상 응답만 캐시하고 5xx·오프라인에는 마지막 정상본을 쓴다.
      주소에 붙는 쿼리(?v=·?pw=)는 캐시 키에서 뺀다 — 같은 index.html 이 이름만 달리해 여러
-     벌 쌓이지 않고, 주소에 실린 값이 캐시 키로 남지 않으며, 오프라인 폴백이 늘 최신 HTML 을 찾는다. */
+     벌 쌓이지 않고, 주소에 실린 값이 캐시 키로 남지 않으며, 오프라인 폴백이 늘 최신 HTML 을 찾는다.
+     네트워크 요청은 HTTP 캐시를 건너뛴다(`cache: "reload"`). GitHub Pages 는 HTML 을 10분간
+     캐시하라고 보내므로, 새 배포 직후에도 옛 문서(옛 ?v=·이미 지운 섹션)가 그대로 와서
+     캐시에 다시 들어가는 일이 있었다. 오프라인이면 아래 fromCache() 로 마지막 정상본을 쓴다. */
   if (req.mode === "navigate") {
     var rootPath = new URL("./", self.registration.scope).pathname;
     var rootNoSlash = rootPath.replace(/\/$/, "");
@@ -72,7 +75,7 @@ self.addEventListener("fetch", function (event) {
           return cache.match(indexUrl.toString());
         });
       }
-      return fetch(req).then(function (res) {
+      return fetch(req, { cache: "reload" }).then(function (res) {
         if (res && res.ok) {
           return cache.put(pageKey, res.clone()).catch(function () {}).then(function () { return res; });
         }

@@ -7943,7 +7943,7 @@
     });
 
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("./sw.js", { scope: "./" }).then(function (reg) {
+      navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" }).then(function (reg) {
         if (reg.waiting && navigator.serviceWorker.controller) showBar(reg.waiting);
         reg.addEventListener("updatefound", function () {
           var installing = reg.installing;
