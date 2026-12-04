@@ -57,7 +57,7 @@ test("취소 접수 뒤 경과(분)·지연 안내·⟳ 확인을 보여 준다"
   assert.match(acc, /워커 응답이 늦어지고 있어요/);
   /* 경과·지연 계산은 한 곳에서 */
   const wait = bodyOf(app, "function newsCancelWait(");
-  assert.match(wait, /cancelRequested\[String\(\(t && t\.Id\) \|\| ""\)\]/);
+  assert.match(wait, /cancelRequestAt\(t && t\.Id\)/);
   assert.match(bodyOf(app, "function newsCancelLate("), /NEWS_CANCEL_LATE_MS/);
   assert.match(app, /var NEWS_CANCEL_LATE_MS = 10 \* 60 \* 1000;/);
   /* 확인 버튼은 summary 안에서도 아코디언을 접지 않는다 */
@@ -94,6 +94,7 @@ test("시트 Status가 canceled 로 바뀌면 화면이 따라잡고 같은 기�
   assert.match(rec, /t\.Status === "canceled" && isCancelRequested\(t\)/);
   assert.match(rec, /delete newsRequested\[key\]/, "취소된 행의 로컬 기억을 남기면 3분간 재접수가 막힌다");
   assert.match(rec, /newsCancelled\[key\] = \{ at: now, id: t\.Id \}/, "취소 완료 안내를 남긴다");
+  assert.match(rec, /delete cancelRequested\[taskIdKey\(t\.Id\)\]/, "반영된 취소를 15분 더 기다리지 않는다");
   assert.match(rec, /delete newsCancelled\[key\]/, "새 요청이 살아나면 옛 '취소됨' 안내를 지운다");
   assert.match(rec, /newsCancelledNotice\(key\)/, "10분 지난 안내는 정리한다");
   /* 목록 응답마다 정리한다 — 취소 전이를 놓치지 않게 */
@@ -103,7 +104,7 @@ test("시트 Status가 canceled 로 바뀌면 화면이 따라잡고 같은 기�
   assert.match(acc, /newsCancelledNotice\(p\.key\)/);
   assert.match(acc, /취소를 마쳤어요 · 같은 기간을 다시 요청할 수 있습니다/);
   assert.match(acc, /분석 다시 요청/);
-  assert.match(acc, /cancelled \? " open"/, "취소 완료 안내는 펼쳐 보여 준다");
+  assert.match(acc, /cancelled \|\| newsAwaitingResult\(p\.key\) \? " open"/, "취소 완료 안내는 펼쳐 보여 준다");
   const notice = bodyOf(app, "function newsCancelledNotice(");
   assert.match(notice, /NEWS_CANCELLED_NOTICE_MS/);
   assert.match(app, /var NEWS_CANCELLED_NOTICE_MS = 10 \* 60 \* 1000;/);
