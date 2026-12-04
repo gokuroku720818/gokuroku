@@ -84,7 +84,8 @@ function memoServer(options = {}) {
       { id: "m-2", title: "회의 준비", memo: "", created_at: "2026-12-04 17:10:00", updated_at: "" }
     ],
     hidden: ["정수기 필터|"],
-    ops: []
+    ops: [],
+    failWrite: !!options.failWrite
   };
   function apply(body) {
     state.ops.push(body);
@@ -102,6 +103,18 @@ function memoServer(options = {}) {
       if (!state.hidden.includes(body.key)) state.hidden.push(body.key);
     } else if (op === "unhide-thread") {
       state.hidden = state.hidden.filter(key => key !== body.key);
+    } else if (op === "replace") {
+      /* 기기에 모아 둔 목록을 올리는 경로 — 서버는 받은 목록으로 교체한다. */
+      state.items = (Array.isArray(body.items) ? body.items : [])
+        .filter(item => item && (item.title || item.memo))
+        .map((item, index) => ({
+          id: item.id || "m-rep-" + index,
+          title: item.title || "",
+          memo: item.memo || "",
+          created_at: item.created_at || "",
+          updated_at: item.updated_at || ""
+        }));
+      state.hidden = Array.isArray(body.hidden_threads) ? body.hidden_threads.filter(key => typeof key === "string") : [];
     }
     return { ok: true, updated_at: "2026-12-04 18:01:00", items: state.items, hidden_threads: state.hidden };
   }
@@ -121,7 +134,7 @@ async function mockRoutes(page, options = {}) {
     const headers = { "access-control-allow-origin": "*" };
     if (pathname.endsWith("/api/office/open-memos")) {
       if (req.method() === "POST") {
-        if (options.failWrite) {
+        if (server.state.failWrite) {
           return route.fulfill({
             status: 503, contentType: "application/json; charset=utf-8", headers,
             body: JSON.stringify({ ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." })
@@ -237,8 +250,8 @@ test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장�
   }
 });
 
-test("서버 저장이 안 되면 기기에 남기고 알린다", async () => {
-  const { context, page, errors } = await openPage({ failWrite: true });
+test("서버 저장이 안 되면 기기에 남기고, 연결이 돌아오면 함께 올린다", async () => {
+  const { context, page, errors, server } = await openPage({ failWrite: true });
   try {
     await page.waitForFunction(() => document.querySelectorAll("#dash-open-tasks li.memo").length === 2);
     await page.click("#dash-memo-add");
@@ -250,6 +263,21 @@ test("서버 저장이 안 되면 기기에 남기고 알린다", async () => {
     const local = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-open-memos-v1") || "{}"));
     assert.equal(local.pending, true, "다음 연결 때 올릴 수 있게 pending 을 남깁니다");
     assert.ok((local.items || []).some(item => item.title === "오프라인 메모"));
+
+    /* 연결이 돌아온 뒤 새 메모를 저장하면, 기기에만 있던 메모까지 함께 올라가야 한다.
+       한 건만 반영하고 서버 응답으로 목록을 덮으면 오프라인 메모가 사라진다. */
+    server.state.failWrite = false;
+    await page.click("#dash-memo-add");
+    await page.fill("#dash-memo-title", "연결 복구 메모");
+    await page.click("#dash-memo-save");
+    await page.waitForFunction(() => /연결 복구 메모/.test(document.getElementById("dash-open-tasks").textContent));
+    await page.waitForFunction(() => {
+      const raw = localStorage.getItem("jabis-open-memos-v1");
+      return raw && JSON.parse(raw).pending === false;
+    });
+    const titles = server.state.items.map(item => item.title);
+    assert.ok(titles.includes("오프라인 메모"), "기기에만 있던 메모가 서버로 올라가지 않았습니다: " + JSON.stringify(titles));
+    assert.ok(titles.includes("연결 복구 메모"));
     /* 503 은 이 테스트가 일부러 만든 응답 — 브라우저의 리소스 실패 로그만 걸러 낸다. */
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
