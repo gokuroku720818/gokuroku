@@ -3071,6 +3071,9 @@
     var btns = root.querySelectorAll("[data-task-cancel]");
     for (var i = 0; i < btns.length; i++) {
       (function (b) {
+        /* 같은 버튼에 취소 핸들러가 두 번 붙으면 첫 탭(확인)이 곧바로 취소로 넘어간다. */
+        if (b.getAttribute("data-cancel-bound") === "1") return;
+        b.setAttribute("data-cancel-bound", "1");
         b.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
@@ -5423,12 +5426,19 @@
 
   function relayThreadHTML(t) {
     var parts = relayStageParts(t);
+    var open = taskOpenState(t);
     var html = '<section class="gc-relay-thread ' + esc(t.Status || "pending") + '" data-task="' + esc(t.Id) + '">';
-    var headActs = (taskResultText(t) || taskReplyText(t))
-      ? '<span class="gc-relay-acts">' +
-        '<button type="button" class="gc-relay-act" data-task-copy="' + esc(t.Id) + '" title="결과물 전문 복사" aria-label="결과물 전문 복사">📋</button>' +
-        '<button type="button" class="gc-relay-act" data-task-save="' + esc(t.Id) + '" title="옵시디언 업로드" aria-label="옵시디언 업로드">💾</button></span>'
-      : "";
+    var acts = "";
+    if (taskResultText(t) || taskReplyText(t)) {
+      acts += '<button type="button" class="gc-relay-act" data-task-copy="' + esc(t.Id) + '" title="결과물 전문 복사" aria-label="결과물 전문 복사">📋</button>' +
+        '<button type="button" class="gc-relay-act" data-task-save="' + esc(t.Id) + '" title="옵시디언 업로드" aria-label="옵시디언 업로드">💾</button>';
+    }
+    if (open && !isCancelRequested(t)) {
+      acts += '<button type="button" class="gc-relay-act gc-relay-cancel" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
+        (open === "running" ? "정말 중단?" : "정말 취소?") + '" title="' + (open === "running" ? "릴레이 중단 요청" : "릴레이 취소") +
+        '" aria-label="' + (open === "running" ? "릴레이 중단 요청" : "릴레이 취소") + '">✕</button>';
+    }
+    var headActs = acts ? '<span class="gc-relay-acts">' + acts + "</span>" : "";
     html += '<div class="gc-relay-thread-head"><span class="gc-relay-id">#' + esc(t.Id) + '</span>' +
       '<span class="gc-relay-status ' + esc(t.Status || "pending") + '">' + esc(statusLabel(t.Status)) + '</span>' +
       '<span class="gc-relay-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span>' + headActs + '</div>';
@@ -5494,6 +5504,7 @@
   function bindAgentFeed(root) {
     if (!root) return;
     bindTaskResultActions(root);
+    bindTaskCancel(root);
     var exs = root.querySelectorAll("[data-gc-relay-example]");
     for (var i = 0; i < exs.length; i++) {
       (function (b) {

@@ -1280,6 +1280,20 @@ test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=re
     assert.match(await page.textContent('.gc-relay-thread[data-task="211"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
     assert.equal(await page.locator('.gc-relay-thread[data-task="211"] details.gc-relay-more').count(), 1,
       "긴 결과 본문은 접었다 펼 수 있어야 합니다");
+    /* 진행 중인 릴레이 스레드에는 취소 버튼이 있다(확인 단계는 기존 규칙 그대로) */
+    assert.equal(await page.locator('.gc-relay-thread[data-task="211"] [data-task-cancel="211"]').count(), 1,
+      "진행 중 릴레이를 방에서 바로 취소할 수 있어야 합니다");
+    assert.equal(await page.locator('.gc-relay-thread[data-task="212"] [data-task-cancel="212"]').count(), 0,
+      "끝난 릴레이에는 취소 버튼이 없습니다");
+    /* 첫 탭은 확인만, 두 번째 탭에서 TASK_CANCEL 행을 접수한다(그 전에는 아무것도 보내지 않음) */
+    await page.click('.gc-relay-thread[data-task="211"] [data-task-cancel="211"]');
+    await page.waitForTimeout(300);
+    assert.equal(posts.some(p => /TASK_CANCEL #211/.test(p)), false, "첫 탭은 확인만 합니다");
+    await page.click('.gc-relay-thread[data-task="211"] [data-task-cancel="211"]');
+    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("취소"), null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    assert.ok(posts.some(p => /TASK_CANCEL #211/.test(p)), "두 번째 탭에서 취소 요청을 접수해야 합니다");
+
     /* 완료된 212 는 4단계 모두 기록 */
     assert.deepEqual(
       await page.locator('.gc-relay-thread[data-task="212"] .gc-relay-pill').allTextContents(),
@@ -1296,8 +1310,9 @@ test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=re
     await page.click("#gc-agents-send");
     await page.waitForFunction(() => !!document.querySelector(".gc-relay-pending"));
     await page.waitForTimeout(500);
-    assert.equal(posts.length, 1);
-    const sent = JSON.parse(posts[0]);
+    const relayPosted = posts.filter(p => !/TASK_CANCEL/.test(p));
+    assert.equal(relayPosted.length, 1);
+    const sent = JSON.parse(relayPosted[0]);
     assert.equal(sent.task, "광주 주말 코스 조사해줘");
     assert.equal(sent.room, "relay", "Room=relay 로 접수해야 우현봇이 집어 갑니다");
 
