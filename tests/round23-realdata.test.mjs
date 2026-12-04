@@ -47,7 +47,7 @@ function arrayOf(name) {
 }
 
 const names = [
-  "taskKind", "relayStage", "relayMarkedStage", "relayStepsFor", "isLegacyRelay",
+  "cellText", "scalarCell", "taskKind", "relayStage", "relayMarkedStage", "relayStepsFor", "isLegacyRelay",
   "hasRelayMark", "relayTextBlob", "taskFieldText", "taskReplyText", "taskResultText", "taskTitle",
 ];
 const api = new Function(

@@ -30,7 +30,7 @@ function extractFn(name) {
 function makeCancel(desired) {
   const source =
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
-    ["esc", "taskOpenState", "gcCancelHTML"].map(extractFn).join("\n") +
+    ["cellText", "scalarCell", "esc", "taskOpenState", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
     "\nreturn { gcCancelHTML: gcCancelHTML };";
   return new Function(source)();
@@ -84,7 +84,7 @@ function makeCancelTask(status) {
   const source =
     "var cancelRequested = {};\n" +
     [
-      "taskOpenState",
+      "cellText", "scalarCell", "taskOpenState",
       "cancelTask",
     ].map(extractFn).join("\n") +
     "\nreturn cancelTask;";
