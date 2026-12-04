@@ -66,7 +66,8 @@ function loadScheduler(initial) {
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked",
     "newsHasWaitingCancel", "newsAwaitingResult",
     vars[0] + "var newsAwaiting = {};" + (initial.awaiting ? 'newsAwaiting["1w"] = 1;' : "") +
-      "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      "\nvar newsWatchBackoff = { fails: 0, retryAt: 0 };\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      extractFn("nextBackoffFails") + "\n" + extractFn("backoffDelay") + "\n" +
       "var newsAnalyses = { retryAt: 0 };\n" +   /* Round 38 — 재무장이 결과 재읽기 백오프도 씻는다 */
       [extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")].join("\n") +
       "\nreturn { schedule: newsScheduleSync, rearm: rearmNewsSync, jobs: function () { return newsSyncJobs; }, timers: function () { return newsSyncTimer; } };"
@@ -137,9 +138,10 @@ test("결과 확인 중이던 기간도 복구 때 다시 읽는다", () => {
 
 test("잠금 해제(startOffice)·탭 복귀·온라인 복구가 재무장을 부른다", () => {
   const startOffice = bodyOf(app, "function startOffice(");
-  assert.match(startOffice, /rearmNewsSync\(\)/, "잠금 해제 직후 다시 건다");
+  assert.match(startOffice, /rearmNewsSync\(/, "잠금 해제 직후 다시 건다");
   /* 대기 여부는 목록이 있어야 알 수 있다 — 작업함을 받은 뒤에 건다. */
-  assert.match(startOffice, /loadTasks\(function \(\) \{ rearmNewsSync\(\); \}\)/);
+  /* Round 39 — 부팅 직후 재무장은 진행 중인 429 백오프를 씻지 않는다(resetBackoff: false). */
+  assert.match(startOffice, /loadTasks\(function \(\) \{ rearmNewsSync\(\{ resetBackoff: false \}\); \}\)/);
   const reconnect = bodyOf(app, "function refreshAfterReconnect(");
   assert.match(reconnect, /rearmNewsSync\(\)/, "온라인·탭 복귀에서 다시 건다");
   assert.match(reconnect, /if \(!isUnlocked\(\)\) return;/, "잠금 중에는 요청을 만들지 않는다");

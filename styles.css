@@ -1579,6 +1579,13 @@ html[data-theme="light"] .news-acc-cancel{background:rgba(220,60,60,.06);color:#
 .news-acc-request{margin:0 14px 13px;padding:6px 10px;border:1px solid var(--line-2);border-radius:8px;background:transparent;color:var(--muted);font:700 10px var(--sans);cursor:pointer}
 .news-acc-request:hover{border-color:var(--accent);color:var(--text)}
 .news-period-foot{margin:8px 0 0;color:var(--muted-2);font-size:9.5px}
+/* 백오프 안내 (Round 39) — 지연 중일 때만 보이는 한 줄. 예정 시각과 수동 재시도 버튼. */
+.news-backoff{display:none;align-items:center;gap:8px;margin:6px 0 0;padding:6px 9px;border:1px solid var(--line-2);border-radius:8px;background:rgba(255,196,0,.06);font:600 10px var(--sans);color:var(--muted)}
+.news-backoff:not([hidden]){display:flex}
+.news-backoff-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.news-backoff-retry{flex:none;padding:3px 9px;border:1px solid var(--accent);border-radius:999px;background:transparent;color:var(--text);font:700 10px var(--sans);white-space:nowrap;cursor:pointer}
+.news-backoff-retry:hover{background:rgba(120,200,255,.12)}
+.news-backoff-retry:active{transform:translateY(1px)}
 html[data-theme="light"] .news-period{background:#f7fafd}
 html[data-theme="light"] .news-acc{background:#fff}
 .news-eyebrow{color:var(--accent);font:800 9px var(--mono);letter-spacing:.12em}
