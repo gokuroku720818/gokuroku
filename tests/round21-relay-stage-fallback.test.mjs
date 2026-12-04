@@ -59,7 +59,6 @@ const consts = [
 const names = [
   "relayMarkedStage",
   "relayStage",
-  "relayStageOf",
   "relayStepsFor",
   "isLegacyRelay",
   "hasRelayMark",
@@ -198,19 +197,19 @@ test("머리말이 없고 표기도 없으면 1단계(우현 프롬프트 변환
   assert.equal(api.relayStage(null), 1);
 });
 
-/* ── 5. 옛 3단계 경로(relayStageOf)도 같은 보정을 받는다 ───────────── */
+/* ── 5. 옛 3단계 행도 같은 정본(relayStage)에서 판정한다 ───────────── */
 
-test("relayStageOf 는 옛 3단계 행에서도 Reply 머리말로 다음 단계를 계산한다", () => {
+test("relayStage 는 옛 3단계 행에서도 Reply 머리말로 다음 단계를 계산한다", () => {
   assert.equal(
-    api.relayStageOf(pending({ Task: "[릴레이] 옛 정리", Room: "ceo", Reply: "[1단계 명왕서브봇 조사 완료]" })),
+    api.relayStage(pending({ Task: "[릴레이] 옛 정리", Room: "ceo", Reply: "[1단계 명왕서브봇 조사 완료]" })),
     2
   );
   assert.equal(
-    api.relayStageOf(pending({ Task: "[릴레이] 옛 정리", Room: "ceo", Reply: "[1단계]\n[2단계 우현피클 검토 완료]" })),
+    api.relayStage(pending({ Task: "[릴레이] 옛 정리", Room: "ceo", Reply: "[1단계]\n[2단계 우현피클 검토 완료]" })),
     3
   );
   assert.equal(
-    api.relayStageOf(done({ Task: "[릴레이] 옛 정리", Room: "ceo", Reply: "[1단계]" })),
+    api.relayStage(done({ Task: "[릴레이] 옛 정리", Room: "ceo", Reply: "[1단계]" })),
     3
   );
 });
