@@ -58,7 +58,7 @@ const idKey = (value) => {
 
 function makeMemory(ls, now, key, opts) {
   const body = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"),
+    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
     extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
     extractFn("mergePersisted"), extractFn("persistedMemory")
   ].join("\n");
