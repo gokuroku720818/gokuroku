@@ -539,6 +539,59 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
   }
 });
 
+test("🎁 경품 이벤트 카드 — 필터·상태 칩·⟳ 시트 동기화 접수 (모바일 390×844)", async () => {
+  const { context, page, errors, seen } = await openContext({ width: 390, height: 844 });
+  try {
+    /* 카드가 읽는 응답 구조를 그대로 고정한다 — items·counts·owners·updated_at. */
+    await page.route("https://ai-debate-room-us.onrender.com/api/office/events", route => route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({
+        ok: true,
+        configured: true,
+        updated_at: "2026-12-04 09:10",
+        source: "Events!A1:Z200",
+        items: [
+          { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권", updated_at: "" },
+          { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-04", draw_date: "2026-12-18", status: "응모완료", link: "https://survey.example/y", note: "", updated_at: "" },
+          { id: "3", owner: "오공", event: "과거 응모", deadline: "", draw_date: "2026-12-02", status: "당첨", link: "", note: "", updated_at: "" }
+        ],
+        counts: { "응모완료": 1, "발표대기": 1, "당첨": 1, "미당첨": 0 },
+        owners: { "오공": 2, "우현": 1 }
+      })
+    }));
+    await unlockPage(page);
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
+    assert.match(await page.textContent("#dash-events-note"), /2026-12-04 09:10/, "기준 시각(시트 동기화 시각)을 보인다");
+
+    /* 담당 필터 — 전체 3건 → 오공 2건 → 전체 복귀. */
+    await page.click('[data-ev-owner="오공"]');
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 2);
+    await page.click('[data-ev-owner="all"]');
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
+
+    /* 상태 칩 — 누르면 걸리고, 다시 누르면 풀린다. */
+    await page.click('[data-ev-status="응모완료"]');
+    await page.waitForFunction(() => {
+      const text = document.getElementById("dash-events-list").textContent;
+      return /만족도 조사/.test(text) && !/환경 퀴즈/.test(text);
+    });
+    await page.click('[data-ev-status="응모완료"]');
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
+
+    /* ⟳ — 카드 다시 읽기 + 시트 동기화(safe_run 키 events)를 작업함으로 접수한다. */
+    await page.click("#dash-events-refresh");
+    const accepted = await until(() =>
+      seen.post.some(post => /"task":"\[서브봇\] RUN events"/.test(JSON.stringify(post.body)))
+    );
+    assert.ok(accepted, "⟳ 가 [서브봇] RUN events 행을 접수해야 합니다");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("상단 내비게이션이 대시보드·피클 대화·뉴스를 독립 전환한다", async () => {
   const { context, page, errors } = await openContext();
   try {

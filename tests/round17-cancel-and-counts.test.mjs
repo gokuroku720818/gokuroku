@@ -30,7 +30,7 @@ function extractFn(name) {
 function makeCancel(desired) {
   const source =
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
-    ["esc", "gcCancelHTML"].map(extractFn).join("\n") +
+    ["esc", "taskOpenState", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
     "\nreturn { gcCancelHTML: gcCancelHTML };";
   return new Function(source)();
@@ -84,6 +84,7 @@ function makeCancelTask(status) {
   const source =
     "var cancelRequested = {};\n" +
     [
+      "taskOpenState",
       "cancelTask",
     ].map(extractFn).join("\n") +
     "\nreturn cancelTask;";
@@ -129,7 +130,7 @@ test("pending·running 모두 TASK_CANCEL 행을 만들고, 끝난 작업은 보
 test("작업함 목록의 취소 버튼도 running 에서 보인다", () => {
   const item = extractFn("taskItemHTML");
   assert.match(item, /openState/, "pending·running 을 같은 조건으로");
-  assert.match(item, /t\.Status === "pending" \|\| t\.Status === "running"/);
+  assert.match(item, /taskOpenState\(t\)/, "판정은 공통 헬퍼로");
   assert.match(item, /data-cancel-arm/);
 });
 

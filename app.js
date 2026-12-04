@@ -2350,6 +2350,13 @@
   }
   function isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }
 
+  /* 취소 가능 작업 판정 — 작업함 행·대화 피드·취소 요청이 같은 조건을 쓰게 한 곳에 둔다.
+     pending 이면 "pending", running 이면 "running", 끝난 작업은 빈 값을 돌려준다. */
+  function taskOpenState(t) {
+    var status = String((t && t.Status) || "");
+    return status === "pending" || status === "running" ? status : "";
+  }
+
   var tasks = [];
   var tasksLoaded = false;
   var tasksAt = 0;        /* 마지막 성공 시각 — 화면에는 이 시각만 '갱신'으로 표시한다 */
@@ -2646,7 +2653,8 @@
   function taskItemHTML(t) {
     var reply=taskReplyText(t), result=taskResultText(t);
     var kind=taskKind(t), meta=taskOwnerMeta(t);
-    var openState = t.Status === "pending" || t.Status === "running";
+    var openState = taskOpenState(t);
+    var running = openState === "running";
     var cancelling = isCancelRequested(t) && openState;
     var preview=reply||result;
     var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(kind==="jarvis"?"답변 대기 중":meta.label+" 답변 대기 중"))+'</span>';
@@ -2656,9 +2664,9 @@
       '<span class="tr-meta">' + esc(meta.name) + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
       (openState && !cancelling
         ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
-          (t.Status === "running" ? "정말 중단?" : "정말 취소?") + '" aria-label="' +
-          (t.Status === "running" ? "이 작업 중단 요청" : "이 작업 취소") + '">✕ ' +
-          (t.Status === "running" ? "중단" : "취소") + '</button>'
+          (running ? "정말 중단?" : "정말 취소?") + '" aria-label="' +
+          (running ? "이 작업 중단 요청" : "이 작업 취소") + '">✕ ' +
+          (running ? "중단" : "취소") + '</button>'
         : '<span class="tr-go" aria-hidden="true">답변 보기 ›</span>') + '</li>';
   }
 
@@ -3040,8 +3048,8 @@
   function cancelTask(id, btn) {
     var t = findTaskById(id);
     if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요"); return; }
-    var state = String(t.Status || "");
-    if (state !== "pending" && state !== "running") {
+    var state = taskOpenState(t);
+    if (!state) {
       pushToast("이미 끝난 작업은 취소할 수 없습니다");
       return;
     }
@@ -5228,8 +5236,9 @@
   /* 대화 피드에서 바로 누르는 취소 — 잘못 보낸 메시지를 작업함까지 찾아가지 않고 되돌린다.
      pending 은 실제 취소, running 은 중단 요청(이미 시작된 일은 워커가 거절할 수 있다). */
   function gcCancelHTML(t) {
-    if (!t || (t.Status !== "pending" && t.Status !== "running")) return "";
-    var running = t.Status === "running";
+    var open = taskOpenState(t);
+    if (!open) return "";
+    var running = open === "running";
     if (isCancelRequested(t)) {
       return '<div class="gc-task-actions"><span class="gc-cancel-note">🛑 ' +
         (running ? "중단" : "취소") + ' 요청 접수됨 · 워커가 확인하면 상태가 바뀝니다</span></div>';
@@ -7607,17 +7616,20 @@
     });
   }
 
-  function evOwnerCount(key) {
-    if (key === "all") return evState.items.length;
+  /* 개수는 한 바퀴 돌기로 — 담당·상태 칩이 같은 순회를 쓰게 한다. */
+  function evCount(matcher) {
     var n = 0;
-    evState.items.forEach(function (item) { if (evOwnerOf(item) === key) n += 1; });
+    evState.items.forEach(function (item) { if (matcher(item)) n += 1; });
     return n;
   }
 
+  function evOwnerCount(key) {
+    if (key === "all") return evState.items.length;
+    return evCount(function (item) { return evOwnerOf(item) === key; });
+  }
+
   function evStatusCount(status) {
-    var n = 0;
-    evState.items.forEach(function (item) { if (evStatusOf(item) === status) n += 1; });
-    return n;
+    return evCount(function (item) { return evStatusOf(item) === status; });
   }
 
   function evRowHTML(item) {
@@ -7690,6 +7702,7 @@
       evState.loaded = false;
       evState.error = "";
       loadEvents(true);
+      requestEventsSync();   /* 시트 쪽 동기화도 접수 — 1시간 주기를 기다리지 않는다 */
       setTimeout(end, 400);
     };
   }
@@ -7712,6 +7725,26 @@
   /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다.
      버튼은 5초 뒤 다시 눌리므로, 같은 키는 30초 안에 한 번만 접수해 중복 실행 행을 막는다. */
   var runAcceptedAt = {};
+
+  /* 🎁 경품 카드 ⟳ — 카드는 /api/office/events 를 바로 다시 읽고, 시트 동기화(Events 탭 →
+     events.json)는 허용 키 `events` 를 작업함으로 접수해 5분 워커가 돌리게 한다(1시간
+     주기를 기다리지 않기). 자동화 버튼(runAutomation)과 같은 30초 접수 쿨다운을 쓴다. */
+  function requestEventsSync() {
+    var safeKey = safeRunKey("events");
+    if (!safeKey) return;
+    var now = Date.now();
+    if (runAcceptedAt[safeKey] && now - runAcceptedAt[safeKey] < 30000) return;
+    runAcceptedAt[safeKey] = now;
+    postTask("[서브봇] RUN " + safeKey, "ceo", function (ok) {
+      if (!ok) {
+        delete runAcceptedAt[safeKey];
+        pushToast("❌ 시트 동기화 접수를 보내지 못했습니다 · 카드는 저장된 자료를 다시 읽었어요");
+        return;
+      }
+      pushToast("🎁 시트 동기화도 접수했어요 · 워커가 반영하면 새 이벤트가 보입니다");
+      addLive("🎁 경품 이벤트 동기화 접수", "task");
+    });
+  }
 
   function runAutomation(key, name, btn) {
     if (!key || !btn || btn.disabled) return;
@@ -8035,10 +8068,10 @@
       ? "현황 자료를 기다리는 중입니다"
       : (dashUpdated ? "현황 기준 " + dashUpdated : "현황 기준 시각 없음"));
 
-    /* KPI 1 — 블로그 오늘 조회수 */
-    dashText("dash-blog-views", blog.todayViews === 0 || blog.todayViews ? dashCount(blog.todayViews, "회") : "—");
+    /* KPI 1 — 블로그 오늘 조회수 (dashCount 가 빈 값·모양 이상을 알아서 — 로 둔다) */
+    dashText("dash-blog-views", dashCount(blog.todayViews, "회"));
     dashText("dash-blog-sub", "네이버 검색 " + (blog.searchShare || "—") + " · 다음 " + (blog.daumShare || "—"));
-    dashText("dash-blog-foot", (blog.yesterdayViews === 0 || blog.yesterdayViews ? "어제 " + dashCount(blog.yesterdayViews, "회") : "어제 —") +
+    dashText("dash-blog-foot", "어제 " + dashCount(blog.yesterdayViews, "회") +
       (blog.updatedAt ? " · " + blog.updatedAt + " 기준" : ""));
 
     /* KPI 2 — 글로벌 증시 */
