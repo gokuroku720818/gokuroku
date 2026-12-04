@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261205gc108" />
+<link rel="stylesheet" href="styles.css?v=20261205gc110" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -226,6 +226,7 @@
         </div>
         <div class="news-period-list" id="news-period-list" aria-live="polite"><div class="news-state">기간별 분석 결과를 확인하고 있습니다…</div></div>
         <p class="news-period-foot" id="news-period-foot">결과는 분석이 끝나면 자동으로 표시됩니다 · 비식별 요약만 표시합니다</p>
+        <div class="news-backoff" id="news-backoff" role="status" aria-live="polite" hidden></div>
       </section>
         <div class="news-toolbar"><label class="sr" for="news-category">분야 필터</label><select id="news-category" class="news-select"><option value="">전체 분야</option></select>
           <label class="sr" for="news-search">뉴스 검색</label><input id="news-search" class="news-search" type="search" placeholder="제목·요약 검색" autocomplete="off"><span class="news-count" id="news-count">—</span></div>
@@ -376,7 +377,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261205gc108"></script>
+<script src="app.js?v=20261205gc110"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

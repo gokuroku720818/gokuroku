@@ -61,7 +61,8 @@ const consts = [
   arrayOf("LEGACY_RELAY_STEPS"),
   arrayOf("TASK_REPLY_FIELDS"),
   arrayOf("TASK_RESULT_FIELDS"),
-  app.match(/var STATUS_ALIAS_GROUPS = \{[\s\S]*?\n  \};/)[0],
+  /* Round 39 — 표와 제거 정규식은 생성 블록 하나에 있다. */
+  app.match(/\/\* @generated:status-aliases[\s\S]*?\/\* @end:status-aliases \*\//)[0],
   app.match(/var STATUS_ALIAS = \(function \(\) \{[\s\S]*?\n  \}\)\(\);/)[0],
   extractFn("statusKeyOf"),
 ].join("\n");

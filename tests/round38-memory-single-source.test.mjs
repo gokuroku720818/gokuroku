@@ -166,6 +166,7 @@ function makeAnalyses(state, fetch) {
     "officeAuthHeaders", "DASH_VIEW_TIMEOUT_MS", "newsAwaiting", "newsLatestRow", "stampMs",
     "saveNewsAwaiting", "addLive", "NEWS_WATCH_BASE_MS", "NEWS_WATCH_MAX_MS",
     vars[0] + "\nvar newsAnalysesFails = 0;\n" +
+      extractFn("nextBackoffFails") + "\n" + extractFn("backoffDelay") + "\n" +
       [extractFn("newsAnalysesRetryDelay"), extractFn("noteNewsAnalyses"), extractFn("loadNewsAnalyses")].join("\n") +
       "\nreturn { load: loadNewsAnalyses, delay: newsAnalysesRetryDelay, state: newsAnalyses, fails: function () { return newsAnalysesFails; } };"
   )(

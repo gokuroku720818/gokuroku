@@ -18,8 +18,20 @@ export const STATUS_ALIAS_GROUPS = {
   pending: ["pending"]
 };
 
-/* 정규화 규칙 — 화면·워커가 같은 문자 제거 집합을 쓰는지 테스트가 대조한다. */
-export const STATUS_KEY_STRIP = /[\s\u200b-\u200d\ufeff_.·-]+/g;
+/* 정규화 규칙 — 화면·워커가 **같은 문자 집합**을 지우는지 테스트가 대조한다.
+ *
+ * Round 38 까지 이 규칙은 두 곳에 손으로 적혀 있었고, 화면은 `\s`, 워커는 파이썬 `\s` 를 썼다.
+ * 두 엔진의 `\s` 는 같지 않다 — 파이썬은 `\u001c-\u001f`·`\u0085` 를 공백으로 보고 JS 는 보지
+ * 않으므로, 같은 `진행 중` 도 엔진에 따라 다른 키가 될 수 있었다. Round 39 부터 규칙도 이 파일이
+ * 정본이다: 약어 클래스(`\s`·`\d`·`\w`) 없이 코드포인트를 직접 적어, 두 엔진이 같은 집합을
+ * 지우게 하고, 아래 표와 함께 생성 블록으로 찍는다(한쪽만 고치면 `--check` 가 실패한다).
+ * 집합은 JS `\s` 가 지우던 것 전부 + 폭 없는 문자(U+200B~200D)·BOM(U+FEFF)·`_`·`.`·`·`·`-`. */
+export const STATUS_KEY_STRIP_PATTERN =
+  "[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u200b-\\u200d\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff_.\\u00b7-]+";
+
+/* 정본 파일 안에서 쓰는 사본 — `g` 플래그 정규식은 lastIndex 를 들고 있으므로 부른 쪽이
+ * 필요하면 `new RegExp(STATUS_KEY_STRIP_PATTERN, "g")` 로 자기 사본을 만든다. */
+export const STATUS_KEY_STRIP = new RegExp(STATUS_KEY_STRIP_PATTERN, "g");
 
 export const BEGIN_MARK = "@generated:status-aliases";
 export const END_MARK = "@end:status-aliases";
@@ -43,6 +55,8 @@ export function renderJsBlock(indent = "  ") {
     "var STATUS_ALIAS_GROUPS = {",
     ...rows(false, "[", "]", true, false),
     "};",
+    `/* 제거 규칙도 정본에서 찍는다 — statusKeyOf 가 이 정규식 하나를 쓴다. */`,
+    `var STATUS_KEY_STRIP_RE = /${STATUS_KEY_STRIP_PATTERN}/g;`,
     `/* ${END_MARK} */`
   ];
   return lines.map((line) => (line ? indent + line : line)).join("\n") + "\n";
@@ -55,6 +69,8 @@ export function renderPyBlock() {
     "STATUS_ALIAS_GROUPS: Dict[str, Tuple[str, ...]] = {",
     ...rows(true, "(", ")", true, true),
     "}",
+    "# 제거 규칙도 정본에서 찍는다 — status_key 가 이 정규식 하나를 쓴다.",
+    `STATUS_KEY_STRIP_RE = re.compile(r"${STATUS_KEY_STRIP_PATTERN}")`,
     `# ${END_MARK}`
   ].join("\n") + "\n";
 }

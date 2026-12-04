@@ -1470,17 +1470,16 @@
     }
     return stamp;
   }
-  function mergePersisted(key, store, drop, tombTtlMs) {
-    var merged = {};
-    var saved = readPersisted(key);
-    Object.keys(saved).forEach(function (id) {
-      var at = Number(saved[id]) || 0, k = taskIdKey(id);
+  function mergePersisted(key, store, drop, ttlMs, max) {
+    var merged = {}, saved = readPersisted(key);
+    var ttl = Number(ttlMs) || 0, cut = Date.now() - ttl;
+    function keep(id, at) {
+      at = Number(at) || 0;
+      var k = taskIdKey(id);
       if (at > 0 && at > (merged[k] || 0)) merged[k] = at;
-    });
-    Object.keys(store).forEach(function (id) {
-      var at = Number(store[id]) || 0, k = taskIdKey(id);
-      if (at > 0 && at > (merged[k] || 0)) merged[k] = at;
-    });
+    }
+    Object.keys(saved).forEach(function (id) { keep(id, saved[id]); });
+    Object.keys(store).forEach(function (id) { keep(id, store[id]); });
     /* 저장소에 남은 삭제 기억을 먼저 적용한다 — 다른 탭이 옛 값을 다시 써도 되살아나지 않는다. */
     var tombs = readTombstones(key);
     Object.keys(tombs).forEach(function (id) {
@@ -1494,7 +1493,20 @@
       /* 이미 남은 삭제 시각은 미루지 않는다 — 같은 drop 목록을 반복해 넘겨도 기억이 연장되지 않게. */
       if (!(Number(tombs[k]) > 0)) tombs[k] = now;
     });
-    writeTombstones(key, tombs, tombTtlMs);
+    /* 만료·개수 상한을 **합친 결과에서 한 번만** 적용한다 (Round 39). 예전에는 병합이 먼저 쓰고
+       그 뒤 `prune()` 이 또 저장해 같은 순간에 두 번 썼다(이중 저장). 다른 탭이 남긴 만료 값도
+       여기서 함께 걸러진다 — 부팅 때 정리한 결과를 다시 저장할 필요가 없다. */
+    if (ttl > 0) {
+      Object.keys(merged).forEach(function (id) { if (!(merged[id] > cut)) delete merged[id]; });
+    }
+    if (max) {
+      var keys = Object.keys(merged);
+      if (keys.length > max) {
+        keys.sort(function (a, b) { return merged[a] - merged[b]; });
+        keys.slice(0, keys.length - max).forEach(function (id) { delete merged[id]; });
+      }
+    }
+    writeTombstones(key, tombs, ttlMs);
     /* 합친 결과를 메모리에도 반영 — 다른 탭이 남긴 최신 값을 이 탭도 알게 된다. */
     Object.keys(store).forEach(function (id) { delete store[id]; });
     Object.keys(merged).forEach(function (id) { store[id] = merged[id]; });
@@ -1514,6 +1526,15 @@
     var max = Number(o.max) || 0;
     var store = o.store || {};
     var dropped = [];   /* 이 세션에서 지운 키 — 병합이 다른 탭의 옛 값으로 되살리지 않게 */
+    /* 지운 키 목록도 유한하다 (Round 39) — 한 세션에서 수백 번 지우면 목록이 그만큼 커졌다.
+       오래된 것부터 버린다. 버린 키도 저장소 tombstone 이 남아 있어 다른 탭의 복활은 막힌다. */
+    var DROP_MAX = 200;
+    function noteDrop(k) {
+      var pos = dropped.indexOf(k);
+      if (pos >= 0) dropped.splice(pos, 1);
+      dropped.push(k);
+      if (dropped.length > DROP_MAX) dropped.splice(0, dropped.length - DROP_MAX);
+    }
     function alive(at) { return !!at && Date.now() - at <= ttlMs; }
     /* 만료·과다 항목 정리 — 지웠으면 true(저장이 필요한 순간에만 쓴다). */
     function prune() {
@@ -1543,14 +1564,10 @@
       return store;
     }
     function save(drop) {
-      (drop || []).forEach(function (id) {
-        var k = taskIdKey(id);
-        if (dropped.indexOf(k) < 0) dropped.push(k);
-      });
-      prune();
-      mergePersisted(key, store, dropped, ttlMs);
-      /* 병합은 다른 탭의 오래된 값도 다시 들여온다 — 상한은 마지막에 한 번 더 지킨다. */
-      if (prune()) { try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {} }
+      (drop || []).forEach(function (id) { noteDrop(taskIdKey(id)); });
+      /* 병합·만료·상한을 mergePersisted 한 번에서 적용하고 **한 번만** 쓴다 (Round 39).
+         예전에는 병합 뒤 `prune()` 이 또 저장해 같은 순간에 두 번 썼다(이중 저장). */
+      mergePersisted(key, store, dropped, ttlMs, max);
       return store;
     }
     /* 다시 넣는 값 — tombstone 보다 늦은 시각을 써서 같은 밀리초에 지웠다 넣어도 살아난다. */
@@ -1568,7 +1585,9 @@
       if (!alive(stamp)) { delete store[k]; return 0; }
       return stamp;
     }
-    return { store: store, load: load, save: save, remember: remember, at: at, prune: prune };
+    return { store: store, load: load, save: save, remember: remember, at: at, prune: prune,
+      /* 진단용 — 세션 삭제 목록이 상한 안에 있는지 테스트가 본다. */
+      drops: function () { return dropped.slice(); } };
   }
   var cancelRequested = {};
   var cancelMemory = persistedMemory(CANCEL_KEY, { ttlMs: CANCEL_REQUEST_TTL_MS, store: cancelRequested });
@@ -1713,11 +1732,16 @@
   /* ── 상태 문자열 정본 (Round 36 레드팀) ─────────────────────────────
      시트에 `진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ` 처럼 사람이 적은 표기가 오면 예전
      화면은 `running` 만 '중단 불가'로 읽어, 워커가 거절할 행에 취소 버튼을 다시 만들었다.
-     NFKC 로 전각을 접고 공백·구두점을 지운 뒤 소문자로 별칭표에 접는다. 모르는 값은
-     소문자 원문을 남긴다 — 워커도 pending 이 아닌 값은 집지 않으므로 화면도 열지 않는다.
+     NFKC 로 전각을 접고 공백·구두점을 지운 뒤 소문자로 별칭표에 접는다. 모르는 값은 **접은
+     키 그대로** 남긴다 — 예전의 `trim()` 은 엔진마다 지우는 문자가 달라(파이썬만
+     `\u0085`·`\u001c-\u001f` 를 공백으로 봤다) 같은 Status 가 화면과 워커에서 갈렸다(Round 39).
+     알려지지 않은 값도 pending 으로 오인하지 않는다.
      Round 38 — 표는 손으로 적지 않는다. 정본은 `scripts/status-aliases.mjs` 하나이고
      이 블록은 `scripts/status-aliases-sync.mjs` 가 그 정본에서 찍어 낸다. 워커
-     (`pickup_logic.py`)도 같은 정본에서 찍으므로 두 표가 갈리면 테스트가 실패한다. */
+     (`pickup_logic.py`)도 같은 정본에서 찍으므로 두 표가 갈리면 테스트가 실패한다.
+     Round 39 — 제거 정규식(`STATUS_KEY_STRIP_RE`)도 같은 블록이 정본에서 찍는다. 두 엔진의
+     `\s` 는 같은 집합이 아니어서(파이썬만 `\u0085`·`\u001c-\u001f` 를 공백으로 본다) 정본은
+     코드포인트를 직접 적는다 — 같은 Status 가 화면과 워커에서 다른 키가 되지 않는다. */
   /* @generated:status-aliases — 정본 scripts/status-aliases.mjs (scripts/status-aliases-sync.mjs 로 갱신) */
   var STATUS_ALIAS_GROUPS = {
     running: ["running", "inprogress", "processing", "executing", "started", "working", "진행중", "진행", "실행중", "처리중", "작업중", "시작됨"],
@@ -1726,6 +1750,8 @@
     canceled: ["canceled", "cancelled", "취소", "취소됨"],
     pending: ["pending"],
   };
+  /* 제거 규칙도 정본에서 찍는다 — statusKeyOf 가 이 정규식 하나를 쓴다. */
+  var STATUS_KEY_STRIP_RE = /[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u200b-\u200d\u2028\u2029\u202f\u205f\u3000\ufeff_.\u00b7-]+/g;
   /* @end:status-aliases */
   var STATUS_ALIAS = (function () {
     var map = {};
@@ -1738,8 +1764,8 @@
     if (value && typeof value === "object") return "";   /* 객체·배열은 상태가 아니다 */
     var s = String(value == null ? "" : value);
     try { s = s.normalize("NFKC"); } catch (e) {}
-    var key = s.replace(/[\s\u200b-\u200d\ufeff_.·-]+/g, "").toLowerCase();
-    return STATUS_ALIAS[key] || s.trim().toLowerCase();
+    var key = s.replace(STATUS_KEY_STRIP_RE, "").toLowerCase();
+    return STATUS_ALIAS[key] || key;
   }
 
   function taskKind(t) {
@@ -7472,6 +7498,10 @@
             ? "아직 취소가 반영되지 않았어요 · 워커 차례를 기다리는 중입니다"
             : "취소가 반영됐어요 · 이제 같은 기간을 다시 요청할 수 있습니다");
         });return;}
+      /* 백오프 수동 재시도 — 쿨다운을 즉시 풀고 한 번 두드린다(Round 39).
+         버튼은 안내 줄 안에 있어 아코디언 summary 바깥이다 — 기본 동작만 막고 처리한다. */
+      var retry=hit.closest("[data-news-retry]");
+      if(retry){ev.preventDefault();ev.stopPropagation();retryNewsNow();return;}
       var b=hit.closest("[data-news-period]");
       if(!b)return;
       var meta=newsPeriodMeta(b.getAttribute("data-news-period"));
@@ -7504,17 +7534,16 @@
   ];
   var newsAnalyses = { loaded: false, loading: false, at: 0, retryAt: 0, items: [], error: "" };
   var NEWS_ANALYSIS_TTL_MS = 5 * 60 * 1000;
-  /* 결과 파일 재읽기 백오프 (Round 38) — 예전에는 실패해도 30초 뒤 다시 두드렸다. 429(백엔드
-     쿼터·프록시 제한)는 watch 와 같이 '일시적 몰림'으로 구분해 한 번에 8배(240초)로 물러난다.
-     실패가 이어지면 2배씩 늘고 최대 10분, 성공하면 30초로 돌아온다. */
+  /* 결과 파일 재읽기 백오프 — 간격 규칙은 watch 와 같은 `backoffDelay` 하나를 쓴다(Round 39).
+     429(백엔드 일시 제한)는 한 번에 8배(240초)로 물러나고, 그 밖의 실패는 2배씩 늘어 최대
+     10분, 성공하면 30초로 돌아온다. */
   var newsAnalysesFails = 0;
   function newsAnalysesRetryDelay() {
-    return Math.min(NEWS_WATCH_MAX_MS, NEWS_WATCH_BASE_MS * Math.pow(2, Math.min(newsAnalysesFails, 5)));
+    return backoffDelay(newsAnalysesFails, NEWS_WATCH_BASE_MS, NEWS_WATCH_MAX_MS);
   }
   function noteNewsAnalyses(ok, status) {
     if (ok) { newsAnalysesFails = 0; newsAnalyses.retryAt = 0; return 0; }
-    newsAnalysesFails = Math.min(newsAnalysesFails + 1, 5);
-    if (Number(status) === 429) newsAnalysesFails = Math.max(newsAnalysesFails, 3);
+    newsAnalysesFails = nextBackoffFails(newsAnalysesFails, status);
     var delay = newsAnalysesRetryDelay();
     newsAnalyses.retryAt = Date.now() + delay;
     return delay;
@@ -7675,8 +7704,10 @@
       } else if (newsAwaitingResult(p.key)) {
         body = '<p class="news-acc-empty">분석이 끝났어요 · 결과를 불러오는 중입니다. 잠시 뒤 이 칸에 표시됩니다.</p>';
       } else if (newsAnalyses.error) {
-        /* 읽기 실패를 "분석 없음"으로 단정하지 않는다 — 결과가 있는데 못 불러온 것일 수 있다. */
-        body = '<p class="news-acc-empty">결과를 확인하지 못했어요 · ⟳ 새로고침으로 다시 시도해 주세요.</p>';
+        /* 읽기 실패를 "분석 없음"으로 단정하지 않는다 — 결과가 있는데 못 불러온 것일 수 있다.
+           백오프 중이면 아래 안내 줄의 [⟳ 지금 다시]가 바로 재시도 통로다(Round 39). */
+        body = '<p class="news-acc-empty">결과를 확인하지 못했어요 · ' +
+          (newsBackoffNotice() ? '아래 ⟳ 지금 다시로 바로 재시도할 수 있어요.' : '⟳ 새로고침으로 다시 시도해 주세요.') + '</p>';
       } else {
         body = '<p class="news-acc-empty">아직 이 기간 분석이 없습니다. 위 기간 버튼을 누르면 분석을 요청합니다.</p>' +
           '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 요청</button>";
@@ -7706,6 +7737,13 @@
         ? (newsAnalyses.error ? "⚠️ 갱신 실패 · 마지막으로 받은 결과입니다 · " : "") +
           (newsAnalyses.updated_at ? "결과 기준 " + newsAnalyses.updated_at + " · " : "") + "기간을 고르면 작업함에 분석을 접수합니다 · 비식별 요약만 표시합니다"
         : "결과는 분석이 끝나면 자동으로 표시됩니다 · 비식별 요약만 표시합니다";
+    }
+    /* 백오프 안내 — 지연 중일 때만 자리를 차지한다. 다시 시도가 성공하면 빈 문자열로 사라진다. */
+    var back = document.getElementById("news-backoff");
+    if (back) {
+      var backHTML = newsBackoffHTML();
+      setHTML(back, backHTML);
+      back.hidden = !backHTML;
     }
   }
   function loadNewsAnalyses(force) {
@@ -7761,6 +7799,49 @@
         if (Number(err && err.status) === 429) addLive("뉴스 결과 확인 지연 · 잠시 뒤 다시 시도합니다", "warn");
         paintNewsAnalyses();
       });
+  }
+  /* ── 백오프 실사용 안내·수동 재시도 (Round 39) ─────────────────────
+     백오프는 서버를 아끼지만, 화면이 조용하면 사용자는 '멈췄다'고 읽는다. 다음 시도 시각(과
+     남은 시간)을 보여 주고, [⟳ 지금 다시] 를 누르면 쿨다운을 **즉시 풀고** 한 번 시도한다.
+     수동 재시도 한 번은 서버 부담도 한 번뿐이고, 그 시도가 또 실패하면 같은 규칙으로 다시
+     물러난다(규칙을 우회하지 않는다). */
+  function newsBackoffNotice() {
+    if (!isUnlocked()) return null;
+    var now = Date.now(), at = 0, kind = "";
+    var analyses = Number(newsAnalyses.retryAt) || 0;
+    if (analyses > now) { at = analyses; kind = "result"; }
+    newsSyncJobs.forEach(function (job) {
+      /* 실패로 뒤로 밀린 watch 만 알린다 — 정상 순번을 기다리는 30초는 '지연'이 아니다. */
+      if (job.kind !== "watch" || job.at <= now || !newsWatchBackoff.fails) return;
+      if (!at || job.at < at) { at = job.at; kind = "watch"; }
+    });
+    if (!at) return null;
+    return { at: at, inMs: at - now, kind: kind };
+  }
+  /* 남은 시간은 분 단위로 반올림해 보여 준다 — 초 단위 카운트다운은 화면을 다시 그리지 않으면
+     멈춰 보이고, 다시 그리는 타이머를 새로 만들면 일정표(timer 하나) 원칙이 깨진다. */
+  function newsBackoffHTML() {
+    var notice = newsBackoffNotice();
+    if (!notice) return "";
+    var when = new Date(notice.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    var mins = Math.max(1, Math.ceil(notice.inMs / 60000));
+    var what = notice.kind === "watch" ? "작업함 확인" : "결과 다시 읽기";
+    return '<span class="news-backoff-text">' +
+      esc(what + " 지연 · " + when + "에 자동 재시도 (약 " + mins + "분)") + '</span>' +
+      '<button type="button" class="news-backoff-retry" data-news-retry="1" aria-label="지금 다시 시도">⟳ 지금 다시</button>';
+  }
+  /* 수동 재시도 — 쿨다운을 지우고 지금 한 번 두드린다. 기다리는 취소가 있으면 작업함도 바로 읽는다. */
+  function retryNewsNow() {
+    newsAnalysesFails = 0;
+    newsAnalyses.retryAt = 0;
+    newsWatchBackoff.fails = 0;
+    newsWatchBackoff.retryAt = 0;
+    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "watch"; });
+    armNewsSync();
+    addLive("뉴스 동기화 수동 재시도", "task");
+    if (newsHasWaitingCancel()) loadTasks(function (ok, payload) { noteNewsPoll(ok, payload); paintNewsAnalyses(); });
+    loadNewsAnalyses(true);
+    paintNewsAnalyses();
   }
   /* 접수 전 한 번 확인 — 연타·오조작으로 작업함에 행이 쌓이지 않게 한다.
      window.confirm 은 모바일에서 흐름을 끊어(앱 규칙) 모달로 묻고, [접수]를 눌렀을 때만 진행한다. */
@@ -7833,28 +7914,37 @@
   var newsSyncTimer = 0;           /* 다음 일정 **하나**만 든다 */
   var newsSyncJobs = [];           /* { kind: "tasks"|"result"|"tick", at: epoch ms } */
 
-  /* ── watch 폴링 백오프 (Round 37) ─────────────────────────────────
-     300초 단계표가 끝난 뒤의 `watch` 는 기다리는 일이 끝날 때까지 30초마다 작업함을 읽는다.
-     그 사이 429(Apps Script 쿼터)나 네트워크 오류가 나면 30초 고정 간격으로 계속 두드려
-     쿼터를 더 오래 잡아먹었다. 실패가 이어지면 간격을 2배씩 늘리고(최대 10분), 성공하면
-     30초로 돌아간다. 429 는 한 번에 8배(240초)로 물러난다. 이미 걸어 둔 watch 도 뒤로
-     미뤄 실패 직후 곧바로 재시도하지 않는다. */
+  /* ── 폴링 백오프 공용 규칙 (Round 37 → 39 공용화) ─────────────────
+     300초 단계표가 끝난 뒤의 `watch` 는 기다리는 일이 끝날 때까지 30초마다 작업함을 읽고,
+     결과 재읽기(`loadNewsAnalyses`)도 실패하면 물러난다. Round 38 까지 두 곳이 실패 횟수·
+     간격 계산을 각자 복사해 두어, 한쪽만 고치면 다른 쪽이 30초 고정으로 남았다. 지금은
+     규칙 두 함수(`nextBackoffFails`·`backoffDelay`)가 정하고, 각자는 자기 실패 수와 다음
+     시각만 든다. 429(쿼터·프록시 제한)는 한 번에 8배(실패 3회분)로, 그 밖의 실패는 2배씩
+     늘려 최대 10분까지 물러나고, 성공하면 기본 30초로 돌아온다. */
   var NEWS_WATCH_BASE_MS = 30000;
   var NEWS_WATCH_MAX_MS = 10 * 60 * 1000;
-  var newsWatchFails = 0;
-  function newsWatchDelay() {
-    return Math.min(NEWS_WATCH_MAX_MS, NEWS_WATCH_BASE_MS * Math.pow(2, Math.min(newsWatchFails, 5)));
+  /* 실패 수 상한 5 → 2^5 = 32배(최대 16분)지만 아래에서 10분으로 잘린다. */
+  function nextBackoffFails(fails, status) {
+    var next = Math.min((Number(fails) || 0) + 1, 5);
+    return Number(status) === 429 ? Math.max(next, 3) : next;
   }
+  function backoffDelay(fails, base, max) {
+    return Math.min(max, base * Math.pow(2, Math.min(Math.max(Number(fails) || 0, 0), 5)));
+  }
+
+  var newsWatchBackoff = { fails: 0, retryAt: 0 };   /* 작업함 폴링(watch) */
+  function newsWatchDelay() { return backoffDelay(newsWatchBackoff.fails, NEWS_WATCH_BASE_MS, NEWS_WATCH_MAX_MS); }
   function noteNewsPoll(ok, reason) {
-    if (ok) { newsWatchFails = 0; return; }
-    newsWatchFails = Math.min(newsWatchFails + 1, 5);
-    if (reason === "throttled") newsWatchFails = Math.max(newsWatchFails, 3);
+    if (ok) { newsWatchBackoff.fails = 0; newsWatchBackoff.retryAt = 0; return 0; }
+    newsWatchBackoff.fails = nextBackoffFails(newsWatchBackoff.fails, reason === "throttled" ? 429 : 0);
     var delay = newsWatchDelay(), now = Date.now();
+    newsWatchBackoff.retryAt = now + delay;
     newsSyncJobs.forEach(function (job) {
       if (job.kind === "watch" && job.at < now + delay) job.at = now + delay;
     });
     armNewsSync();
-    if (newsWatchFails === 3) addLive("뉴스 동기화 지연 · 폴링 간격을 늘려 다시 시도합니다", "warn");
+    if (newsWatchBackoff.fails === 3) addLive("뉴스 동기화 지연 · 폴링 간격을 늘려 다시 시도합니다", "warn");
+    return delay;
   }
 
   /* 분석이 끝난 기간 — 결과 파일이 아직 안 올라왔을 수 있어 잠시 '결과 확인 중'으로 보여 주고,
@@ -7928,12 +8018,18 @@
      예전에는 그 뒤로 아무도 다시 걸지 않아 취소를 기다리던 카드가 영원히 '취소 접수 · 반영 대기'에
      멈췄다(새로고침 전까지). 지금은 화면이 아직 기다리는 일(취소 접수·결과 확인)에서만 지금
      시각 기준으로 일정을 다시 만든다 — 기다리는 일이 없으면 아무 요청도 만들지 않는다. */
-  function rearmNewsSync() {
+  function rearmNewsSync(opts) {
     if (!isUnlocked()) return;
-    /* 네트워크 복구·잠금 해제·탭 복귀는 폴링 실패를 씻을 기회다 — 기본 30초 간격으로 돌아간다. */
-    newsWatchFails = 0;
-    newsAnalysesFails = 0;
-    newsAnalyses.retryAt = 0;
+    /* 네트워크 복구·잠금 해제·탭 복귀는 폴링 실패를 씻을 기회다 — 기본 30초 간격으로 돌아간다.
+       다만 부팅 직후(`loadTasks` 가 돌아온 뒤)의 재무장은 '회복'이 아니다 — 그 순간 진행 중인
+       429 백오프를 씻으면 화면이 안내를 지우고 곷바로 다시 두드린다. 그래서 `resetBackoff: false`
+       로 부를 수 있게 둔다(Round 39). */
+    if (!opts || opts.resetBackoff !== false) {
+      newsWatchBackoff.fails = 0;
+      newsWatchBackoff.retryAt = 0;
+      newsAnalysesFails = 0;
+      newsAnalyses.retryAt = 0;
+    }
     var awaiting = false;
     Object.keys(newsAwaiting).forEach(function (key) { if (newsAwaitingResult(key)) awaiting = true; });
     var waitingCancel = newsHasWaitingCancel();
@@ -8261,7 +8357,7 @@
       reportStatusLoad();
       addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
-      loadTasks(function () { rearmNewsSync(); });   /* 작업함을 받은 뒤 멈춘 뉴스 취소·결과 동기화를 다시 건다(대기 여부는 목록이 있어야 안다) */
+      loadTasks(function () { rearmNewsSync({ resetBackoff: false }); });   /* 작업함을 받은 뒤 멈춘 뉴스 취소·결과 동기화를 다시 건다(대기 여부는 목록이 있어야 안다) — 진행 중인 백오프는 건드리지 않는다 */
       loadOpenMemos(false);   /* 현황(status.enc.json)을 못 받아도 기기·서버 메모는 바로 보여 준다 */
       loadObsidianInbox(false);
       pingBrainStatus();
@@ -8420,7 +8516,12 @@
     ready: true,
     /* 뉴스 동기화 일정표 — 테스트가 "지금 몇 개의 일정이 걸렸나"를 직접 본다(브라우저 순서까지 확인). */
     news: function () {
-      return Object.freeze({ jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length });
+      var notice = newsBackoffNotice();
+      return Object.freeze({
+        jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length,
+        /* Round 39 — 지연 안내·수동 재시도를 테스트가 직접 본다(읽기 전용). */
+        retryInMs: notice ? notice.inMs : 0, backoff: notice ? notice.kind : ""
+      });
     },
     /* 현황 로드 상태 — 읽기 전용 진단이라 실사용에도 남긴다(내부를 바꾸지 않는다). */
     loadState: function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); }

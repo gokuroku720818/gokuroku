@@ -199,8 +199,9 @@ function loadScheduler(initial) {
   const api = new Function(
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked",
     "newsHasWaitingCancel", "newsAwaitingResult", "addLive",
-    vars[0] + "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\nvar newsAwaiting = {};\n" +
+    vars[0] + "\nvar newsWatchBackoff = { fails: 0, retryAt: 0 };\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\nvar newsAwaiting = {};\n" +
       "var newsAnalyses = { retryAt: 0 };\n" +   /* Round 38 — 재무장이 결과 재읽기 백오프도 씻는다 */
+      extractFn("nextBackoffFails") + "\n" + extractFn("backoffDelay") + "\n" +
       [
         extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"),
         extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")

@@ -28,9 +28,10 @@ function extractFn(name) {
   throw new Error(`${name} 함수 본문이 닫히지 않았습니다`);
 }
 
-/* Round 36 — 상태 정본(statusKeyOf)은 별칭표와 함께 들어간다. */
+/* Round 36 — 상태 정본(statusKeyOf)은 별칭표와 함께 들어간다.
+   Round 39 — 제거 정규식까지 생성 블록 안에 있으므로 블록을 통째로 싣는다. */
 const statusHelpers =
-  app.match(/var STATUS_ALIAS_GROUPS = \{[\s\S]*?\n  \};/)[0] + "\n" +
+  app.match(/\/\* @generated:status-aliases[\s\S]*?\/\* @end:status-aliases \*\//)[0] + "\n" +
   app.match(/var STATUS_ALIAS = \(function \(\) \{[\s\S]*?\n  \}\)\(\);/)[0] + "\n" +
   extractFn("statusKeyOf");
 

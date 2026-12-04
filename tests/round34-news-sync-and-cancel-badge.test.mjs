@@ -61,7 +61,8 @@ function loadScheduler(waitingCancel) {
   const DateStub = { now: () => state.now };
   const api = new Function(
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked", "newsHasWaitingCancel",
-    vars[0] + "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+    vars[0] + "\nvar newsWatchBackoff = { fails: 0, retryAt: 0 };\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      extractFn("nextBackoffFails") + "\n" + extractFn("backoffDelay") + "\n" +
       [extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync")].join("\n") +
       "\nreturn { schedule: newsScheduleSync, jobs: function () { return newsSyncJobs; }, timers: function () { return newsSyncTimer; } };"
   )(
