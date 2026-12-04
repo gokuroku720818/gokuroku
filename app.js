@@ -7132,6 +7132,24 @@
     paintOpenCount();
     memosPost(body).then(function (j) {
       memos.saving = false;
+      /* 앞서 기기에만 저장한 변경(pending)이 남아 있으면, 방금 저장한 한 건만 반영하면
+         그 사이 기기에 있던 메모가 서버 응답으로 덮여 사라진다 — 목록 전체를 `replace` 로 올린다. */
+      if (memos.pending) {
+        return memosPost({ op: "replace", items: memos.items, hidden_threads: memos.hidden })
+          .then(function (saved) {
+            applyMemosPayload(saved);
+            paintOpenTasks(openTaskRows);
+            paintOpenCount();
+            if (okText) pushToast(okText);
+          })
+          .catch(function () {
+            memos.pending = true;
+            openMemosLocalWrite();
+            paintOpenTasks(openTaskRows);
+            paintOpenCount();
+            if (okText) pushToast(okText + " (기기에만 저장됨)");
+          });
+      }
       applyMemosPayload(j);
       paintOpenTasks(openTaskRows);
       paintOpenCount();
