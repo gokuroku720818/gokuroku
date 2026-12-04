@@ -1719,6 +1719,26 @@
     return String(i) + "~" + String((t && t.Id) || "") + "~" + String((t && t.CreatedAt) || "");
   }
 
+  /* 뉴스 기간 요청 기억 정리 — 시트가 취소를 반영하면 로컬 '요청 중'(3분) 기억을 버린다.
+     그것을 남겨 두면 취소된 행이 이미 canceled 인데도 화면은 '분석 대기'를 3분 더 보여 주고
+     같은 기간 재접수도 막아, 사용자가 취소가 안 된 줄 알고 다시 누르게 된다. */
+  function reconcileNewsRequests() {
+    var now = Date.now();
+    tasks.forEach(function (t) {
+      if (taskKind(t) !== "news") return;
+      var key = newsTaskPeriod(t);
+      if (!key) return;
+      if (t.Status === "canceled" && isCancelRequested(t)) {
+        delete newsRequested[key];
+        newsCancelled[key] = { at: now, id: t.Id };
+      } else if (t.Status === "pending" || t.Status === "running") {
+        /* 같은 기간 새 요청이 살아 있으면 옛 '취소됨' 안내는 지운다. */
+        delete newsCancelled[key];
+      }
+    });
+    Object.keys(newsCancelled).forEach(function (key) { newsCancelledNotice(key); });
+  }
+
   /* 목록 응답을 화면 상태에 반영한다 — GET·POST 어느 경로로 받아도 같은 처리를 쓴다. */
   function applyTasksPayload(payload, done, seq) {
     if (seq != null && seq !== tasksSeq) { if (done) done(false, "stale"); return; }
@@ -1743,6 +1763,7 @@
       }
     });
     seenTaskState = next;
+    reconcileNewsRequests();
     reconcileRelayPending();
     reconcilePendingChat();
     reconcileObsPending();
@@ -7004,7 +7025,17 @@
         /* 취소 버튼이 아코디언 summary 안에 있어도 접히지 않게 기본 동작을 막는다. */
         var c=hit.closest("[data-news-cancel]");
         if(c){ev.preventDefault();ev.stopPropagation();
-          cancelNewsAnalysis(c.getAttribute("data-news-cancel"),c.getAttribute("data-news-key"),c);return;}
+          cancelNewsAnalysis(c.getAttribute("data-news-cancel"),c.getAttribute("data-news-key"),c,c.getAttribute("data-news-period"));return;}
+        /* 취소 반영 확인 — 워커가 밀릴 때 사용자가 직접 최신 시트 상태를 다시 읽는다. */
+        var chk=hit.closest("[data-news-check]");
+        if(chk){ev.preventDefault();ev.stopPropagation();
+          var endCheck=beginBusyButton(chk,"확인 중…","⟳ 확인");
+          loadTasks(function(ok){endCheck();paintNewsAnalyses();
+            if(!ok){pushToast("❌ 상태를 확인하지 못했어요 · 연결을 확인해 주세요");return;}
+            pushToast(newsHasWaitingCancel()
+              ? "아직 취소가 반영되지 않았어요 · 워커 차례를 기다리는 중입니다"
+              : "취소가 반영됐어요 · 이제 같은 기간을 다시 요청할 수 있습니다");
+          });return;}
         var b=hit.closest("[data-news-period]");
         if(!b)return;
         var meta=newsPeriodMeta(b.getAttribute("data-news-period"));
@@ -7033,6 +7064,13 @@
   var NEWS_ANALYSIS_TTL_MS = 5 * 60 * 1000;
   /* 접수 직후 시트 목록이 도착하기 전의 기억 — 같은 기간을 연달아 눌러도 행이 두 개 생기지 않는다. */
   var newsRequested = {};
+  /* 최근에 취소가 반영된 기간 — "취소됨"을 알리고 같은 기간 재접수를 막지 않는다. */
+  var newsCancelled = {};
+  var NEWS_CANCELLED_NOTICE_MS = 10 * 60 * 1000;
+  /* 취소 요청이 시트에 반영되길 기다리는 시간 — 이만큼 지나도 pending 이면 화면이 '지연'을 알린다. */
+  var NEWS_CANCEL_LATE_MS = 10 * 60 * 1000;
+  /* 취소 접수 뒤 다시 읽는 시점 — 5분 워커가 반영하는 순간 화면이 스스로 따라잡게. */
+  var NEWS_CANCEL_SYNC_STEPS = [1500, 5000, 30000, 90000, 180000, 300000];
 
   function newsPeriodMeta(key) {
     for (var i = 0; i < NEWS_PERIODS.length; i++) if (NEWS_PERIODS[i].key === key) return NEWS_PERIODS[i];
@@ -7072,6 +7110,24 @@
     if (at && Date.now() - at < 180000) return { Id: "접수 중", Task: "", Status: "pending", local: true };
     return null;
   }
+  /* 취소 요청 경과(분) — 시트 반영 전 화면이 '몇 분째'인지 보여 준다. */
+  function newsCancelWait(t) {
+    var at = Number(cancelRequested[String((t && t.Id) || "")]) || 0;
+    return at ? Math.max(0, Math.floor((Date.now() - at) / 60000)) : 0;
+  }
+  function newsCancelLate(t) {
+    var at = Number(cancelRequested[String((t && t.Id) || "")]) || 0;
+    return !!at && Date.now() - at >= NEWS_CANCEL_LATE_MS;
+  }
+  /* 취소가 반영된 기간의 안내 — 10분이 지나면 조용히 사라진다. */
+  function newsCancelledNotice(key) {
+    var rec = newsCancelled[key];
+    if (!rec) return null;
+    if (Date.now() - (Number(rec.at) || 0) > NEWS_CANCELLED_NOTICE_MS) { delete newsCancelled[key]; return null; }
+    return rec;
+  }
+  /* 대기 중이지만 취소를 접수한 행 — 재접수 안내·버튼 상태가 이 값을 쓴다. */
+  function newsCancelWaiting(t) { return !!(t && !t.local && isCancelRequested(t)); }
   /* 기간별 최신 분석 — created_at 을 문자열로 비교하면 `2026-12-04T23:30:00-05:00` 같은
      오프셋 표기가 사전순으로 이겨 실제로는 더 이른 분석이 '최신'으로 뽑힌다. 서버(_date_sort_key)와
      같은 UTC epoch 축(stampMs)으로 비교하고, 같은 시각이면 먼저 온 행을 남긴다. */
@@ -7089,33 +7145,45 @@
   }
   function newsPeriodButtonsHTML() {
     return NEWS_PERIODS.map(function (p) {
-      var pending = !!pendingNewsRequest(p.key);
+      var pendingTask = pendingNewsRequest(p.key);
+      var pending = !!pendingTask;
+      var cancelling = newsCancelWaiting(pendingTask);
       var report = newsAnalysisFor(p.key);
       var cls = "news-period-btn" + (pending ? " is-wait" : report ? " is-ready" : "");
       return '<button type="button" class="' + cls + '" data-news-period="' + esc(p.key) + '"' +
-        (pending ? " disabled" : "") + ' aria-label="' + esc(p.label) + " 뉴스 분석" + (pending ? " 요청 처리 중" : report ? " 결과 보기" : " 요청") + '">' +
-        esc(p.label) + (pending ? " ⏳" : report ? " ✓" : "") + "</button>";
+        (pending ? " disabled" : "") + ' aria-label="' + esc(p.label) + " 뉴스 분석" + (cancelling ? " 취소 처리 중" : pending ? " 요청 처리 중" : report ? " 결과 보기" : " 요청") + '">' +
+        esc(p.label) + (cancelling ? " 취소 중" : pending ? " ⏳" : report ? " ✓" : "") + "</button>";
     }).join("");
   }
   function newsAnalysisAccordionHTML() {
     return NEWS_PERIODS.map(function (p) {
       var report = newsAnalysisFor(p.key);
       var pending = pendingNewsRequest(p.key);
+      var cancelling = newsCancelWaiting(pending);
+      var cancelled = newsCancelledNotice(p.key);
       var badge = report ? '<span class="news-acc-state ready">분석 완료</span>' +
             (report.created_at ? '<span class="news-acc-time">' + esc(shortWhen(report.created_at)) + "</span>" : "")
         : pending ? '<span class="news-acc-state wait">요청 접수 · 분석 대기</span>'
+        : cancelled ? '<span class="news-acc-state">취소됨</span>'
         : newsAnalyses.error ? '<span class="news-acc-state wait">확인 실패</span>'
         : '<span class="news-acc-state">결과 없음</span>';
+      /* 결과가 있어도 새 요청이 대기 중이면 함께 보여 준다 — 배지만 '분석 완료'면
+         새 요청이 사라진 줄 알고 다시 누르게 된다(같은 기간 행이 두 개 생긴다). */
+      if (report && pending) badge += '<span class="news-acc-state wait">새 분석 대기</span>';
       var title = report ? String(report.title || "").trim() : "";
       var titleHTML = report && title && title !== p.label + " 뉴스 분석"
         ? '<span class="news-acc-title" title="' + esc(title) + '">' + esc(title) + '</span>' : "";
-      /* 대기·진행 중인 요청은 상태 배지 옆에서 바로 취소한다 — 접수 직후(아직 행 번호 없음)에는 숨긴다. */
+      /* 대기·진행 중인 요청은 상태 배지 옆에서 바로 취소한다 — 접수 직후(아직 행 번호 없음)에는 숨긴다.
+         취소를 접수한 뒤에는 경과(분)와 ⟳ 확인을 보여 준다 — 워커가 밀려도 화면이 멈춘 것처럼 보이지 않게. */
       var cancelHTML = "";
       if (pending && !pending.local) {
-        cancelHTML = isCancelRequested(pending)
-          ? '<span class="news-acc-cancel is-sent">취소 요청됨</span>'
+        var waitMin = newsCancelWait(pending);
+        cancelHTML = cancelling
+          ? '<span class="news-acc-cancel is-sent">취소 요청됨' + (waitMin >= 1 ? " · " + esc(waitMin) + "분" : "") + '</span>' +
+            '<button type="button" class="news-acc-check" data-news-check="' + esc(pending.Id) +
+            '" aria-label="' + esc(p.label) + ' 취소 반영 여부 확인">⟳ 확인</button>'
           : '<button type="button" class="news-acc-cancel" data-news-cancel="' + esc(pending.Id) +
-            '" data-news-key="' + esc(pending.__k || "") + '" aria-label="' + esc(p.label) +
+            '" data-news-key="' + esc(pending.__k || "") + '" data-news-period="' + esc(p.key) + '" aria-label="' + esc(p.label) +
             ' 뉴스 분석 접수 취소">✕ 접수 취소</button>';
       }
       var body;
@@ -7123,11 +7191,21 @@
         body = '<div class="news-acc-meta">' +
           (report.range_start || report.range_end ? esc(report.range_start + " ~ " + report.range_end) + " · " : "") +
           (report.model ? esc(report.model) + " · " : "") + "자비스 분석</div>" +
-          '<div class="news-acc-body">' + mdToHTML(report.markdown) + "</div>";
+          '<div class="news-acc-body">' + mdToHTML(report.markdown) + "</div>" +
+          (pending ? '<p class="news-acc-note">' + (cancelling
+            ? "새 분석 요청 #" + esc(pending.Id) + " 취소를 접수했어요 · 워커가 반영하면 다시 요청할 수 있습니다."
+            : "새 분석 요청 #" + esc(pending.Id) + "을 기다리는 중입니다(위 결과는 이전 분석).") + "</p>" : "");
       } else if (pending) {
         body = pending.local
           ? '<p class="news-acc-empty">작업함에 접수하는 중입니다. 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>'
-          : '<p class="news-acc-empty">작업함에 접수했어요(#' + esc(pending.Id) + "). 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>";
+          : cancelling
+            ? '<p class="news-acc-empty">취소를 접수했어요(#' + esc(pending.Id) + " · " + esc(newsCancelWait(pending)) + "분 경과). " +
+              "워커가 반영하면 이 칸에서 다시 요청할 수 있습니다." +
+              (newsCancelLate(pending) ? ' <b>워커 응답이 늦어지고 있어요</b> · ⟳ 확인을 눌러 최신 상태를 다시 읽어 주세요.' : "") + "</p>"
+            : '<p class="news-acc-empty">작업함에 접수했어요(#' + esc(pending.Id) + "). 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>";
+      } else if (cancelled) {
+        body = '<p class="news-acc-empty">접수 #' + esc(cancelled.id) + ' 취소를 마쳤어요 · 같은 기간을 다시 요청할 수 있습니다.</p>' +
+          '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 다시 요청</button>";
       } else if (newsAnalyses.error) {
         /* 읽기 실패를 "분석 없음"으로 단정하지 않는다 — 결과가 있는데 못 불러온 것일 수 있다. */
         body = '<p class="news-acc-empty">결과를 확인하지 못했어요 · ⟳ 새로고침으로 다시 시도해 주세요.</p>';
@@ -7135,8 +7213,8 @@
         body = '<p class="news-acc-empty">아직 이 기간 분석이 없습니다. 위 기간 버튼을 누르면 분석을 요청합니다.</p>' +
           '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 요청</button>";
       }
-      /* 결과가 있거나 요청이 대기 중이면 펼쳐 둔다 — 대기 중에는 상태와 ✕ 접수 취소가 보여야 한다. */
-      return '<details class="news-acc" data-period="' + esc(p.key) + '"' + (report || pending ? " open" : "") + ">" +
+      /* 결과가 있거나 요청이 대기·취소 중이면 펼쳐 둔다 — 상태·경과·취소 안내가 보여야 한다. */
+      return '<details class="news-acc" data-period="' + esc(p.key) + '"' + (report || pending || cancelled ? " open" : "") + ">" +
         '<summary><span class="news-acc-label">' + esc(p.label) + "</span>" + titleHTML + badge + cancelHTML + "</summary>" +
         body + "</details>";
     }).join("");
@@ -7240,18 +7318,59 @@
     });
   }
 
+  /* 취소를 기다리는 뉴스 행이 있는가 — 정기 다시 읽기·경과 표시를 언제 멈출지 정한다. */
+  function newsHasWaitingCancel() {
+    for (var i = 0; i < NEWS_PERIODS.length; i++) {
+      if (newsCancelWaiting(pendingNewsRequest(NEWS_PERIODS[i].key))) return true;
+    }
+    return false;
+  }
+  var newsCancelTimers = [];
+  var newsCancelTick = 0;
+  /* 취소 접수 뒤 화면 따라잡기 — 5분 워커가 반영하는 순간을 한 번만 확인하고 끝내면
+     화면이 '취소 요청됨'에 멈춰 취소가 안 된 줄 안다. 몇 차례 다시 읽고,
+     그동안 30초마다 경과(분)를 다시 그려 '지금도 기다리는 중'임을 보여 준다. */
+  function scheduleNewsCancelSync() {
+    newsCancelTimers.forEach(function (timer) { window.clearTimeout(timer); });
+    newsCancelTimers = NEWS_CANCEL_SYNC_STEPS.map(function (ms) {
+      return window.setTimeout(function () {
+        if (!isUnlocked()) return;
+        loadTasks(function () { paintNewsAnalyses(); });
+      }, ms);
+    });
+    if (!newsCancelTick) {
+      newsCancelTick = window.setInterval(function () {
+        if (!newsHasWaitingCancel()) {
+          window.clearInterval(newsCancelTick);
+          newsCancelTick = 0;
+        }
+        paintNewsAnalyses();
+      }, 30000);
+    }
+  }
+
   /* 접수 취소 — 작업함 취소와 같은 `[서브봇] TASK_CANCEL #<Id>` 규격을 그대로 쓴다. */
-  function cancelNewsAnalysis(id, key, btn) {
+  function cancelNewsAnalysis(id, key, btn, period) {
     cancelTask(id, key, btn);
-    /* 워커가 상태를 바꾼 뒤 목록·아코디언을 다시 읽어 '취소 요청됨'을 보여 준다. */
-    setTimeout(function () { loadTasks(function () { paintNewsAnalyses(); }); }, 1500);
+    /* 취소를 접수했으면 그 기간의 '접수 중' 기억은 더 이상 유효하지 않다 —
+       행이 아직 pending 이라 같은 기간 재접수는 계속 막히고, 안내만 '취소 대기'로 바뀐다. */
+    if (period) { delete newsRequested[period]; delete newsCancelled[period]; }
+    scheduleNewsCancelSync();
   }
 
   /* 기간 분석 요청 — 작업함 `Room=news-analysis` 행을 만든다(자동 발신·결제 없음). */
   function requestNewsAnalysis(key, btn) {
     var p = newsPeriodMeta(key);
     if (!p) return;
-    if (pendingNewsRequest(p.key)) { pushToast("이미 " + p.label + " 분석을 요청했어요 · 결과를 기다리는 중입니다"); return; }
+    var waiting = pendingNewsRequest(p.key);
+    if (waiting) {
+      /* 취소를 접수한 행이 아직 시트에 남아 있으면 바로 재접수하지 않는다 — 같은 기간 분석이
+         두 번 돌고 행이 두 개 생긴다. 취소가 반영된 뒤에만 다시 요청하게 안내한다. */
+      pushToast(newsCancelWaiting(waiting)
+        ? "취소 처리 중이에요 · " + p.label + " 요청 #" + waiting.Id + " 취소가 반영되면 다시 접수할 수 있습니다"
+        : "이미 " + p.label + " 분석을 요청했어요 · 결과를 기다리는 중입니다");
+      return;
+    }
     var endBusy = beginBusyButton(btn, "접수 중…", btn ? btn.textContent : "");
     postTask(newsAnalysisTaskText(p.key), "news-analysis", function (ok, payload) {
       endBusy();

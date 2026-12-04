@@ -116,7 +116,7 @@ test("대기 중인 뉴스 분석은 상태 배지 옆 ✕ 접수 취소로 되�
   const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
   assert.match(acc, /data-news-cancel=/);
   assert.match(acc, /✕ 접수 취소/);
-  assert.match(acc, /isCancelRequested\(pending\)/, "이미 취소를 요청한 행은 '취소 요청됨'으로 보여 준다");
+  assert.match(acc, /newsCancelWaiting\(pending\)/, "이미 취소를 요청한 행은 '취소 요청됨'으로 보여 준다");
   assert.match(acc, /취소 요청됨/);
   /* 접수 직후(행 번호 없음)에는 취소 버튼을 그리지 않는다 */
   assert.match(acc, /pending && !pending\.local/);

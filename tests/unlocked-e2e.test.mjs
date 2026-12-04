@@ -1690,6 +1690,89 @@ test("📰 뉴스 분석 — 확인을 거부하면 접수하지 않고, 대기 
   }
 });
 
+test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 기간 재접수까지 화면이 따라잡는다", async () => {
+  /* Round 31 — 취소는 [서브봇] TASK_CANCEL 행을 만들고 5분 워커가 대상 행을 canceled 로 바꾼다.
+     그 사이(시트 pending + '취소 요청됨')에 화면이 멈춘 것처럼 보이지 않고,
+     전이가 반영되면 로컬 '접수 중' 기억을 버려 같은 기간을 다시 요청할 수 있어야 한다. */
+  const pendingNews = {
+    Id: 640, Task: "[뉴스분석] period=1m 기간=1개월 2026-11-05~2026-12-04",
+    Room: "news-analysis", Status: "pending", Reply: "", Result: "",
+    CreatedAt: "2026-12-04 08:00:00", UpdatedAt: "2026-12-04 08:00:00", Assignee: ""
+  };
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, [pendingNews]);
+  const posts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("script.google.com")) {
+      try { posts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    }
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-cancel');
+    assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /요청 접수 · 분석 대기/);
+
+    /* ① 취소 접수 — 같은 기간은 '취소 중'으로 잠기고 확인 버튼이 생긴다 */
+    await page.click('#news-period-list details[data-period="1m"] .news-acc-cancel');
+    await page.waitForFunction(() => /취소 요청/.test(document.getElementById("toast")?.textContent || ""));
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
+    assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /취소 요청됨/);
+    assert.equal(await page.isDisabled('#news-period-btns [data-news-period="1m"]'), true,
+      "취소 대기 중 같은 기간 버튼으로 새 행을 만들 수 있습니다");
+    assert.match(await page.textContent('#news-period-btns [data-news-period="1m"]'), /취소 중/);
+    assert.equal(await page.locator('#news-period-list details[data-period="1m"] .news-acc-request').count(), 0,
+      "취소 대기 중인데 같은 기간 재접수 버튼이 있습니다");
+
+    /* ② 12분 지연 흉내 — 저장된 취소 시각을 앞당기고 다시 열면 경과·지연을 알린다 */
+    await page.evaluate(() => {
+      const key = "jabis-office-task-cancel-v1";
+      const saved = JSON.parse(localStorage.getItem(key) || "{}");
+      Object.keys(saved).forEach(id => { saved[id] = Number(saved[id]) - 12 * 60 * 1000; });
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    await page.click('[data-screen="news"]');
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
+    const waitingText = await page.textContent('#news-period-list details[data-period="1m"]');
+    assert.match(waitingText, /취소 요청됨 · 12분/);
+    assert.match(waitingText, /워커 응답이 늦어지고 있어요/);
+
+    /* ③ 아직 pending 이면 확인 버튼은 '아직 반영 안 됨'을 사실대로 알린다 */
+    await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
+    await page.waitForFunction(() => /아직 취소가 반영되지 않았어요/.test(document.getElementById("toast")?.textContent || ""));
+
+    /* ④ 워커가 canceled 로 바꾸면 확인 한 번에 화면이 따라잡고 재접수를 연다 */
+    pendingNews.Status = "canceled";
+    await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
+    await page.waitForFunction(() => /취소가 반영됐어요/.test(document.getElementById("toast")?.textContent || ""));
+    const doneText = await page.textContent('#news-period-list details[data-period="1m"]');
+    assert.match(doneText, /취소를 마쳤어요/);
+    assert.match(doneText, /분석 다시 요청/);
+    assert.equal(await page.isDisabled('#news-period-btns [data-news-period="1m"]'), false,
+      "취소가 반영됐는데 기간 버튼이 계속 잠겨 있습니다");
+
+    /* ⑤ 같은 기간 재접수 — 확인 모달을 거쳐 새 행 1개만 만든다 */
+    await page.click('#news-period-list details[data-period="1m"] .news-acc-request');
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
+    assert.match(await page.textContent("#news-confirm-text"), /^1개월 뉴스 분석을 접수할까요\?$/);
+    await page.click("#news-confirm-yes");
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
+    await page.waitForFunction(() => /1개월/.test(document.getElementById("toast")?.textContent || ""));
+    const newsPosts = posts.filter(p => p.room === "news-analysis");
+    assert.equal(newsPosts.length, 1, "재접수가 중복 행을 만들었습니다");
+    assert.match(newsPosts[0].task, /\[뉴스분석\] period=1m/);
+    assert.equal(posts.filter(p => String(p.task || "").startsWith("[서브봇] TASK_CANCEL #640")).length, 1,
+      "취소 요청은 한 번만 접수해야 합니다");
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한다", async () => {
   const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);
   await grantClipboard(context);

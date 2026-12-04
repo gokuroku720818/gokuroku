@@ -1556,6 +1556,12 @@ html[data-theme="light"] .news-card{background:linear-gradient(145deg,#fff,#f6f9
 .news-confirm-no:hover,.news-confirm-yes:hover{border-color:var(--accent);color:var(--text)}
 .news-confirm-yes:focus-visible,.news-confirm-no:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .news-acc-cancel.is-sent{border-color:var(--line);background:transparent;color:var(--muted-2);cursor:default}
+/* 취소를 접수한 뒤 반영 여부를 직접 다시 읽는 버튼 — 워커가 밀려도 화면이 멈추지 않게. */
+.news-acc-check{margin-left:4px;padding:1px 7px;border:1px solid var(--line-2);border-radius:999px;background:transparent;color:var(--muted);font:700 9px var(--sans);white-space:nowrap;cursor:pointer}
+.news-acc-check:hover{border-color:var(--accent);color:var(--text)}
+.news-acc-check:disabled{opacity:.65;cursor:progress}
+/* 결과가 있는 기간에 새 요청이 대기·취소 중일 때 덧붙이는 한 줄 */
+.news-acc-note{margin:0;padding:2px 14px 12px;color:#e8bd5c;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
 html[data-theme="light"] .news-acc-cancel{background:rgba(220,60,60,.06);color:#b03030}
 .news-acc-meta{padding:0 12px 6px;color:var(--muted-2);font:600 9.5px var(--mono)}
 .news-acc-body{padding:2px 14px 13px;color:var(--muted);font-size:11.5px;line-height:1.65;overflow-wrap:anywhere}
