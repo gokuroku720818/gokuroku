@@ -293,18 +293,26 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
   assert.match(app, /relay: "🔄 3대장 릴레이/);
 });
 
-test("릴레이 작업은 1·2·3단계와 현재 담당자를 피드·보드에 함께 보여 준다", () => {
+test("릴레이는 4단계(우현→자비스→서브봇→자비스)와 현재 담당자를 함께 보여 준다", () => {
+  const stepsStart = app.indexOf("var RELAY_STEPS");
+  const steps = app.slice(stepsStart, app.indexOf("];", stepsStart));
+  for (const role of ["1단계 초안", "2단계 팩트체크", "3단계 예외·실전팁", "4단계 최종 정리"]) {
+    assert.ok(steps.includes(role), `${role} 단계가 없습니다`);
+  }
   const stage = bodyOf(app, "function relayStage(");
-  assert.match(stage, /릴레이\\s\*\(\[1-3\]\)\\s\*단계/, "릴레이 단계를 접두사 숫자로 읽지 않습니다");
+  assert.match(stage, /\[1-4\]/, "릴레이 단계를 1~4로 읽지 않습니다");
+  assert.match(stage, /Assignee/, "단계 표기가 없을 때 담당으로 추정하지 않습니다");
+  const legacy = bodyOf(app, "function isLegacyRelay(");
+  assert.match(legacy, /hasRelayMark/, "옛 3단계 행 구분이 없습니다");
   const strip = bodyOf(app, "function gcRelayStripHTML(");
-  assert.match(strip, /RELAY_STAGES/);
+  assert.match(strip, /relayStepsFor\(t\)/);
   assert.match(strip, /gc-relay-step/);
   assert.match(strip, /gc-relay-owner/);
   assert.match(strip, /taskOwnerKey\(t\)/, "현재 담당자를 단계에서 계산하지 않습니다");
-  /* 릴레이는 단계에 따라 담당이 서브봇 → 우현피클 → 자비스로 넘어간다 */
+  /* 새 순서: 1 우현 · 2 자비스 · 3 서브봇 · 4 자비스 */
   const ownerKey = bodyOf(app, "function taskOwnerKey(");
-  assert.match(ownerKey, /relayStage\(t\)/);
-  assert.match(ownerKey, /"servant" : st === 2 \? "uwon" : "jarvis"/);
+  assert.match(ownerKey, /st === 1\) return "uwon"/);
+  assert.match(ownerKey, /st === 3\) return "servant"/);
   assert.match(bodyOf(app, "function gcTaskTurnHTML("), /gcRelayStripHTML\(t\)/);
   assert.match(bodyOf(app, "function gcBoardCardHTML("), /gc-tc-stage/);
 });

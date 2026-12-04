@@ -124,14 +124,13 @@ test("피클 대화는 5개 전용 방(자비스·우현·서브봇·릴레이·
   assert.match(paint, /agentsFeedHTML\(\)/, "릴레이 피드를 다시 그리지 않습니다");
   assert.match(paint, /relayBadgeText\(\)/, "방 배지를 갱신하지 않습니다");
 
-  const stepsStart = app.indexOf("var RELAY_STEPS");
-  assert.notEqual(stepsStart, -1, "릴레이 단계 정의가 없습니다");
+  assert.notEqual(app.indexOf("var RELAY_STEPS"), -1, "릴레이 단계 정의가 없습니다");
   const pipe = bodyOf(app, "function relayPipelineHTML(");
   assert.match(pipe, /data-pipe-agent/, "파이프라인 단계에 담당자 표식이 없습니다");
   assert.match(pipe, /is-hold/, "바통 보유 단계를 강조하지 않습니다");
 
   const thread = bodyOf(app, "function relayThreadHTML(");
-  assert.match(thread, /RELAY_STEPS\.forEach/, "릴레이 턴을 단계별로 그리지 않습니다");
+  assert.match(thread, /relayStepsFor\(t\)\.forEach/, "릴레이 턴을 단계별로 그리지 않습니다");
   assert.match(thread, /gc-relay-user-bubble/, "👤 지시 말풍선이 없습니다");
 
   const turn = bodyOf(app, "function relayTurnHTML(");
@@ -141,7 +140,7 @@ test("피클 대화는 5개 전용 방(자비스·우현·서브봇·릴레이·
   assert.match(turn, /gc-relay-more/, "결과 전문 펼치기가 없습니다");
 
   const send = bodyOf(app, "function gcRelaySend(");
-  assert.match(send, /postTask\(/, "기존 작업함 제출 흐름을 쓰지 않습니다");
+  assert.match(send, /postTask\(text, RELAY_ROOM/, "Room=relay 로 접수하지 않습니다");
 
   assert.match(css, /\.gc-agents-col/, "릴레이 채팅방 스타일이 없습니다");
   assert.match(css, /\.gc-shell\[data-gc-tab="agents"\] \.gc-agents-col/);

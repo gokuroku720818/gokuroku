@@ -1145,27 +1145,39 @@ test("접속 PIN은 DOM 값으로 남지 않고 placeholder로만 알린다 (M5)
   }
 });
 
-/* 🤝 피클 3대장 릴레이 — 서브봇 조사 → 우현피클 검토 → 자비스 마감 */const RELAY_FIXTURES = [
+/* 🔄 릴레이 채팅방 — 작업함 Room=relay 행 (우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종) */
+const RELAY_FIXTURES = [
   {
-    Id: 201,
-    Task: "[릴레이 2단계: 우현피클 검토] 광주 주말 나들이 코스 정리",
-    Room: "ceo",
+    Id: 211,
+    Task: "광주 주말 나들이 코스 정리",
+    Room: "relay",
     Status: "pending",
-    Reply: "[1단계 서브봇 조사 완료] 무등산 둘레길과 국립아시아문화전당을 후보로 조사했습니다.",
-    Result: "[1단계 서브봇 조사 완료]\n" + "- 무등산 둘레길: 왕복 약 2시간, 주차장 혼잡\n".repeat(20),
-    CreatedAt: "2026-12-02 09:00:00",
-    UpdatedAt: "2026-12-02 09:04:00",
-    Assignee: "우현피클"
+    Reply: "[1단계 우현피클 초안 완료] 무등산 둘레길과 국립아시아문화전당을 후보로 잡았습니다.",
+    Result: "[1단계 우현피클 초안 완료]\n" + "- 무등산 둘레길: 왕복 약 2시간, 주차장 혼잡\n".repeat(20),
+    CreatedAt: "2026-12-04 09:00:00",
+    UpdatedAt: "2026-12-04 09:04:00",
+    Assignee: "자비스"
   },
   {
-    Id: 202,
-    Task: "[릴레이 3단계: 자비스 마감] 블로그 글 초안 마감",
+    Id: 212,
+    Task: "블로그 글 초안 마감",
+    Room: "relay",
+    Status: "done",
+    Reply: "[1단계 우현피클 초안 완료] 개요를 잡았습니다.\n[2단계 자비스 팩트체크 완료] 수치를 확인했습니다.\n[3단계 서브봇 예외·실전팁 추가] 예외 상황을 정리했습니다.",
+    Result: "[4단계 자비스 최종 정리] 최종 초안을 정리했습니다.",
+    CreatedAt: "2026-12-03 10:00:00",
+    UpdatedAt: "2026-12-03 10:30:00",
+    Assignee: "자비스"
+  },
+  {
+    Id: 213,
+    Task: "[릴레이 3단계: 자비스 마감] 옛 3단계 행",
     Room: "ceo",
     Status: "done",
-    Reply: "[1단계 서브봇 조사 완료] 키워드 3개를 조사했습니다.\n[2단계 우현피클 검토 완료] 문장을 다듬었습니다.",
-    Result: "[3단계 자비스 마감 완료] 최종 초안을 정리했습니다.",
-    CreatedAt: "2026-12-01 10:00:00",
-    UpdatedAt: "2026-12-01 10:30:00",
+    Reply: "[1단계 서브봇 조사 완료] 옛 방식 조사.",
+    Result: "[3단계 자비스 마감 완료] 옛 방식 마감.",
+    CreatedAt: "2026-11-30 09:00:00",
+    UpdatedAt: "2026-11-30 09:20:00",
     Assignee: "자비스"
   },
   {
@@ -1236,7 +1248,7 @@ test("💬 피클 대화 — 5개 전용 방이 기록·입력창을 분리하�
   }
 });
 
-test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그리고 지시를 작업함 접두사로 보낸다", async () => {
+test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=relay 로 접수한다", async () => {
   const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);
   const posts = [];
   page.on("request", req => {
@@ -1246,56 +1258,56 @@ test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그�
     await unlockPage(page);
     await page.click('[data-screen="chat"]');
     await page.waitForSelector('[data-gc-tab-btn="agents"]');
-    assert.equal(await page.locator(".gc-subtabs").isVisible(), true, "데스크톱에서도 서브탭이 보여야 합니다");
-
     await page.click('[data-gc-tab-btn="agents"]');
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
     assert.equal(await page.locator(".gc-agents-col").isVisible(), true);
     assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
     assert.equal(await page.locator(".gc-board-col").isVisible(), false);
 
-    /* 가장 최근 pending 릴레이(201, 2단계)의 바통은 우현피클에게 있다 */
-    assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-hold/);
-    assert.doesNotMatch(await page.getAttribute('[data-pipe-agent="subbot"]', "class"), /is-hold/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /바통/);
-    assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/2");
+    /* 파이프라인은 4단계 — 가장 최근 pending(211, 담당 자비스)의 바통은 2단계 자비스에 있다 */
+    assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
+    assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-past/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /2단계 팩트체크/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /3단계 예외·실전팁/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /4단계 최종 정리/);
+    assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/3");
 
-    /* 릴레이 2건 — 단계별 말풍선과 상태 알약 */
-    assert.equal(await page.locator(".gc-relay-thread").count(), 2);
+    /* 211 — 1단계 완료, 2단계 바통, 3·4단계 대기. 옛 3단계 행(213)은 옛 순서로 보인다. */
     assert.deepEqual(
-      await page.locator('.gc-relay-thread[data-task="201"] .gc-relay-pill').allTextContents(),
-      ["완료", "바통 보유 중", "대기 중"]
+      await page.locator('.gc-relay-thread[data-task="211"] .gc-relay-pill').allTextContents(),
+      ["완료", "바통 보유 중", "대기 중", "대기 중"]
     );
+    /* 옛 3단계 행(213)은 옛 순서(서브봇→우현→자비스) 3단계로 그린다 */
     assert.deepEqual(
-      await page.locator('.gc-relay-thread[data-task="202"] .gc-relay-pill').allTextContents(),
-      ["완료", "완료", "완료"]
+      await page.locator('.gc-relay-thread[data-task="213"] .gc-relay-pill').allTextContents(),
+      ["완료", "기록 없음", "완료"],
+      "옛 3단계 행은 3단계로 보여야 합니다"
     );
-    assert.match(await page.textContent('.gc-relay-thread[data-task="201"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
-    assert.equal(await page.locator('.gc-relay-thread[data-task="201"] details.gc-relay-more').count(), 1,
+    assert.match(await page.textContent('.gc-relay-thread[data-task="211"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
+    assert.equal(await page.locator('.gc-relay-thread[data-task="211"] details.gc-relay-more').count(), 1,
       "긴 결과 본문은 접었다 펼 수 있어야 합니다");
+    /* 완료된 212 는 4단계 모두 기록 */
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="212"] .gc-relay-pill').allTextContents(),
+      ["완료", "완료", "완료", "완료"]
+    );
 
-    /* 전체 에이전트 작업으로 바꾸면 담당자만 지정된 작업도 보인다 */
+    /* 전체 에이전트 작업으로 바꾸면 옛 릴레이·담당자만 지정된 작업도 보인다 */
     await page.click('[data-gc-agent-scope="all"]');
-    await page.waitForFunction(() => document.querySelectorAll(".gc-relay-thread").length === 3);
-    assert.equal((await page.textContent("#gc-agents-total")).trim(), "3건");
+    await page.waitForFunction(() => document.querySelectorAll(".gc-relay-thread").length === 4);
+    assert.equal((await page.textContent("#gc-agents-total")).trim(), "4건");
 
-    /* 기본값: 3대장 릴레이 시작 → [릴레이 1단계: 서브봇→우현피클→자비스] 접두사 */
+    /* 새 주제 → 작업함에 Room=relay 로 접수(Task 에는 접두사를 붙이지 않는다) */
     await page.fill("#gc-agent-input", "광주 주말 코스 조사해줘");
     await page.click("#gc-agents-send");
     await page.waitForFunction(() => !!document.querySelector(".gc-relay-pending"));
     await page.waitForTimeout(500);
     assert.equal(posts.length, 1);
-    assert.match(posts[0], /"task":"\[릴레이 1단계: 서브봇→우현피클→자비스\] 광주 주말 코스 조사해줘"/);
+    const sent = JSON.parse(posts[0]);
+    assert.equal(sent.task, "광주 주말 코스 조사해줘");
+    assert.equal(sent.room, "relay", "Room=relay 로 접수해야 우현봇이 집어 갑니다");
 
-    /* 직접 대상: 🍊 서브봇 → [서브봇] 접두사 */
-    await page.click('[data-gc-relay-target="subbot"]');
-    await page.fill("#gc-agent-input", "직접 조사해줘");
-    await page.click("#gc-agents-send");
-    await page.waitForTimeout(500);
-    assert.equal(posts.length, 2);
-    assert.match(posts[1], /"task":"\[서브봇\] 직접 조사해줘"/);
-
-    /* 대화 탭으로 돌아오면 기존 2열 화면이 그대로다 */
+    /* 대화 탭으로 돌아오면 2열 화면이 그대로다 */
     await page.click('[data-gc-tab-btn="chat"]');
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
     assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
@@ -1306,7 +1318,7 @@ test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그�
   }
 });
 
-test("모바일에서도 🤝 에이전트 채팅방 전환·빈 상태 예시·가로 넘침이 깨끗하다", async () => {
+test("모바일에서도 🔄 릴레이 채팅방 전환·빈 상태 예시·가로 넘침이 깨끗하다", async () => {
   const { context, page, errors } = await openContext({ width: 390, height: 844 });
   try {
     await unlockPage(page);
@@ -1545,10 +1557,10 @@ test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한�
     assert.equal(await page.evaluate(() => document.getElementById("task-modal").hidden), true,
       "카드의 복사 버튼이 상세 모달까지 열었습니다");
 
-    /* 🤝 에이전트 채팅방 — 결과가 쌓인 릴레이 스레드 머리에 📋·💾가 있다 */
+    /* 🔄 릴레이 채팅방 — 결과가 쌓인 릴레이 스레드 머리에 📋·💾가 있다 */
     await page.click('[data-gc-tab-btn="agents"]');
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
-    assert.equal(await page.locator('.gc-relay-thread[data-task="202"] .gc-relay-act').count(), 2,
+    assert.equal(await page.locator('.gc-relay-thread[data-task="212"] .gc-relay-act').count(), 2,
       "릴레이 스레드에 복사·업로드 버튼이 없습니다");
     const saves = [];
     page.on("request", req => {
@@ -1556,9 +1568,9 @@ test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한�
         try { saves.push(JSON.parse(req.postData() || "{}")); } catch { saves.push({}); }
       }
     });
-    await page.click('.gc-relay-thread[data-task="202"] [data-task-copy]');
+    await page.click('.gc-relay-thread[data-task="212"] [data-task-copy]');
     await waitClipboard(page, "최종 초안을 정리했습니다");
-    await page.click('.gc-relay-thread[data-task="202"] [data-task-save]');
+    await page.click('.gc-relay-thread[data-task="212"] [data-task-save]');
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("옵시디언 보관 완료"));
     assert.equal(saves.length, 1);
     assert.ok(saves[0].entries.some(e => e.includes("[결과물]") && e.includes("최종 초안을 정리했습니다")));
