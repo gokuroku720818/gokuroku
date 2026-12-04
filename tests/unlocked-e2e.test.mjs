@@ -113,6 +113,13 @@ function buildDummyStatus() {
       routines: [
         { name: "테스트 아침 브리핑", schedule: "매일 08:00", state: "on" },
         { name: "테스트 자가발전", schedule: "3시간마다", state: "paused" }
+      ],
+      /* 📱 폰 피클 활동 내역 — 본폰 피클이 올리는 비식별 요약(최근 3건 + 오래된 1건) */
+      pickleActivities: [
+        { time: "2026-12-04 09:12", title: "카톡 요약 전송", summary: "다락방피시방 1시간 요약을 보냈어요", status: "done" },
+        { time: "2026-12-04 08:40", title: "모닝 브리핑 정리", summary: "증시·일정 브리핑을 정리했어요", status: "running" },
+        { time: "2026-12-03 22:05", title: "옵시디언 야간 정제", summary: "노트 3건을 정리했어요", status: "skipped" },
+        { time: "2026-12-03 21:00", title: "<img src=x onerror=alert(1)>", summary: "<script>bad()</script>", status: "failed" }
       ]
     },
     selfImprovements: {
@@ -643,8 +650,40 @@ test("상단 내비게이션이 대시보드·피클 대화·뉴스를 독립 �
   }
 });
 
-test("대시보드 빠른 실행 버튼이 작업함·브레인 패널을 연다", async () => {
-  const { context, page, errors } = await openContext();
+test("📱 폰 피클 활동 내역 카드가 최신순·상태 배지로 그리고 값을 이스케이프한다", async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const { context, page, errors } = await openContext(viewport);
+    try {
+      await unlockPage(page);
+      await page.waitForFunction(() => document.querySelectorAll("#dash-pickle-acts-list li").length === 4);
+      const card = await page.evaluate(() => {
+        const items = Array.from(document.querySelectorAll("#dash-pickle-acts-list li"));
+        return {
+          titles: items.map(li => (li.querySelector(".ttl") || {}).textContent || ""),
+          badges: items.map(li => (li.querySelector(".dash-badge") || {}).textContent || ""),
+          whens: items.map(li => (li.querySelector(".dash-due") || {}).textContent || ""),
+          tone: items.map(li => li.className),
+          injected: document.querySelectorAll("#dash-pickle-acts-list img, #dash-pickle-acts-list script").length,
+          tag: (document.getElementById("dash-pickle-acts-tag") || {}).textContent || "",
+          note: (document.getElementById("dash-pickle-acts-note") || {}).textContent || ""
+        };
+      });
+      assert.deepEqual(card.titles, ["카톡 요약 전송", "모닝 브리핑 정리", "옵시디언 야간 정제", "<img src=x onerror=alert(1)>"]);
+      assert.deepEqual(card.badges, ["완료", "진행 중", "건너뜀", "실패"]);
+      assert.deepEqual(card.whens, ["12/04 09:12", "12/04 08:40", "12/03 22:05", "12/03 21:00"]);
+      assert.match(card.tone[1], /info/);
+      assert.match(card.tone[3], /warn/);
+      assert.equal(card.injected, 0, "활동 제목·요약의 HTML이 주입되면 안 됩니다");
+      assert.equal(card.tag, "4건");
+      assert.match(card.note, /최근 4건/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("대시보드 빠른 실행 버튼이 작업함·브레인 패널을 연다", async () => {  const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
     await page.click("#dash-tasks-btn");
