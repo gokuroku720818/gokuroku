@@ -4812,24 +4812,6 @@
 
   var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, geminiModel: "gemini-3.8-pro", groqModel: "openai/gpt-oss-120b (high)", msg: "연결 확인 중…" };
   var brainCfgOpen = false;
-  var WORK_ITEMS_KEY = "pickle-office-work-items-v1";
-  function loadWorkItems() {
-    try { var rows = JSON.parse(localStorage.getItem(WORK_ITEMS_KEY) || "[]"); return Array.isArray(rows) ? rows.slice(-30) : []; }
-    catch (e) { return []; }
-  }
-  var workItems = loadWorkItems();
-  var workBusy = false;
-  function paintWorkHome() { var count = document.getElementById("work-home-count"); if (count) count.textContent = String(workItems.length); }
-  function saveWorkItems() {
-    try { localStorage.setItem(WORK_ITEMS_KEY, JSON.stringify(workItems.slice(-30))); } catch (e) {}
-    paintWorkHome();
-  }
-  paintWorkHome();
-  function findWorkItem(id) {
-    for (var i = 0; i < workItems.length; i++) if (workItems[i].id === id) return workItems[i];
-    return null;
-  }
-
   function normalizeBrainApi(url) {
     var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
     if (!v) return DEFAULT_BRAIN_API;
@@ -5085,11 +5067,6 @@
     var d = Date.parse(s);
     return isNaN(d) ? 0 : d;
   }
-  function workStampMs(it) {
-    var parts = String((it && it.id) || "").split("-");
-    var n = Number(parts[1]);
-    return isFinite(n) && n > 0 ? n : 0;
-  }
 
   /* 작업 결과물 보드는 지금 방의 작업만 보여 주고, 필터는 그 안의 상태(전체/진행/완료)만 가른다. */
   function gcFilteredTasks() {
@@ -5184,52 +5161,6 @@
   }
 
   /* 비서실 릴레이 숙의 한 건 → 발화 카드 + 🥒 피클 최종 결재 카드 */
-  function gcWorkTurnHTML(t) {
-    var msgs = Array.isArray(t.messages) ? t.messages : [];
-    var html = '<section class="gc-turn gc-work-card" data-work="' + esc(t.id) + '">' +
-      '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(t.question) + '</div><span class="gc-time">' + esc(t.time || "") + (t.round > 1 ? " · 🔥 심화 " + esc(t.round) : "") + '</span></div>';
-    if (t.worker || t.searchCount || t.obsidianCount) {
-      html += '<div class="gc-meta-badges">';
-      if (t.worker) html += '<span class="gc-meta-badge">👥 ' + esc(t.worker) + '</span>';
-      if (t.searchCount) html += '<span class="gc-meta-badge">📰 웹 ' + esc(t.searchCount) + '건</span>';
-      if (t.obsidianCount) html += '<span class="gc-meta-badge">📚 노트 ' + esc(t.obsidianCount) + '건</span>';
-      html += '</div>';
-    }
-    if (t.obsidianPath) {
-      html += '<div class="gc-meta-badges"><a class="gc-meta-badge gc-obsidian-saved" href="' + esc(safeUrl(t.obsidianUrl, "#")) + '" target="_blank" rel="noopener noreferrer">💾 ' + esc(t.obsidianPath) + '</a></div>';
-    }
-    if (msgs.length) {
-      html += '<div class="gc-relay-list">';
-      msgs.forEach(function (m) {
-        var meta = BRAIN_MEMBERS.find(function (x) { return x.id === m.speaker; }) || { color: "#8b9bb4", emoji: "🤖" };
-        var parsed = splitModelNotice(m.text || "");
-        var badge = modelLabelHTML(m.text || "", m.model || m.provider || "");
-        html += '<div class="gc-msg-card" style="border-left-color:' + meta.color + '"><div class="gc-msg-head"><strong>' +
-          esc(m.emoji || meta.emoji) + ' ' + esc(m.name || m.speaker) + '</strong><span class="gc-msg-role">' + esc(m.role || "") +
-          '</span><span class="gc-msg-model">' + badge + '</span></div><div class="gc-work-result">' + brainBodyHTML(parsed.text || m.text || "") + '</div></div>';
-      });
-      html += '</div>';
-    }
-    if (t.status === "running") html += '<div class="gc-thinking-row">' + esc(t.thinkingText || "비서실 팀이 의견을 조율 중입니다…") + '</div>';
-    if (t.error) html += '<div class="gc-error">' + esc(t.error) + '</div>';
-    if (t.result || t.status === "done") {
-      var vParsed = splitModelNotice(t.result || "");
-      html += '<div class="gc-verdict-card"><div class="gc-verdict-head"><span>🥒 피클 최종 결재</span><span class="gc-work-status ' + esc(t.status || "done") + '">' + esc(t.verdictModel || "최종 결론") + '</span></div>';
-      if (t.result) html += '<div class="gc-work-result">' + brainBodyHTML(vParsed.text || t.result) + '</div>';
-      html += '<div class="gc-pickle-worker">담당: ' + esc(t.worker || t.agent || "총괄") + (t.role ? " · " + esc(t.role) : "") + '</div>';
-      if (t.crux) html += '<div class="gc-verdict-crux"><strong>🎯 후속 쟁점:</strong> ' + esc(t.crux) + '</div>';
-      if (t.actionTask) html += '<div class="gc-verdict-task"><strong>📋 추천 실행안:</strong> ' + esc(t.actionTask) + '</div>';
-      html += '</div>';
-    }
-    if (t.review) html += '<div class="gc-work-review"><strong>독립 검증</strong>' + brainBodyHTML(t.review) + '</div>';
-    if (t.status === "done" && t.result) {
-      html += '<div class="gc-work-actions"><button type="button" class="b-act pickle" data-work-dispatch="' + esc(t.id) + '">📋 작업함 등록</button>' +
-        '<button type="button" class="b-act" data-work-deeper="' + esc(t.id) + '"' + (workBusy ? " disabled" : "") + '>🔥 심화 재논의</button>' +
-        '<button type="button" class="b-act" data-work-save="' + esc(t.id) + '">💾 옵시디언 보관</button></div>';
-    }
-    return html + '</section>';
-  }
-
   /* 방마다 다른 빈 상태 — 지금 방에서 무엇을 할 수 있는지 한 줄로 알려 준다. */
   var GC_ROOM_EMPTY = {
     chat: { icon: "🤖", title: "자비스와의 대화가 비어 있습니다.", body: "아래에 일을 적으면 작업함에 등록되고, 자비스가 처리한 답변이 이 방으로 돌아옵니다." },
@@ -6176,7 +6107,6 @@
     });
     var clearBtn = document.getElementById("b-clear-btn");
     if (clearBtn) clearBtn.addEventListener("click", function () {
-      if (workBusy) { pushToast("업무 처리 중에는 기록을 비울 수 없습니다"); return; }
       if (!armClearOrRun(clearBtn, "대화를 비웁니다")) return;
       /* 📚 옵시디언 검색방은 자기 기록만 비운다(볼트 노트는 읽기 전용) */
       if (gcTab === "obsidian") {
@@ -6186,11 +6116,9 @@
         pushToast("📚 옵시디언 검색 기록을 비웠습니다 · 볼트 노트는 그대로입니다");
         return;
       }
-      workItems = [];
       pendingChat = [];
       gcClearedAt = Date.now();
       try { localStorage.setItem("jabis-office-gc-cleared-v1", String(gcClearedAt)); } catch (e) {}
-      saveWorkItems();
       gcPaint();
       pushToast("대화를 비웠습니다 · 작업함 기록은 오른쪽 보드에 남아 있어요");
     });
@@ -6220,7 +6148,6 @@
       if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
     });
 
-    bindWorkButtons(panelBody || panel);
     gcAutoGrow(field);
 
     var feedBox = document.getElementById("gc-feed");
@@ -6311,197 +6238,6 @@
     pushToast("🔐 로그인 세션이 만료됐습니다. 다시 로그인해 주세요");
     addLive("로그인 세션 만료 · 다시 로그인해 주세요", "error");
     setTimeout(function () { location.reload(); }, 1400);
-  }
-
-  function bindWorkButtons(root) {
-    var box = root || panelBody || panel;
-    var saves = box.querySelectorAll("[data-work-save]");
-    for (var i = 0; i < saves.length; i++) (function (b) { b.addEventListener("click", function () { saveWorkToObsidian(b.getAttribute("data-work-save"), b); }); })(saves[i]);
-    var dispatches = box.querySelectorAll("[data-work-dispatch]");
-    for (var j = 0; j < dispatches.length; j++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-dispatch")); if (it) { var cmd = it.actionTask || it.question; issueCommand(cmd); pushToast("📋 작업함 등록 요청: " + cmd.slice(0, 32)); } }); })(dispatches[j]);
-    var deepers = box.querySelectorAll("[data-work-deeper]");
-    for (var k = 0; k < deepers.length; k++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-deeper")); if (it) askWork(it.crux ? it.question + " (심화 쟁점: " + it.crux + ")" : it.question, { round: (it.round || 1) + 1 }); }); })(deepers[k]);
-  }
-
-  function animateCouncil(phase, evt) {
-    var slots = [{ c: 26, r: 16 }, { c: 28, r: 17 }, { c: 28, r: 19 }, { c: 26, r: 20 }, { c: 24, r: 18 }, { c: 24, r: 17 }];
-    if (phase === "gather" && evt && Array.isArray(evt.participants)) {
-      evt.participants.forEach(function (p, idx) {
-        var ch = charById(p.speaker);
-        if (!ch) return;
-        var spot = slots[idx % slots.length];
-        var go = function () { walkToTile(ch, spot, function () { ch.mode = "idle"; ch.dir = "down"; setBubble(ch, "💬 회의 합류", 8000); }); };
-        if (ch.mode === "sit" || ch.mode === "stand") leaveSeat(ch, go); else go();
-      });
-    } else if (phase === "thinking" && evt) {
-      var tch = charById(evt.speaker === "pickle" ? "jarvis" : evt.speaker);
-      if (tch) setBubble(tch, (evt.emoji || "💬") + " 생각 중…", 18000);
-    } else if (phase === "reply" && evt) {
-      var rch = charById(evt.speaker);
-      if (rch) { setBubble(rch, String(evt.text || "").replace(/\s+/g, " ").slice(0, 22), 7000); spawnFx(rch.x, rch.y - 22, "sparkle", 4, rch.pal.accent || "#7fd4ff"); }
-    } else if (phase === "verdict") {
-      var jch = charById("jarvis");
-      if (jch) { setBubble(jch, "✅ 최종 결재 완료!", 9000); spawnFx(jch.x, jch.y - 22, "bulb", 5, "#6fe3c0"); }
-    }
-  }
-
-  /* 업무 스트림 상한 — 응답이 끊긴 채 남으면 workBusy가 영구히 잠겨
-     새 지시가 막힌다(M4). 새 이벤트가 WORK_IDLE_MS 동안 없거나 전체가
-     WORK_TOTAL_MS를 넘기면 AbortController로 끊고 finally에서 푼다.
-     Render 무료 인스턴스 콜드 스타트(50초+)는 기다리되 무한 대기는 막는다. */
-  var WORK_IDLE_MS = 60000;
-  var WORK_TOTAL_MS = 300000;
-
-  function askWork(text, opts) {
-    var q = String(text || "").trim(); if (!q) return;
-    if (workBusy) { pushToast("현재 업무를 처리 중입니다. 완료 후 다시 요청해 주세요."); return; }
-    opts = opts || {};
-    var cfg = loadBrainCfg(), item = {id:"wk-"+Date.now()+"-"+Math.floor(Math.random()*1000),time:hhmm(),question:q,round:opts.round||1,status:"running",agent:"피클",worker:"TF 소집 중",emoji:"🥒",role:"비서실 숙의",participants:[],messages:[],thinkingText:"비서실 담당 팀 소집 및 자료 확인 중…",result:"",verdictModel:"",crux:"",actionTask:"",review:"",searchCount:0,obsidianCount:0,error:""};
-    workItems.push(item); workItems = workItems.slice(-30); saveWorkItems(); workBusy = true;
-    if (sel && sel.type === "groupchat") gcPaint(); else openPanel({type:"groupchat",id:"groupchat"});
-    addLive("안건 접수 · " + q.slice(0,32), "user");
-    var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; officeAuthHeaders(headers);
-    var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
-    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
-    var payload = JSON.stringify({message:apiQuestion,history:history,full_council:/@전원|전원\s*회의|전체\s*회의/.test(q),stream:true});
-
-    /* 스트림 감시 — 유휴/전체 시간 초과 시 한 번만 abort한다. */
-    var abortCtrl = typeof AbortController === "function" ? new AbortController() : null;
-    var idleTimer = 0, totalTimer = 0, timedOut = "";
-    function stopWorkGuard() {
-      if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
-      if (totalTimer) { clearTimeout(totalTimer); totalTimer = 0; }
-    }
-    function abortWorkStream(why) {
-      if (timedOut) return;
-      timedOut = why;
-      stopWorkGuard();
-      if (abortCtrl) { try { abortCtrl.abort(); } catch (e) {} }
-    }
-    function touchWorkStream() {
-      if (!abortCtrl || timedOut) return;
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(function () { abortWorkStream("idle"); }, WORK_IDLE_MS);
-    }
-    touchWorkStream();
-    totalTimer = setTimeout(function () { abortWorkStream("total"); }, WORK_TOTAL_MS);
-
-    function onEvt(ev) {
-      if (!ev || !ev.type) return;
-      if (ev.type === "context") {
-        item.participants = ev.participants || [];
-        item.worker = item.participants.map(function(p){ return p.name || p.speaker; }).join(" · ") || "정예 TF";
-        item.searchCount = ev.search_count || 0; item.obsidianCount = ev.obsidian_count || 0;
-        item.thinkingText = "담당 팀(" + item.worker + ") 의견 교환 시작…";
-        animateCouncil("gather", ev);
-      } else if (ev.type === "thinking") {
-        item.thinkingText = (ev.emoji || "💬") + " " + (ev.name || ev.speaker) + " (" + (ev.role || "") + ") 검토 중…";
-        animateCouncil("thinking", ev);
-      } else if (ev.type === "reply") {
-        item.messages.push({speaker:ev.speaker,name:ev.name,role:ev.role,emoji:ev.emoji,provider:ev.provider,model:ev.model,text:ev.text||""});
-        animateCouncil("reply", ev); blip(740, 0.04);
-      } else if (ev.type === "member_error") {
-        item.messages.push({speaker:ev.speaker,name:ev.name,role:ev.role,emoji:ev.emoji,model:"오류",text:"⚠ " + (ev.message || "응답 실패")});
-      } else if (ev.type === "verdict") {
-        item.agent = ev.name || "피클"; item.verdictModel = ev.model || ev.provider || "최종 결론";
-        item.result = ev.text || ""; item.crux = ev.crux || ""; item.actionTask = ev.action_task || "";
-        item.thinkingText = ""; item.status = "done";
-        animateCouncil("verdict", ev); blip(920, 0.07);
-      } else if (ev.type === "done") {
-        item.thinkingText = "";
-        if (item.status === "running") item.status = item.result ? "done" : "failed";
-      } else if (ev.type === "error") {
-        item.status = "failed"; item.error = ev.message || "비서실 숙의 오류";
-      }
-      if (sel && sel.type === "groupchat") gcPaint();
-    }
-
-    function readNdjson(resp) {
-      if (resp.body && resp.body.getReader) {
-        var reader = resp.body.getReader(), dec = new TextDecoder("utf-8"), buf = "";
-        function pump() {
-          return reader.read().then(function(r) {
-            if (!r.done) touchWorkStream();
-            if (r.done) {
-              if (buf.trim()) try { onEvt(JSON.parse(buf.trim())); } catch (e) {}
-              if (item.status === "done") addLive("피클 최종 결재 완료 · " + item.worker, "done");
-              return;
-            }
-            buf += dec.decode(r.value, {stream:true});
-            var lines = buf.split("\n"); buf = lines.pop();
-            lines.forEach(function(ln){ if (ln.trim()) try { onEvt(JSON.parse(ln)); } catch (e) {} });
-            return pump();
-          });
-        }
-        return pump();
-      }
-      return resp.text().then(function(txt) {
-        txt.split("\n").forEach(function(ln){ if (ln.trim()) try { onEvt(JSON.parse(ln)); } catch (e) {} });
-        if (item.status === "done") addLive("피클 최종 결재 완료 · " + item.worker, "done");
-      });
-    }
-
-    function fallbackWork() {
-      var req = {method:"POST",headers:headers,body:JSON.stringify({message:q,history:history})};
-      if (abortCtrl) req.signal = abortCtrl.signal;
-      return fetch(baseUrl+"/api/office/work",req)
-        .then(function(resp){touchWorkStream();return resp.json().catch(function(){return {};}).then(function(data){
-          if(!resp.ok||!data.ok){if(resp.status===401)brainCfgOpen=true;throw new Error(data.message||data.error||("HTTP "+resp.status));}
-          item.agent=data.speaker||"피클";item.worker=data.agent||"담당 비서";item.role=data.role||"업무 담당";item.category=data.category||"general";item.result=data.result||"";item.review=data.review||"";item.reviewed=!!data.reviewed;item.searchCount=data.search_count||0;item.obsidianCount=data.obsidian_count||0;item.taskId=data.task_id||"";item.status="done";
-          addLive("피클 답변 완료 · "+item.worker+" 담당","done");
-        });});
-    }
-
-    var councilReq = {method:"POST",headers:headers,body:payload};
-    if (abortCtrl) councilReq.signal = abortCtrl.signal;
-    fetch(baseUrl+"/api/office/council",councilReq)
-      .then(function(resp){
-        touchWorkStream();
-        if (resp.status === 404) return fallbackWork();
-        if (!resp.ok) return resp.json().catch(function(){return {};}).then(function(e){if(resp.status===401)brainCfgOpen=true;throw new Error(e.message||e.error||("HTTP "+resp.status));});
-        return readNdjson(resp);
-      })
-      .catch(function(err){
-        item.status="failed";
-        if (timedOut === "idle") item.error="응답이 " + Math.round(WORK_IDLE_MS/1000) + "초 동안 없어 업무를 중단했습니다. 잠시 뒤 다시 요청해 주세요.";
-        else if (timedOut === "total") item.error="업무 처리 제한 시간(" + Math.round(WORK_TOTAL_MS/60000) + "분)을 넘겨 중단했습니다. 잠시 뒤 다시 요청해 주세요.";
-        else item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";
-        addLive("업무 실패 · "+item.error,"error");
-      })
-      .finally(function(){stopWorkGuard();workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")gcPaint();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":(timedOut?"⏱ "+item.error:"업무 처리에 실패했습니다."));});
-  }
-
-  function saveWorkToObsidian(id, btn) {
-    var item = findWorkItem(id);
-    if (!item) { pushToast("보관할 업무를 찾지 못했습니다. 작업함을 새로고침해 주세요"); return; }
-    if (!item.result) { pushToast("아직 저장할 결재 내용이 없습니다"); return; }
-    if (btn && btn.getAttribute("data-busy") === "1") return;
-    if (btn) { btn.setAttribute("data-busy", "1"); btn.disabled = true; }
-    var entries = ["[요청] " + item.question, "[참여 TF] " + (item.worker || item.agent)];
-    if (Array.isArray(item.messages)) item.messages.forEach(function(m){ entries.push("[" + (m.name || m.speaker) + " · " + (m.model || "") + "]\n" + (m.text || "")); });
-    entries.push("[피클 최종 결재]\n" + item.result);
-    if (item.crux) entries.push("[핵심 쟁점] " + item.crux);
-    if (item.actionTask) entries.push("[실행안] " + item.actionTask);
-    if (item.review) entries.push("[독립 검증]\n" + item.review);
-    pushToast("💾 옵시디언 00_Inbox에 보관 중…");
-    postObsidianSave({ topic: item.question.slice(0, 60), entries: entries })
-      .then(function (j) {
-        afterObsidianSave(j, {
-          onCommitted: function (res) {
-            item.obsidianPath = res.path || "";
-            item.obsidianUrl = res.html_url || "";
-            item.obsidianAt = Date.now();
-            saveWorkItems();
-            if (sel && sel.type === "groupchat") gcPaint();
-          }
-        });
-      })
-      .catch(function (err) {
-        var msg = String((err && err.message) || "네트워크 오류");
-        pushToast("❌ 옵시디언 보관 실패 · " + msg.slice(0, 120));
-        addLive("옵시디언 보관 실패 · " + msg.slice(0, 80), "error");
-      })
-      .finally(function () { if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; } });
   }
 
   /* group-chat NDJSON 스트림 공통 처리 — 🧠 비서 채팅방과 📚 옵시디언 검색방이 함께 쓴다.
@@ -6632,19 +6368,43 @@
     });
   }
 
+  /* 하단 지시창 — 대상에 맞는 피클 대화 방으로 넘겨 작업함에 접수하고 답변을 그 방에서 받는다.
+     (예전에는 비서실 숙의(council) 스트림을 직접 불렀지만, 그 화면은 없앴다.) */
   function submitText(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
-    /* 자비스 외 대상(서브봇·우현피클·3대장 릴레이)을 고르면 비서실 채팅 대신 작업함으로 보낸다. */
-    if (taskOwner !== "jarvis") {
-      issueCommand(text);
+    if (taskOwner === "relay") {
+      showScreen("chat");
+      gcTab = "agents";
+      renderPanel();
+      gcRelaySend(text);
+      return;
+    }
+    if (taskOwner === "servant") {
+      showScreen("chat");
+      gcTab = "servant";
+      gcOwner = "servant";
+      renderPanel();
+      gcSendMessage(text);
+      return;
+    }
+    if (taskOwner === "uwon") {
+      showScreen("chat");
+      gcTab = "uwon";
+      gcOwner = "uwon";
+      renderPanel();
+      gcSendMessage(text);
       return;
     }
     if (/^(커피\s*마시면서\s*쉬어?|잠깐\s*쉬어|휴식해)$/.test(text)) {
       issueCommand(text);
       return;
     }
-    askWork(text);
+    showScreen("chat");
+    gcTab = "chat";
+    gcOwner = "jarvis";
+    renderPanel();
+    gcSendMessage(text);
   }
 
   form.addEventListener("submit", function (e) {

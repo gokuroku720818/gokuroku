@@ -203,15 +203,6 @@ test("앱 이름은 app.js의 APP_NAME 한 곳에서 정하고 탭 제목이 잠
 });
 
 test("피클 대화 화면은 대화 피드·작업함 보드·방 전환을 한 화면에 묶는다", () => {
-  const thread = bodyOf(app, "function gcWorkTurnHTML(");
-  assert.match(thread, /피클/);
-  assert.match(thread, /t\.worker/);
-  assert.match(thread, /gc-msg-card/);
-  assert.match(thread, /gc-verdict-card/);
-  assert.match(thread, /피클 최종 결재/);
-  assert.match(thread, /data-work-dispatch/);
-  assert.match(thread, /data-work-deeper/);
-  assert.match(thread, /data-work-save/);
   const panel = bodyOf(app, "function groupChatHTML(");
   /* 피클 대화 화면은 방 목록 + 좌 대화 피드 + 우 작업함 보드의 통합 화면이다 */
   assert.match(panel, /gc-split-layout/);
@@ -219,6 +210,7 @@ test("피클 대화 화면은 대화 피드·작업함 보드·방 전환을 한
   assert.match(panel, /data-gc-tab-btn/);
   assert.match(panel, /GC_TAB_ORDER\.forEach/);
   assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(/);
+  assert.doesNotMatch(app, /function askWork\(/, "비서실 숙의(council) 화면은 삭제했습니다");
 });
 
 test("피드 다시 그리기는 작업 카드 핸들러를 다시 붙인다", () => {
@@ -227,20 +219,6 @@ test("피드 다시 그리기는 작업 카드 핸들러를 다시 붙인다", (
   const paint = bodyOf(app, "function gcPaint(");
   assert.match(paint, /setHTML\(thread, gcFeedHTML\(\)\)/, "피드를 다시 그리는 지점이 바뀌었습니다");
   assert.match(paint, /bindTaskRows\(thread\)/, "다시 그린 작업 카드에 버튼 핸들러를 붙이지 않습니다");
-});
-
-test("업무 스트림은 유휴·전체 시간 초과로 끊기고 workBusy는 finally에서 반드시 풀린다 (M4)", () => {
-  const ask = bodyOf(app, "function askWork(");
-  assert.match(ask, /AbortController/, "업무 스트림에 중단 장치가 없습니다");
-  assert.match(ask, /new AbortController\(\)/);
-  assert.match(ask, /WORK_IDLE_MS/);
-  assert.match(ask, /WORK_TOTAL_MS/);
-  assert.match(ask, /signal = abortCtrl\.signal/);
-  assert.match(ask, /abortCtrl\.abort\(\)/, "시간 초과 시 스트림을 끊지 않습니다");
-  assert.match(ask, /touchWorkStream\(\)/, "새 이벤트마다 유휴 타이머를 갱신하지 않습니다");
-  assert.match(ask, /finally\(function\(\)\{stopWorkGuard\(\);workBusy=false;/, "finally에서 workBusy를 풀지 않습니다");
-  assert.match(ask, /응답이 .*초 동안 없어 업무를 중단했습니다/);
-  assert.match(ask, /제한 시간.*분.*넘겨 중단했습니다/);
 });
 
 test("대화 비우기(🧹)는 한 번 더 눌러야만 실행한다 (M6)", () => {
@@ -270,9 +248,7 @@ test("옵시디언 보관은 HTTP 오류·세션 만료·커밋 실패를 숨기
   const after = bodyOf(app, "function afterObsidianSave(");
   assert.match(after, /j\.path/, "실제 저장 경로를 보여 주지 않습니다");
   assert.match(after, /j\.commit_error/, "커밋 실패 이유를 숨깁니다");
-  const save = bodyOf(app, "function saveWorkToObsidian(");
-  assert.match(save, /postObsidianSave\(/);
-  assert.match(save, /obsidianPath/, "저장 위치를 업무 카드에 남기지 않습니다");
+  assert.match(bodyOf(app, "function taskResultDoc("), /postObsidianSave\(|Result|Reply/);
 });
 
 test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 접두사로 작업함에 등록된다", () => {
@@ -334,7 +310,9 @@ test("대시보드 지시 대상 토글도 서브봇·3대장 릴레이를 고�
   assert.match(setOwner, /"servant"/);
   assert.match(setOwner, /"relay"/);
   const submit = bodyOf(app, "function submitText(");
-  assert.match(submit, /if \(taskOwner !== "jarvis"\)/, "자비스 외 대상이면 작업함으로 보내야 합니다");
+  assert.match(submit, /gcSendMessage\(text\)/, "자비스 대상이면 피클 대화로 접수해야 합니다");
+  assert.match(submit, /gcRelaySend\(text\)/, "릴레이 대상이면 릴레이 채팅방으로 접수해야 합니다");
+  assert.match(submit, /gcTab = "uwon"/, "우현 대상이면 우현 방으로 보내야 합니다");
   const issue = bodyOf(app, "function issueCommand(");
   assert.match(issue, /gcTaskPrefix\(kind\)/);
 });
