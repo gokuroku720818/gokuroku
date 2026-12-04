@@ -40,9 +40,10 @@ test("running 행은 취소할 수 없다고 화면이 먼저 구분한다", () 
   assert.match(blocked, /cancelRefusalAt\(t\)/, "워커의 거절 답도 같은 판정을 써야 합니다");
 
   const refusal = bodyOf(app, "function cancelRefusalAt(");
-  assert.match(refusal, /cancelRefused\[key\]/, "화면 기억도 워커가 접은 Id 키로 찾습니다");
+  assert.match(refusal, /cancelRefusedMemory\.at\(t && t\.Id\)/, "화면 기억도 워커가 접은 Id 키로 찾습니다");
   /* Round 35 — 거절은 5일 아카이브·목록 상한보다 오래(24시간) 기억하고 저장소에도 남긴다. */
-  assert.match(refusal, /CANCEL_REFUSED_TTL_MS/, "거절 기억은 목록 창보다 길게(24시간) 유지한다");
+  assert.match(app, /var CANCEL_REFUSED_TTL_MS = 24 \* 60 \* 60 \* 1000/, "거절 기억은 목록 창보다 길게(24시간) 유지한다");
+  assert.match(app, /persistedMemory\(CANCEL_REFUSED_KEY, \{\s*\n\s*ttlMs: CANCEL_REFUSED_TTL_MS/, "그 수명을 기억 객체에 넘긴다");
 
   /* 아코디언 — running/거절 행에는 취소 버튼을 만들지 않고 배지를 바꾼다. */
   const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
@@ -87,9 +88,9 @@ test("워커가 '이미 시작된 작업'으로 답하면 취소 기억을 버�
   assert.match(reply, /delete cancelRequested\[id\]/, "거절된 요청을 남기면 15분 동안 '취소 요청됨'이 돕니다");
   assert.match(reply, /cancelRefused\[id\] = Date.now\(\)/);
   assert.match(reply, /CANCEL_NOT_FOUND_RE/, "대상 행이 사라진 요청도 기억을 버려야 합니다");
-  /* Round 35 — 만료·과다 항목 정리는 저장까지 같이 하는 헬퍼 한 곳에서 한다. */
+  /* Round 38 — 만료·과다 항목 정리는 persistedMemory 한 곳에서 한다. */
   const prune = bodyOf(app, "function pruneCancelRefused(");
-  assert.match(prune, /delete cancelRefused\[id\]/, "거절 기억은 만료되면 정리한다");
+  assert.match(prune, /cancelRefusedMemory\.prune\(\)/, "거절 기억은 만료되면 정리한다");
   assert.match(reply, /pruneCancelRefused\(\)/, "목록을 읽을 때마다 만료 기억을 정리한다");
 
   assert.match(app, /var CANCEL_ROW_RE = \/\^\\\[서브봇\\\]\\s\*TASK_CANCEL\\s\*#\(\[0-9\]\+\)\//);

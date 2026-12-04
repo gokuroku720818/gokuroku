@@ -1435,15 +1435,20 @@
   var MERGE_TOMBSTONE_MAX = 200;
   function tombstoneKey(key) { return key + "-drop-v1"; }
   function readTombstones(key) { return readPersisted(tombstoneKey(key)); }
-  function writeTombstones(key, tombs) {
+  /* `ttlMs` 는 그 기억의 값 수명이다 — 지운 표식은 값이 살아 있을 수 있는 동안만 필요하므로
+     기억마다 같은 수명을 쓴다(값 15분짜리에 24시간 표식을 남기면 저장소만 낡은 표식으로 찬다). */
+  function writeTombstones(key, tombs, ttlMs) {
     /* 오래된 tombstone 은 버리고, 개수 상한 밖의 오래된 것부터 버린다 — 저장소가 무한히 늘지 않게. */
-    var cut = Date.now() - MERGE_TOMBSTONE_TTL_MS;
+    var cut = Date.now() - (Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS);
     var keys = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
     var out = {};
     for (var i = 0; i < keys.length && i < MERGE_TOMBSTONE_MAX; i++) {
       var at = Number(tombs[keys[i]]) || 0;
       if (at > cut) out[keys[i]] = at;
     }
+    /* 빈 표식은 만들지 않는다 — 지운 적 없는 기억(취소 거절)이 저장할 때마다 `…-drop-v1: {}`
+       를 남겨 저장소를 어지럽히던 잡음(Round 38). 다만 이미 있던 표식이 만료로 비면 지운다. */
+    if (!Object.keys(out).length && !localStorage.getItem(tombstoneKey(key))) return out;
     try { localStorage.setItem(tombstoneKey(key), JSON.stringify(out)); } catch (e) {}
     return out;
   }
@@ -1465,7 +1470,7 @@
     }
     return stamp;
   }
-  function mergePersisted(key, store, drop) {
+  function mergePersisted(key, store, drop, tombTtlMs) {
     var merged = {};
     var saved = readPersisted(key);
     Object.keys(saved).forEach(function (id) {
@@ -1489,52 +1494,89 @@
       /* 이미 남은 삭제 시각은 미루지 않는다 — 같은 drop 목록을 반복해 넘겨도 기억이 연장되지 않게. */
       if (!(Number(tombs[k]) > 0)) tombs[k] = now;
     });
-    writeTombstones(key, tombs);
+    writeTombstones(key, tombs, tombTtlMs);
     /* 합친 결과를 메모리에도 반영 — 다른 탭이 남긴 최신 값을 이 탭도 알게 된다. */
     Object.keys(store).forEach(function (id) { delete store[id]; });
     Object.keys(merged).forEach(function (id) { store[id] = merged[id]; });
     try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {}
     return store;
   }
+  /* ── 저장 기억 단일 추상화 (Round 38) ─────────────────────────────
+     세 기억(취소 요청·결과 대기·취소 거절)이 각자 읽기(수명 정리·tombstone 적용)·저장
+     (수명·개수 정리 → 다중 탭 병합)·삭제(drop 기록)·조회(만료 판정)를 손으로 반복했다.
+     규칙은 이 한 곳에서만 적고, 각 기억은 키와 수명(·개수 상한)만 준다. `ttlMs` 하나가
+     값의 수명과 tombstone 수명을 함께 정한다(위 writeTombstones 주석).
+     `store` 는 그대로 들고 쓰는 평범한 객체다 — 화면 코드는 예전처럼 `store[id] = at` 으로
+     읽고, 지울 때는 `forget`/`save([id])` 가 drop 을 남겨 다른 탭의 옛 값이 되살리지 않게 한다. */
+  function persistedMemory(key, opts) {
+    var o = opts || {};
+    var ttlMs = Number(o.ttlMs) || 0;
+    var max = Number(o.max) || 0;
+    var store = o.store || {};
+    var dropped = [];   /* 이 세션에서 지운 키 — 병합이 다른 탭의 옛 값으로 되살리지 않게 */
+    function alive(at) { return !!at && Date.now() - at <= ttlMs; }
+    /* 만료·과다 항목 정리 — 지웠으면 true(저장이 필요한 순간에만 쓴다). */
+    function prune() {
+      var changed = false;
+      Object.keys(store).forEach(function (id) {
+        if (!alive(Number(store[id]) || 0)) { delete store[id]; changed = true; }
+      });
+      if (max) {
+        var keys = Object.keys(store);
+        if (keys.length > max) {
+          keys.sort(function (a, b) { return Number(store[a]) - Number(store[b]); });
+          keys.slice(0, keys.length - max).forEach(function (id) { delete store[id]; changed = true; });
+        }
+      }
+      return changed;
+    }
+    /* 저장소 복원 — 수명 안의 값만, 키는 `007`·`7` 을 같은 행으로 접어, 다른 탭의 삭제를 따른다. */
+    function load() {
+      var saved = readPersisted(key), cut = Date.now() - ttlMs;
+      Object.keys(saved).forEach(function (id) {
+        var at = Number(saved[id]) || 0;
+        if (at > cut) store[taskIdKey(id)] = at;
+      });
+      applyTombstones(key, store);
+      /* 부팅 때 정리한 결과는 저장소에도 반영한다 — 저장 전까지 상한을 넘긴 채 두지 않는다. */
+      if (prune()) { try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {} }
+      return store;
+    }
+    function save(drop) {
+      (drop || []).forEach(function (id) {
+        var k = taskIdKey(id);
+        if (dropped.indexOf(k) < 0) dropped.push(k);
+      });
+      prune();
+      mergePersisted(key, store, dropped, ttlMs);
+      /* 병합은 다른 탭의 오래된 값도 다시 들여온다 — 상한은 마지막에 한 번 더 지킨다. */
+      if (prune()) { try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {} }
+      return store;
+    }
+    /* 다시 넣는 값 — tombstone 보다 늦은 시각을 써서 같은 밀리초에 지웠다 넣어도 살아난다. */
+    function remember(id, at) {
+      var k = taskIdKey(id);
+      store[k] = stampPastTombstones(key, k, at);
+      var pos = dropped.indexOf(k);
+      if (pos >= 0) dropped.splice(pos, 1);
+      return store[k];
+    }
+    /* 살아 있는 값의 시각, 만료면 지우고 0 — 화면은 그때부터 시트 상태를 그대로 믿는다. */
+    function at(id) {
+      var k = taskIdKey(id), stamp = k ? Number(store[k]) || 0 : 0;
+      if (!stamp) return 0;
+      if (!alive(stamp)) { delete store[k]; return 0; }
+      return stamp;
+    }
+    return { store: store, load: load, save: save, remember: remember, at: at, prune: prune };
+  }
   var cancelRequested = {};
-  try {
-    var savedCancel = readPersisted(CANCEL_KEY);
-    var cut = Date.now() - CANCEL_REQUEST_TTL_MS;
-    Object.keys(savedCancel).forEach(function (id) {
-      var at = Number(savedCancel[id]) || 0;
-      if (at > cut) cancelRequested[taskIdKey(id)] = at;
-    });
-    applyTombstones(CANCEL_KEY, cancelRequested);
-  } catch (e) { cancelRequested = {}; }
-  /* 이 세션에서 지운 취소 요청 키 — 병합이 다른 탭의 옛 값으로 되살리지 않게 한다.
-     같은 행을 다시 요청하면 기억을 새로 넣으면서 이 목록에서도 뺀다(rememberCancelRequest). */
-  var cancelRequestDropped = [];
-  function rememberCancelRequest(id) {
-    var key = taskIdKey(id);
-    cancelRequested[key] = stampPastTombstones(CANCEL_KEY, key);
-    var at = cancelRequestDropped.indexOf(key);
-    if (at >= 0) cancelRequestDropped.splice(at, 1);
-  }
-  function saveCancelRequested(drop) {
-    (drop || []).forEach(function (id) {
-      var key = taskIdKey(id);
-      if (cancelRequestDropped.indexOf(key) < 0) cancelRequestDropped.push(key);
-    });
-    /* 15분이 지난 기억은 합치기 전에 버린다 — 저장소가 무한히 늘지 않게. */
-    var cut = Date.now() - CANCEL_REQUEST_TTL_MS;
-    Object.keys(cancelRequested).forEach(function (id) {
-      if ((Number(cancelRequested[id]) || 0) <= cut) delete cancelRequested[id];
-    });
-    mergePersisted(CANCEL_KEY, cancelRequested, cancelRequestDropped);
-  }
+  var cancelMemory = persistedMemory(CANCEL_KEY, { ttlMs: CANCEL_REQUEST_TTL_MS, store: cancelRequested });
+  cancelMemory.load();
+  function rememberCancelRequest(id) { cancelMemory.remember(id); }
+  function saveCancelRequested(drop) { cancelMemory.save(drop); }
   /* 취소 요청 시각 — 15분이 지나면 지우고 0. 화면은 그때부터 시트 상태를 그대로 믿는다. */
-  function cancelRequestAt(id) {
-    var key = taskIdKey(id);
-    var at = key ? Number(cancelRequested[key]) || 0 : 0;
-    if (!at) return 0;
-    if (Date.now() - at >= CANCEL_REQUEST_TTL_MS) { delete cancelRequested[key]; return 0; }
-    return at;
-  }
+  function cancelRequestAt(id) { return cancelMemory.at(id); }
   function isCancelRequested(t) { return !!(t && cancelRequestAt(t.Id)); }
 
   /* ── 취소 거절 규약 (Round 33 → 34 단일화) ─────────────────────────
@@ -1563,38 +1605,12 @@
   var cancelRefused = {};
   /* 거절 기억 저장 — 메모리 전용이던 Round 34 까지는 새로고침 한 번이면 사라졌다. */
   var CANCEL_REFUSED_KEY = "jabis-office-cancel-refused-v1";
-  function saveCancelRefused() {
-    /* 다른 탭의 거절 기억을 먼저 합친 뒤 수명·개수 상한으로 정리해 쓴다. */
-    mergePersisted(CANCEL_REFUSED_KEY, cancelRefused);
-    if (pruneCancelRefused()) {
-      try { localStorage.setItem(CANCEL_REFUSED_KEY, JSON.stringify(cancelRefused)); } catch (e) {}
-    }
-  }
-  /* 만료·과다 항목 정리 — 지웠으면 true(저장이 필요한 순간에만 쓴다). */
-  function pruneCancelRefused() {
-    var cut = Date.now() - CANCEL_REFUSED_TTL_MS;
-    var changed = false;
-    Object.keys(cancelRefused).forEach(function (id) {
-      if (Number(cancelRefused[id]) <= cut) { delete cancelRefused[id]; changed = true; }
-    });
-    var keys = Object.keys(cancelRefused);
-    if (keys.length > CANCEL_REFUSED_MAX) {
-      keys.sort(function (a, b) { return Number(cancelRefused[a]) - Number(cancelRefused[b]); });
-      keys.slice(0, keys.length - CANCEL_REFUSED_MAX).forEach(function (id) { delete cancelRefused[id]; changed = true; });
-    }
-    return changed;
-  }
-  function loadCancelRefused() {
-    try {
-      var saved = JSON.parse(localStorage.getItem(CANCEL_REFUSED_KEY) || "{}");
-      var cut = Date.now() - CANCEL_REFUSED_TTL_MS;
-      Object.keys(saved || {}).forEach(function (id) {
-        var at = Number(saved[id]) || 0;
-        if (at > cut) cancelRefused[taskIdKey(id)] = at;
-      });
-    } catch (e) { cancelRefused = {}; }
-    if (pruneCancelRefused()) saveCancelRefused();
-  }
+  var cancelRefusedMemory = persistedMemory(CANCEL_REFUSED_KEY, {
+    ttlMs: CANCEL_REFUSED_TTL_MS, max: CANCEL_REFUSED_MAX, store: cancelRefused
+  });
+  function saveCancelRefused() { cancelRefusedMemory.save(); }
+  function pruneCancelRefused() { return cancelRefusedMemory.prune(); }
+  function loadCancelRefused() { cancelRefusedMemory.load(); }
   loadCancelRefused();
 
   /* 취소 회신이 '거절'인가 — 구조적 표식을 먼저 보고, 없으면 옛 문구를 읽는다. */
@@ -1603,13 +1619,7 @@
     return CANCEL_REFUSED_TOKEN_RE.test(value) || CANCEL_REFUSED_LEGACY_RE.test(value);
   }
   /* 거절을 기억한 시각 — 수명이 지나면 지우고 0(다시 시트 상태를 믿는다). */
-  function cancelRefusalAt(t) {
-    var key = taskIdKey(t && t.Id);
-    var at = key ? Number(cancelRefused[key]) || 0 : 0;
-    if (!at) return 0;
-    if (Date.now() - at >= CANCEL_REFUSED_TTL_MS) { delete cancelRefused[key]; return 0; }
-    return at;
-  }
+  function cancelRefusalAt(t) { return cancelRefusedMemory.at(t && t.Id); }
   /* 이 행에는 취소를 다시 보내지 않는다 — 이미 시작(running)했거나 워커가 거절했다.
      워커는 running 을 되돌리지 않으므로(Round 35) 뉴스·일반 카드 모두 running 을 막는다. */
   function cancelBlocked(t) {
@@ -1704,14 +1714,19 @@
      시트에 `진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ` 처럼 사람이 적은 표기가 오면 예전
      화면은 `running` 만 '중단 불가'로 읽어, 워커가 거절할 행에 취소 버튼을 다시 만들었다.
      NFKC 로 전각을 접고 공백·구두점을 지운 뒤 소문자로 별칭표에 접는다. 모르는 값은
-     소문자 원문을 남긴다 — 워커도 pending 이 아닌 값은 집지 않으므로 화면도 열지 않는다. */
+     소문자 원문을 남긴다 — 워커도 pending 이 아닌 값은 집지 않으므로 화면도 열지 않는다.
+     Round 38 — 표는 손으로 적지 않는다. 정본은 `scripts/status-aliases.mjs` 하나이고
+     이 블록은 `scripts/status-aliases-sync.mjs` 가 그 정본에서 찍어 낸다. 워커
+     (`pickup_logic.py`)도 같은 정본에서 찍으므로 두 표가 갈리면 테스트가 실패한다. */
+  /* @generated:status-aliases — 정본 scripts/status-aliases.mjs (scripts/status-aliases-sync.mjs 로 갱신) */
   var STATUS_ALIAS_GROUPS = {
     running: ["running", "inprogress", "processing", "executing", "started", "working", "진행중", "진행", "실행중", "처리중", "작업중", "시작됨"],
     done: ["done", "completed", "complete", "finished", "success", "succeeded", "완료", "완료됨", "끝남", "성공"],
     failed: ["failed", "fail", "error", "실패", "실패함", "오류"],
     canceled: ["canceled", "cancelled", "취소", "취소됨"],
-    pending: ["pending"]
+    pending: ["pending"],
   };
+  /* @end:status-aliases */
   var STATUS_ALIAS = (function () {
     var map = {};
     Object.keys(STATUS_ALIAS_GROUPS).forEach(function (key) {
@@ -7487,8 +7502,23 @@
     { key: "6m", label: "6개월", days: 180 },
     { key: "1y", label: "1년", days: 365 }
   ];
-  var newsAnalyses = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  var newsAnalyses = { loaded: false, loading: false, at: 0, retryAt: 0, items: [], error: "" };
   var NEWS_ANALYSIS_TTL_MS = 5 * 60 * 1000;
+  /* 결과 파일 재읽기 백오프 (Round 38) — 예전에는 실패해도 30초 뒤 다시 두드렸다. 429(백엔드
+     쿼터·프록시 제한)는 watch 와 같이 '일시적 몰림'으로 구분해 한 번에 8배(240초)로 물러난다.
+     실패가 이어지면 2배씩 늘고 최대 10분, 성공하면 30초로 돌아온다. */
+  var newsAnalysesFails = 0;
+  function newsAnalysesRetryDelay() {
+    return Math.min(NEWS_WATCH_MAX_MS, NEWS_WATCH_BASE_MS * Math.pow(2, Math.min(newsAnalysesFails, 5)));
+  }
+  function noteNewsAnalyses(ok, status) {
+    if (ok) { newsAnalysesFails = 0; newsAnalyses.retryAt = 0; return 0; }
+    newsAnalysesFails = Math.min(newsAnalysesFails + 1, 5);
+    if (Number(status) === 429) newsAnalysesFails = Math.max(newsAnalysesFails, 3);
+    var delay = newsAnalysesRetryDelay();
+    newsAnalyses.retryAt = Date.now() + delay;
+    return delay;
+  }
   /* 접수 직후 시트 목록이 도착하기 전의 기억 — 같은 기간을 연달아 눌러도 행이 두 개 생기지 않는다. */
   var newsRequested = {};
   /* 최근에 취소가 반영된 기간 — "취소됨"을 알리고 같은 기간 재접수를 막지 않는다. */
@@ -7681,18 +7711,24 @@
   function loadNewsAnalyses(force) {
     if (!isUnlocked()) return;
     if (newsAnalyses.loading) return;
+    /* 백오프 중이면 강제 재읽기도 기다린다 — 429 뒤 결과 단계가 몰아쳐도 서버를 다시 두드리지 않는다. */
+    if (newsAnalyses.retryAt && Date.now() < newsAnalyses.retryAt) return;
     if (!force && newsAnalyses.at && Date.now() - newsAnalyses.at < NEWS_ANALYSIS_TTL_MS) return;
     newsAnalyses.loading = true;
     newsAnalyses.error = "";
     paintNewsAnalyses();
     var headers = {};
     officeAuthHeaders(headers);
-    fetchWithTimeout(dashApiUrl() + "/api/office/news-analyses", { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    return fetchWithTimeout(dashApiUrl() + "/api/office/news-analyses", { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
+      .then(function (r) {
+        if (!r.ok) { var err = new Error("HTTP " + r.status); err.status = r.status; throw err; }  /* 429 를 상태까지 남긴다 */
+        return r.json();
+      })
       .then(function (j) {
         newsAnalyses.loading = false;
         if (j && j.ok === true && Array.isArray(j.items)) {
           newsAnalyses.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
+          noteNewsAnalyses(true);
           newsAnalyses.items = j.items;
           newsAnalyses.updated_at = String(j.updated_at || "");
           newsAnalyses.loaded = true;
@@ -7712,15 +7748,17 @@
           });
           if (finishedAwaiting.length) saveNewsAwaiting(finishedAwaiting);
         } else {
-          newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + 30000;  /* 30초 뒤 재시도 */
+          /* 형식이 다른 응답도 실패다 — 같은 백오프 축으로 물러난다. */
+          newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + noteNewsAnalyses(false, 0);
           newsAnalyses.error = "load";
         }
         paintNewsAnalyses();
       })
-      .catch(function () {
+      .catch(function (err) {
         newsAnalyses.loading = false;
-        newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + 30000;
+        newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + noteNewsAnalyses(false, err && err.status);
         newsAnalyses.error = "load";
+        if (Number(err && err.status) === 429) addLive("뉴스 결과 확인 지연 · 잠시 뒤 다시 시도합니다", "warn");
         paintNewsAnalyses();
       });
   }
@@ -7828,36 +7866,14 @@
      새로고침하면 자동 재읽기가 사라지고 수동 새로고침만 남았다. 저장소에도 남겨 부팅 때
      되살리고, 잠금 해제 뒤 `rearmNewsSync()` 가 결과 단계표를 다시 건다. */
   var NEWS_AWAITING_KEY = "jabis-office-news-awaiting-v1";
-  var newsAwaitDropped = [];   /* 이 세션에서 지운 기간 — 병합이 옛 값을 되살리지 않게 */
-  function saveNewsAwaiting(drop) {
-    (drop || []).forEach(function (key) {
-      if (newsAwaitDropped.indexOf(key) < 0) newsAwaitDropped.push(key);
-    });
-    var cut = Date.now() - NEWS_RESULT_WAIT_MS;
-    Object.keys(newsAwaiting).forEach(function (key) {
-      if ((Number(newsAwaiting[key]) || 0) <= cut) delete newsAwaiting[key];
-    });
-    mergePersisted(NEWS_AWAITING_KEY, newsAwaiting, newsAwaitDropped);
-  }
-  function loadNewsAwaiting() {
-    var cut = Date.now() - NEWS_RESULT_WAIT_MS;
-    var saved = readPersisted(NEWS_AWAITING_KEY);
-    Object.keys(saved).forEach(function (key) {
-      var at = Number(saved[key]) || 0;
-      /* 기간 목록(`NEWS_PERIODS`)을 보지 않는다 — 선언 위치가 바뀌어도 조용히 0건이 되지 않게.
-         모르는 키는 화면 버튼이 조회하지 않고 TTL 로 스스로 사라진다(Round 37). */
-      if (at > cut) newsAwaiting[key] = at;
-    });
-    applyTombstones(NEWS_AWAITING_KEY, newsAwaiting);
-  }
+  var newsAwaiting = {};
+  var newsAwaitingMemory = persistedMemory(NEWS_AWAITING_KEY, { ttlMs: NEWS_RESULT_WAIT_MS, store: newsAwaiting });
+  /* 이 세션에서 지운 기간 — `saveNewsAwaiting([기간])` 이 병합에 drop 으로 넘긴다. */
+  function saveNewsAwaiting(drop) { newsAwaitingMemory.save(drop); }
+  function loadNewsAwaiting() { newsAwaitingMemory.load(); }
   loadNewsAwaiting();
 
-  function newsAwaitingResult(key) {
-    var at = Number(newsAwaiting[key]) || 0;
-    if (!at) return 0;
-    if (Date.now() - at > NEWS_RESULT_WAIT_MS) { delete newsAwaiting[key]; saveNewsAwaiting([key]); return 0; }
-    return at;
-  }
+  function newsAwaitingResult(key) { return newsAwaitingMemory.at(key); }
   /* 가장 이른 일정으로 타이머 하나만 다시 건다 — 일정이 없으면 타이머도 없다. */
   function armNewsSync() {
     var next = 0;
@@ -7916,6 +7932,8 @@
     if (!isUnlocked()) return;
     /* 네트워크 복구·잠금 해제·탭 복귀는 폴링 실패를 씻을 기회다 — 기본 30초 간격으로 돌아간다. */
     newsWatchFails = 0;
+    newsAnalysesFails = 0;
+    newsAnalyses.retryAt = 0;
     var awaiting = false;
     Object.keys(newsAwaiting).forEach(function (key) { if (newsAwaitingResult(key)) awaiting = true; });
     var waitingCancel = newsHasWaitingCancel();
@@ -7930,11 +7948,7 @@
   }
   function scheduleNewsResultSync(periods) {
     (periods || []).forEach(function (key) {
-      if (key && newsPeriodMeta(key)) {
-        newsAwaiting[key] = stampPastTombstones(NEWS_AWAITING_KEY, key);
-        var dropped = newsAwaitDropped.indexOf(key);
-        if (dropped >= 0) newsAwaitDropped.splice(dropped, 1);   /* 다시 기다리는 기간 — 지운 기록을 푼다 */
-      }
+      if (key && newsPeriodMeta(key)) newsAwaitingMemory.remember(key);   /* 다시 기다리는 기간 — 지운 기록도 푼다 */
     });
     if (!periods || !periods.length) return;
     saveNewsAwaiting();

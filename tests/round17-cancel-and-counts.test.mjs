@@ -39,6 +39,13 @@ function makeCancel(desired) {
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
     /* Round 34 — 취소 거절('중단 불가') 판정은 모든 카드가 같은 헬퍼를 쓴다. */
     "var cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
+    /* Round 38 — 기억 판정은 persistedMemory 가 맡는다(엔진은 round38 테스트가 고정). 여기서는 읽기 대역만 둔다. */
+    "var cancelMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRequested[k]) || 0; "
+    + "if (!at) return 0; if (Date.now() - at >= CANCEL_STATE_TTL_MS) { delete cancelRequested[k]; return 0; } return at; }, "
+    + "remember: function (id) { cancelRequested[taskIdKey(id)] = Date.now(); }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
+    "var cancelRefusedMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRefused[k]) || 0; "
+    + "if (!at) return 0; if (Date.now() - at >= CANCEL_REFUSED_TTL_MS) { delete cancelRefused[k]; return 0; } return at; }, "
+    + "remember: function (id) { cancelRefused[taskIdKey(id)] = Date.now(); }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
     statusHelpers + "\n" +
     ["cellText", "scalarCell", "esc", "taskOpenState", "rowKeyHTML", "taskIdKey", "cancelRefusalAt", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
@@ -96,7 +103,13 @@ test("취소 확인(두 번째 누름)은 버튼이 스스로 정한 문구로 �
 function makeCancelTask(status) {
   const calls = { posts: [], toasts: [], live: [], saved: 0, rendered: 0 };
   const source =
-    "var cancelRequested = {};\nvar cancelRequestDropped = [];\nvar cancelRefused = {};\nvar CANCEL_KEY = \"jabis-office-task-cancel-v1\";\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
+    "var cancelRequested = {};\nvar cancelRefused = {};\nvar CANCEL_KEY = \"jabis-office-task-cancel-v1\";\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
+    "var cancelMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRequested[k]) || 0; "
+    + "if (!at) return 0; if (Date.now() - at >= CANCEL_STATE_TTL_MS) { delete cancelRequested[k]; return 0; } return at; }, "
+    + "remember: function (id) { cancelRequested[taskIdKey(id)] = Date.now(); }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
+    "var cancelRefusedMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRefused[k]) || 0; "
+    + "if (!at) return 0; if (Date.now() - at >= CANCEL_REFUSED_TTL_MS) { delete cancelRefused[k]; return 0; } return at; }, "
+    + "remember: function (id) { cancelRefused[taskIdKey(id)] = Date.now(); }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
     "var tasks = [{ Id: \"7\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"0~7~\" },\n" +
     "  { Id: \"8\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"1~8~\" },\n" +
     "  { Id: \"9\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"2~9~\" }];\n" +

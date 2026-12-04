@@ -174,7 +174,7 @@ test("깨진 저장 값(배열·문자열·NaN)이 병합을 죽이지 않는다
 function loadAwaiting(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 영속화 블록을 찾지 못했습니다");
-  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n");
+  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n");
   const api = new Function(
     "localStorage", "Date", "taskIdKey", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
     helpers + "\nvar newsAwaiting = {};\n" + block[0] + "\n" + extractFn("newsAwaitingResult") +
@@ -226,7 +226,7 @@ test("기간 분석 요청은 그 기간의 결과 대기 기억을 지우고 �
   const request = bodyOf(app, "function requestNewsAnalysis(");
   assert.match(request, /delete newsAwaiting\[p\.key\][\s\S]{0,80}saveNewsAwaiting\(\[p\.key\]\)/);
   const schedule = bodyOf(app, "function scheduleNewsResultSync(");
-  assert.match(schedule, /newsAwaiting\[key\] = stampPastTombstones\(NEWS_AWAITING_KEY, key\)/);
+  assert.match(schedule, /newsAwaitingMemory\.remember\(key\)/);
   assert.match(schedule, /saveNewsAwaiting\(\)/);
   assert.match(app, /\n  loadNewsAwaiting\(\);/);
 });
