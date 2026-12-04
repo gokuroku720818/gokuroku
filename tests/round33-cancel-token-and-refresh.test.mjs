@@ -50,9 +50,9 @@ function extractFn(name) {
 }
 
 function loadRefusalDetector() {
-  const block = app.match(/var NEWS_CANCEL_REFUSED_TOKEN =[\s\S]*?var NEWS_CANCEL_ROW_RE =[^\n]*\n/);
+  const block = app.match(/var CANCEL_REFUSED_TOKEN =[\s\S]*?var CANCEL_ROW_RE =[^\n]*\n/);
   assert.ok(block, "취소 거절 상수 블록을 찾지 못했습니다");
-  return new Function(block[0] + extractFn("newsCancelRefusedText") + "\nreturn newsCancelRefusedText;")();
+  return new Function(block[0] + extractFn("cancelRefusedText") + "\nreturn cancelRefusedText;")();
 }
 
 test("취소 거절은 토큰을 먼저 읽고, 옛 한국어 문구는 폴백으로만 읽는다", () => {
@@ -111,7 +111,7 @@ test("워커 회신의 접힌 Id(#007→#7)를 화면 기억과 맞춘다", () =
 
   /* 카운트다운 화면(newsCancelWait)도 같은 키를 쓴다 — 원문 007 로만 찾으면 0분이 된다. */
   assert.match(bodyOf(app, "function newsCancelWait("), /cancelRequestAt\(t && t\.Id\)/);
-  assert.match(bodyOf(app, "function reconcileNewsCancelReplies("), /taskIdKey\(m\[1\]\)/);
+  assert.match(bodyOf(app, "function reconcileCancelReplies("), /taskIdKey\(m\[1\]\)/);
 });
 
 test("분석 완료를 감지하면 결과 파일을 스스로 다시 읽는다", () => {
@@ -121,8 +121,12 @@ test("분석 완료를 감지하면 결과 파일을 스스로 다시 읽는다"
   assert.match(apply, /scheduleNewsResultSync\(finishedNews\)/);
 
   const sync = bodyOf(app, "function scheduleNewsResultSync(");
-  assert.match(sync, /loadNewsAnalyses\(true\)/, "캐시(5분)를 무시하고 실제 결과를 확인해야 합니다");
-  assert.match(sync, /NEWS_RESULT_SYNC_STEPS/);
+  assert.match(sync, /newsAwaiting\[key\] = Date.now\(\)/, "결과 도착 전까지 '결과 확인 중'으로 보여 준다");
+  assert.match(sync, /newsScheduleSync\("result"\)/, "결과 확인도 같은 동기화 일정표를 쓴다");
+  /* 실제 결과 읽기는 그 일정표를 처리하는 runNewsSync 가 한다(캐시 5분 무시). */
+  const run = bodyOf(app, "function runNewsSync(");
+  assert.match(run, /if \(wantResult\) loadNewsAnalyses\(true\)/);
+  assert.match(app, /result: \[4000, 15000, 45000, 120000, 300000\]/);
 
   const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
   assert.match(acc, /newsAwaitingResult\(p\.key\)/);

@@ -627,7 +627,10 @@ html[data-theme="light"] .task-row { background: #f6f9fe; }
 }
 .tr-cancel:hover, .tr-cancel.armed { background: rgba(255, 120, 120, .22); border-color: rgba(255, 120, 120, .6); }
 .tr-cancel[disabled] { opacity: .6; cursor: default; }
+/* 워커가 중단 불가로 답한 행 — 버튼 대신 남는 표식(누를 수 없다). */
+.tr-cancel.is-blocked { border-style: dashed; background: transparent; color: var(--muted-2); font-weight: 700; }
 html[data-theme="light"] .tr-cancel { color: #a12b2b; background: #fdeeee; border-color: #f0bfbf; }
+html[data-theme="light"] .tr-cancel.is-blocked { color: #6a7280; background: transparent; border-color: #cfd6df; }
 .tr-body { flex: 1 1 auto; min-width: 0; display: block; }
 .tr-title {
   display: block; font-size: 11.5px; line-height: 1.45; color: #dbe8f6;
