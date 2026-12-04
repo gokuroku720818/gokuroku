@@ -4767,19 +4767,19 @@
 
   var RULES = [
     {
-      agent: "care", room: "lounge",
+      agent: "jarvis", room: "ceo",
       test: /커피|쉬어|쉬자|휴식|힘들|피곤|숨|산책|간식|점심|저녁|밥|충전|컨디션/,
-      label: "휴식·컨디션 케어", workBubble: "☕ 휴식중",
+      label: "휴식·컨디션 정리", workBubble: "☕ 잠깐 정리",
       reply: "잠깐 쉬고 올게요 ☕"
     },
     {
-      agent: "comms", room: "comms",
+      agent: "jarvis", room: "ceo",
       test: /일정|스케줄|캘린더|달력|학사|공지|학교|행정|세금|민원|서류|출석|전화|약속|예약|정산/,
       label: "일정·통신 정리", workBubble: "📅 일정정리",
       reply: "오늘 일정 3건, 내일 1건으로 정리해 뒀어요"
     },
     {
-      agent: "research", room: "research",
+      agent: "jarvis", room: "ceo",
       test: /증시|주가|브리핑|시장|반도체|메모리|리서치|조사|블로그|노출|검색|유튜브|쇼츠|콘텐츠|분석|점검|자료/,
       label: "자료조사 · 점검", workBubble: "💻 조사중",
       reply: "확인해서 시트에 정리해 뒀습니다"
@@ -6047,7 +6047,7 @@
   }
 
   /* 지시가 들어갈 작업함 방 — 🔄 릴레이는 반드시 `Room=relay` 로 보낸다.
-     키워드 방(ceo/research/…)으로 보내면 [릴레이] 접두사만 남아 옛 3단계 흐름으로 읽히고
+     키워드 방(대표실/…)으로 보내면 [릴레이] 접두사만 남아 옛 3단계 흐름으로 읽히고
      우현봇(1단계)이 집지 않는다. 나머지 담당은 기존 방 규칙 그대로. */
   function taskPostRoom(kind, roomId) {
     if (kind === "relay") return RELAY_ROOM;
