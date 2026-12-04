@@ -2658,7 +2658,7 @@
   }
 
   /* 행 고유 키 — 시트를 복사·붙여넣기 해 Id 가 겹쳐도, 버튼이 가리키는 행을 하나로 고정한다.
-     Id 만으로 찾으면 findTaskById 가 목록의 첫 행을 열어 사용자가 누른 행과 다른 내용이 보인다.
+     Id 만으로 찾으면 목록의 첫 행이 열려 사용자가 누른 행과 다른 내용이 보인다.
      앞의 위치(index)가 키를 유일하게 만들고, Id·CreatedAt 은 화면에서 읽을 때 알아보기 위한 표시다. */
   function taskRowKey(t, i) {
     return String(i) + "~" + String((t && t.Id) || "") + "~" + String((t && t.CreatedAt) || "");
@@ -2983,14 +2983,13 @@
         el.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          openTaskDetail(el.getAttribute("data-task-open"), el.getAttribute("data-task-key"));
+          openTaskDetail(el.getAttribute("data-task-key"));
         });
       })(openers[o]);
     }
     var rows = root.querySelectorAll("[data-task]");
     for (var i = 0; i < rows.length; i++) {
       (function (el) {
-        var id = el.getAttribute("data-task");
         var key = el.getAttribute("data-task-key");
         /* 카드 전체를 눌러 상세를 여는 핸들러 — 카드 안의 버튼·접기/펼치기·링크는
            그 요소의 일이다(예: 릴레이 스레드의 '결과 전문 보기'). 여기서 같이 받으면
@@ -3001,7 +3000,7 @@
              아무것도 하지 않고 빠져나간 뒤, 카드 본문일 때만 기본 동작을 막는다. */
           if (t && t.closest && t.closest("button, a, summary, details, input, textarea, select, label")) return;
           if (ev) ev.preventDefault();
-          openTaskDetail(id, key);
+          openTaskDetail(key);
         };
         el.addEventListener("click", open);
         el.addEventListener("keydown", function (ev) {
@@ -3063,20 +3062,13 @@
   var taskModalTask = null;
   var taskSavedPaths = {};
 
-  function findTaskById(id) {
-    for (var i = 0; i < tasks.length; i++) if (String(tasks[i].Id) === String(id)) return tasks[i];
-    return null;
-  }
-
-  /* 버튼이 들고 있는 행 키로 정확한 행을 찾는다. 키가 있는데 목록에서 사라졌으면 Id 로
-     넘어가지 않고 null — 겹친 Id 의 다른 사본이 열리면 안 된다. 키가 없는 옛 화면만 Id 로 찾는다. */
-  function findTaskRow(key, id) {
+  /* 버튼이 들고 있는 행 키로 정확한 행을 찾는다. 목록에서 사라졌으면 null — Id 로
+     넘어가지 않는다(겹친 Id 의 다른 사본이 열리면 안 된다). 키 없는 행은 열지 않는다. */
+  function findTaskRow(key) {
     var k = key == null ? "" : String(key);
-    if (k) {
-      for (var i = 0; i < tasks.length; i++) if (String(tasks[i].__k) === k) return tasks[i];
-      return null;
-    }
-    return findTaskById(id);
+    if (!k) return null;
+    for (var i = 0; i < tasks.length; i++) if (String(tasks[i].__k) === k) return tasks[i];
+    return null;
   }
 
   function rowKeyHTML(t) { return ' data-task-key="' + esc((t && t.__k) || "") + '"'; }
@@ -3208,7 +3200,7 @@
         b.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          copyTaskResult(findTaskRow(b.getAttribute("data-task-key"), b.getAttribute("data-task-copy")), b);
+          copyTaskResult(findTaskRow(b.getAttribute("data-task-key")), b);
         });
       })(copiers[i]);
     }
@@ -3218,7 +3210,7 @@
         b.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          uploadTaskToObsidian(findTaskRow(b.getAttribute("data-task-key"), b.getAttribute("data-task-save")), b);
+          uploadTaskToObsidian(findTaskRow(b.getAttribute("data-task-key")), b);
         });
       })(savers[j]);
     }
@@ -3260,7 +3252,7 @@
   }
 
   function cancelTask(id, key, btn) {
-    var t = findTaskRow(key, id);
+    var t = findTaskRow(key);
     if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요"); return; }
     var state = taskOpenState(t);
     if (!state) {
@@ -3287,8 +3279,8 @@
     });
   }
 
-  function openTaskDetail(id, key) {
-    var t = findTaskRow(key, id);
+  function openTaskDetail(key) {
+    var t = findTaskRow(key);
     if (!t || !taskModal) return;
     var st = document.getElementById("tm-status");
     st.textContent = statusLabel(t.Status);
@@ -5902,18 +5894,8 @@
 
   function bindObsidianFeed(root) {
     if (!root) return;
-    bindTaskResultActions(root);
-    bindTaskCancel(root);
-    var openers = root.querySelectorAll("[data-task-open]");
-    for (var o = 0; o < openers.length; o++) {
-      (function (el) {
-        el.addEventListener("click", function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          openTaskDetail(el.getAttribute("data-task-open"), el.getAttribute("data-task-key"));
-        });
-      })(openers[o]);
-    }
+    /* 피드의 작업 카드도 패널과 같은 바인더를 쓴다(열기·복사·취소·업로드 한 벌). */
+    bindTaskRows(root);
     var chips = root.querySelectorAll("[data-obs-copy]");
     for (var i = 0; i < chips.length; i++) {
       (function (b) {
@@ -7035,6 +7017,7 @@
   var memos = { loaded: false, loading: false, at: 0, items: [], hidden: [], pending: false, error: "", saving: false };
   var openTaskRows = [];
   var memoEditId = "";
+  var memoFormRefs = null;
 
   function openMemosLocalRead() {
     try {
@@ -7100,7 +7083,7 @@
       .then(function (j) {
         memos.loading = false;
         var flush = !!(local && local.pending);
-        if (!applyMemosPayload(j)) { memos.error = "load"; paintOpenTasks(openTaskRows); paintOpenCount(); return; }
+        if (!applyMemosPayload(j)) { memos.error = "load"; paintOpenMemos(); return; }
         /* 기기에만 있던 변경을 서버로 올린다 — 응답이 오면 그 값이 최종이다. */
         if (flush && local) {
           return memosPost({ op: "replace", items: local.items, hidden_threads: local.hidden })
@@ -7108,7 +7091,7 @@
             .catch(function () { memos.pending = true; openMemosLocalWrite(); });
         }
       })
-      .then(function () { paintOpenTasks(openTaskRows); paintOpenCount(); })
+      .then(function () { paintOpenMemos(); })
       .catch(function () {
         memos.loading = false;
         memos.error = "load";
@@ -7118,8 +7101,7 @@
           memos.pending = local.pending;
           memos.loaded = true;
         }
-        paintOpenTasks(openTaskRows);
-        paintOpenCount();
+        paintOpenMemos();
       });
   }
 
@@ -7128,8 +7110,7 @@
     if (memos.saving) return;
     memos.saving = true;
     if (localChange) { localChange(); openMemosLocalWrite(); }
-    paintOpenTasks(openTaskRows);
-    paintOpenCount();
+    paintOpenMemos();
     memosPost(body).then(function (j) {
       memos.saving = false;
       /* 앞서 기기에만 저장한 변경(pending)이 남아 있으면, 방금 저장한 한 건만 반영하면
@@ -7138,28 +7119,24 @@
         return memosPost({ op: "replace", items: memos.items, hidden_threads: memos.hidden })
           .then(function (saved) {
             applyMemosPayload(saved);
-            paintOpenTasks(openTaskRows);
-            paintOpenCount();
+            paintOpenMemos();
             if (okText) pushToast(okText);
           })
           .catch(function () {
             memos.pending = true;
             openMemosLocalWrite();
-            paintOpenTasks(openTaskRows);
-            paintOpenCount();
+            paintOpenMemos();
             if (okText) pushToast(okText + " (기기에만 저장됨)");
           });
       }
       applyMemosPayload(j);
-      paintOpenTasks(openTaskRows);
-      paintOpenCount();
+      paintOpenMemos();
       if (okText) pushToast(okText);
     }).catch(function (err) {
       memos.saving = false;
       memos.pending = true;
       openMemosLocalWrite();
-      paintOpenTasks(openTaskRows);
-      paintOpenCount();
+      paintOpenMemos();
       pushToast("기기에 저장했어요 · 서버에 못 보냈습니다(" + String((err && err.message) || "연결").slice(0, 60) + ")");
     });
   }
@@ -7212,6 +7189,9 @@
     (memos.hidden || []).forEach(function (k) { hidden[k] = 1; });
     return (Array.isArray(rows) ? rows : []).filter(function (row) { return row && !hidden[threadKey(row)]; });
   }
+
+  /* 메모·열린 일 두 목록은 늘 함께 바뀐다 — 다시 그리기 한 쌍을 한 이름으로. */
+  function paintOpenMemos() { paintOpenTasks(openTaskRows); paintOpenCount(); }
 
   function paintOpenCount() {
     var visible = visibleOpenRows(openTaskRows);
@@ -7271,41 +7251,44 @@
     });
   }
 
+  function memoFormEls() {
+    if (memoFormRefs && memoFormRefs.form && memoFormRefs.form.isConnected) return memoFormRefs;
+    var form = document.getElementById("dash-memo-form");
+    if (!form) { memoFormRefs = null; return null; }
+    memoFormRefs = {
+      form: form,
+      title: document.getElementById("dash-memo-title"),
+      body: document.getElementById("dash-memo-body")
+    };
+    return memoFormRefs;
+  }
+
+  /* 메모 폼 열기 — 수정할 메모(row)가 없으면 새 메모. DOM 조회는 memoFormEls 한 곳만 한다. */
+  function showMemoForm(row) {
+    var els = memoFormEls();
+    if (!els || !els.title || !els.body) return;
+    memoEditId = row ? String(row.id) : "";
+    els.title.value = row ? String(row.title || "") : "";
+    els.body.value = row ? String(row.memo || "") : "";
+    els.form.hidden = false;
+    els.title.focus();
+  }
+
   function beginMemoEdit(id) {
     var row = null;
     memos.items.forEach(function (m) { if (String(m.id) === String(id)) row = m; });
-    if (!row) return;
-    memoEditId = String(id);
-    var form = document.getElementById("dash-memo-form");
-    var title = document.getElementById("dash-memo-title");
-    var body = document.getElementById("dash-memo-body");
-    if (!form || !title || !body) return;
-    title.value = row.title || "";
-    body.value = row.memo || "";
-    form.hidden = false;
-    title.focus();
+    if (row) showMemoForm(row);
   }
 
-  function beginMemoAdd() {
-    memoEditId = "";
-    var form = document.getElementById("dash-memo-form");
-    var title = document.getElementById("dash-memo-title");
-    var body = document.getElementById("dash-memo-body");
-    if (!form || !title || !body) return;
-    title.value = "";
-    body.value = "";
-    form.hidden = false;
-    title.focus();
-  }
+  function beginMemoAdd() { showMemoForm(null); }
 
   function closeMemoForm() {
     memoEditId = "";
-    var form = document.getElementById("dash-memo-form");
-    var title = document.getElementById("dash-memo-title");
-    var body = document.getElementById("dash-memo-body");
-    if (form) form.hidden = true;
-    if (title) title.value = "";
-    if (body) body.value = "";
+    var els = memoFormEls();
+    if (!els) return;
+    els.form.hidden = true;
+    if (els.title) els.title.value = "";
+    if (els.body) els.body.value = "";
   }
 
   (function bindMemos() {
@@ -7315,8 +7298,9 @@
     if (form) form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       if (!isUnlocked()) { pushToast("로그인 후 메모를 저장할 수 있습니다."); return; }
-      var title = (document.getElementById("dash-memo-title") || {}).value || "";
-      var body = (document.getElementById("dash-memo-body") || {}).value || "";
+      var els = memoFormEls();
+      var title = (els && els.title ? els.title.value : "");
+      var body = (els && els.body ? els.body.value : "");
       var ok = memoEditId ? updateMemo(memoEditId, title, body) : addMemo(title, body);
       if (ok) closeMemoForm();
     });

@@ -56,22 +56,23 @@ test("taskRowKey 는 Id·CreatedAt 이 같아도 위치로 행을 가른다", ()
 test("applyTasksPayload 가 모든 행에 __k 를 붙이고 액션은 그 키를 읽는다", () => {
   assert.match(app, /tasks = incoming\.map\(cleanTaskRow\)\.filter\(Boolean\);/);
   assert.match(app, /tasks\.forEach\(function \(t, i\) \{ t\.__k = taskRowKey\(t, i\); \}\);/);
-  /* 버튼 → 행 찾기는 findTaskById(첫 행) 가 아니라 findTaskRow(키) 여야 한다. */
-  assert.match(app, /copyTaskResult\(findTaskRow\(b\.getAttribute\("data-task-key"\), b\.getAttribute\("data-task-copy"\)\), b\)/);
-  assert.match(app, /uploadTaskToObsidian\(findTaskRow\(b\.getAttribute\("data-task-key"\), b\.getAttribute\("data-task-save"\)\), b\)/);
-  assert.match(app, /openTaskDetail\(el\.getAttribute\("data-task-open"\), el\.getAttribute\("data-task-key"\)\)/);
+  /* 버튼 → 행 찾기는 Id 첫 행이 아니라 행 고유 키(findTaskRow) 하나로만 한다. */
+  assert.match(app, /copyTaskResult\(findTaskRow\(b\.getAttribute\("data-task-key"\)\), b\)/);
+  assert.match(app, /uploadTaskToObsidian\(findTaskRow\(b\.getAttribute\("data-task-key"\)\), b\)/);
+  assert.match(app, /openTaskDetail\(el\.getAttribute\("data-task-key"\)\)/);
   assert.match(app, /cancelTask\(id, key, b\)/);
   assert.equal(/copyTaskResult\(findTaskById\(/.test(app), false, "결과물 복사가 Id 첫 행으로 돌아가면 안 됩니다");
   assert.equal(/uploadTaskToObsidian\(findTaskById\(/.test(app), false);
   assert.equal(/openTaskDetail\(id\);/.test(app), false, "모달이 키 없이 Id 만으로 열리면 안 됩니다");
 });
 
-test("findTaskRow 는 키가 사라졌으면 Id 로 대신 찾지 않는다", () => {
+test("findTaskRow 는 키 하나로만 찾고, 키가 없거나 사라졌으면 Id 로 대신 찾지 않는다", () => {
   const body = extractFn("findTaskRow");
+  assert.match(body, /function findTaskRow\(key\)/, "행 신원은 data-task-key 하나뿐입니다");
   assert.match(body, /if \(String\(tasks\[i\]\.__k\) === k\) return tasks\[i\];/);
-  assert.match(body, /return null;/, "키가 있는데 없으면 null 이어야 합니다");
-  const keyedReturnNull = /if \(k\) \{[\s\S]*?return null;\s*\}/.test(body);
-  assert.ok(keyedReturnNull, "키 분기에서 Id 로 넘어가면 겹친 Id 의 다른 사본이 열립니다");
+  assert.equal(/findTaskById/.test(app), false, "죽은 Id 폴백은 남지 않습니다");
+  assert.equal(/if \(k\) \{/.test(body), false, "키가 있을 때만 찾는 분기를 두지 않습니다");
+  assert.match(body, /if \(!k\) return null;/, "키 없는 행은 열지 않습니다");
 });
 
 /* ── 2. 뉴스 기간별 최신 선택 — 시간대 ─────────────────────────────── */
