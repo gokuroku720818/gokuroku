@@ -65,3 +65,27 @@ test("결과는 오피스 세션으로 /api/office/news-analyses 에서 5분 캐
   assert.match(css, /\.news-acc\s*\{/);
   assert.match(css, /\.news-acc\[open\] summary::before/);
 });
+
+test("기간별 아코디언의 빈 데이터·긴 제목 에지 케이스", () => {
+  const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
+  /* 결과가 없어도 다섯 기간이 모두 보이고, 각 칸에 요청 버튼이 있다(빈 화면 금지) */
+  assert.match(acc, /결과 없음/);
+  assert.match(acc, /data-news-period=/);
+  assert.match(acc, /분석 요청/);
+  /* 요청만 접수된 상태는 Id 를 보여 주고 결과를 기다리게 한다 */
+  assert.match(acc, /pendingNewsRequest/);
+  assert.match(acc, /작업함에 접수했어요/);
+  /* 서버가 준 제목은 한 줄로 자른다(아주 긴 제목이 요약줄을 밀지 않게) */
+  assert.match(acc, /news-acc-title/);
+  assert.match(css, /\.news-acc-title\{[^}]*text-overflow:ellipsis/);
+  /* 접힌 아코디언은 본문을 그리지 않는다(details) */
+  assert.match(acc, /<details class="news-acc"/);
+});
+
+test("주간 인텔리전스(이번 주 뉴스가 말하는 것)는 화면·코드에서 완전히 걷어 냈다", () => {
+  assert.doesNotMatch(html, /news-weekly|WEEKLY INTELLIGENCE|이번 주 뉴스가 말하는 것/);
+  assert.doesNotMatch(app, /generateWeeklyNewsDigest|renderWeeklyStats|restoreWeeklyResult|newsWeekKey|WEEKLY_TIMEOUT_MS/);
+  assert.doesNotMatch(css, /\.news-weekly|\.news-stat-main|\.news-stat-chip/);
+  /* 새 기간별 분석은 그대로 남는다 */
+  assert.match(html, /news-period-title/);
+});

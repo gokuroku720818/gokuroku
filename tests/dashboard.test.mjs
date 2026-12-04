@@ -90,8 +90,10 @@ test("index.html에는 인라인 <style> 블록이 없고, 피클 대화 카드 
   /* 상단 상태 pill은 .gc-subbar 안에서만 쓰므로 비한정 .gc-workflow 규칙을 두지 않는다 */
   assert.match(css, /\.gc-subbar \.gc-workflow\s*\{/);
   assert.doesNotMatch(css, /(^|\n)\.gc-workflow\s*\{/, "비한정 .gc-workflow 규칙이 다시 생기면 pill 디자인을 덮어씁니다");
-  for (const rule of [".gc-quick", ".gc-work-card", ".gc-work-status", ".gc-work-result", ".gc-work-review", ".gc-pickle-worker"]) {
-    assert.match(css, new RegExp(rule.replace(".", "\\.") + "\\s*\\{"), `${rule} 규칙이 styles.css에 없습니다`);
+  assert.match(css, /(^|\n)\.gc-quick\s*\{/);
+  /* 숙의(council) 화면을 걷어 낸 뒤 남은 카드·판정 스타일은 다시 들어오지 않는다 */
+  for (const rule of [".gc-work-card", ".gc-work-status", ".gc-work-result", ".gc-work-review", ".gc-verdict-card", ".gc-msg-card", ".gc-pickle-worker"]) {
+    assert.doesNotMatch(css, new RegExp(rule.replace(".", "\\.") + "[\\s,{.]"), `${rule} 는 화면에서 쓰지 않는 옛 스타일입니다`);
   }
   assert.doesNotMatch(html + app, /gc-pickle-reply|gc-pickle-label|gc-work-hint/,
     "화면에서 쓰지 않는 피클 대화 클래스가 남아 있습니다");

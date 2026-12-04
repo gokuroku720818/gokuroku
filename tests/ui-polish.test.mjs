@@ -39,14 +39,17 @@ test("모바일 칩·필터는 줄바꿈으로 모두 보이고 입력창은 44p
   assert.match(css, /html\[data-layout="mobile"\] \.tool \{ width: 30px; height: 30px;/);
   assert.match(css, /html\[data-layout="mobile"\] \.b-icon-btn,[\s\S]{0,80}width: 32px; height: 32px;/);
   /* 320px에서 단계 이름과 지시 대상 pill이 찌그러지지 않는지 */
-  assert.match(css, /html\[data-layout="mobile"\] \.gc-pipe-step \{ flex: 0 0 auto; min-width: 96px; \}/);
-  assert.match(css, /html\[data-layout="mobile"\] \.gc-targets \{ flex-wrap: wrap;/);
+  assert.match(css, /html\[data-layout="mobile"\] \.gc-pipe-step \{ flex: 1 1 calc\(50% - 5px\); min-width: 0; \}/);
 });
 
 test("쓰이지 않는 옛 CSS는 남기지 않는다 (L-4)", () => {
   assert.doesNotMatch(css, /^\.boot \{/m);
   assert.doesNotMatch(css, /^\.boot\.gone/m);
   assert.doesNotMatch(css, /^\.caret \{/m);
+  /* 숙의(council) 화면 제거 뒤 남은 미사용 카드·판정·메시지 스타일 (Round 19) */
+  for (const dead of [".gc-work-", ".gc-verdict-", ".gc-msg-", ".gc-targets", ".gc-pickle-worker", ".b-card", ".b-act", ".b-composer"]) {
+    assert.ok(!css.includes(dead + " "), `${dead}* 규칙이 남아 있습니다`);
+  }
 });
 
 test("잠금 화면은 GIS 스크립트가 막히면 안내와 '다시 시도'를 준다 (L-7)", () => {

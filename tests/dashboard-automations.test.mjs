@@ -44,6 +44,10 @@ test("자동화 카드는 마지막 실행·결과·다음 예정·이력 타임
   assert.match(result, /"ok"\) return "성공"/);
   assert.match(result, /"failed"\) return "실패"/);
   assert.match(result, /"skipped"\) return "건너뜀"/);
+  /* 실행 에이전트가 강제 종료돼 남은 '실행 중' 표식은 서버가 stale 로 내려보낸다 — 화면은 '실패'가 아니라 '기록 멈춤' */
+  assert.match(result, /"stale"\) return "기록 멈춤"/);
+  assert.match(css, /\.rt-last\.stale \{/);
+  assert.match(css, /\.rt-h\.stale b \{/);
 });
 
 test("수동 실행은 허용(safe_run) 액션에만 버튼이 있고, 작업함 RUN 행으로만 접수한다", () => {

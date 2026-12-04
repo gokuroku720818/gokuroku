@@ -41,17 +41,18 @@
   var PARTNER_TAG = "[우현피클]";
   /* 🕵️ 서브봇 — 서브폰 피클의 5분 워커가 이 접두사로 시작하는 pending 행을 집어 갑니다 */
   var SERVANT_TAG = "[서브봇]";
-  /* 🔄 3대장 릴레이 — 1단계 서브봇이 `[릴레이 1단계` 접두사를 보고 바통을 잡습니다.
-     단계가 넘어가면 담당 쪽이 Task 접두사의 단계 숫자를 2·3으로 고쳐 씁니다. */
-  var RELAY_PREFIX = "[릴레이 1단계: 서브봇→우현피클→자비스]";
+  /* 🔄 3대장 릴레이 — 1단계 우현봇이 `[릴레이 1단계` 접두사를 보고 바통을 잡습니다.
+     단계가 넘어가면 담당 쪽이 Task 접두사의 단계 숫자를 2·3·4로 고쳐 씁니다.
+     (2026-12-04 개편: 우현봇 프롬프트 변환 → 자비스 초안 → 서브봇 팩트체크·실전팁 → 자비스 최종 정리) */
+  var RELAY_PREFIX = "[릴레이 1단계: 우현피클→자비스→서브봇→자비스]";
   var RELAY_STAGES = ["서브봇", "우현피클", "자비스"];
   /* 🔄 릴레이 채팅방 (2026-12-04 개편) — 작업함 `Room=relay` 행 한 건이
-     🩷 우현 초안 → 🤖 자비스 팩트체크 → 🕵️ 서브봇 예외·실전팁 → 🤖 자비스 최종 정리 순서로 이어진다. */
+     🩷 우현봇 프롬프트 변환 → 🤖 자비스 초안 → 🕵️ 서브봇 팩트체크·실전팁 → 🤖 자비스 최종 정리 순서로 이어진다. */
   var RELAY_ROOM = "relay";
   var RELAY_STEPS = [
-    { key: "uwon", stage: 1, emoji: "🩷", name: "우현피클", role: "1단계 초안" },
-    { key: "jarvis", stage: 2, emoji: "🤖", name: "자비스", role: "2단계 팩트체크" },
-    { key: "servant", stage: 3, emoji: "🕵️", name: "서브봇", role: "3단계 예외·실전팁" },
+    { key: "uwon", stage: 1, emoji: "🩷", name: "우현피클", role: "1단계 프롬프트 변환" },
+    { key: "jarvis", stage: 2, emoji: "🤖", name: "자비스", role: "2단계 초안" },
+    { key: "servant", stage: 3, emoji: "🕵️", name: "서브봇", role: "3단계 팩트체크·실전팁" },
     { key: "jarvis", stage: 4, emoji: "🤖", name: "자비스", role: "4단계 최종 정리" }
   ];
   /* 개편 전(서브봇→우현→자비스) 3단계로 접수된 옛 행 — 그 행은 옛 순서로 보여 준다. */
@@ -67,7 +68,7 @@
     uwon: PARTNER_TAG + " ",
     jarvis: ""
   };
-  var RELAY_HINT = "작업함에 Room=relay 로 접수됩니다 · 우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종 정리가 이 방에 차례로 쌓입니다";
+  var RELAY_HINT = "작업함에 Room=relay 로 접수됩니다 · 우현 프롬프트 변환 → 자비스 초안 → 서브봇 팩트체크·실전팁 → 자비스 최종 정리가 이 방에 차례로 쌓입니다";
   var RELAY_EXAMPLES = [
     "광주 주말 나들이 코스 조사해서 일정표로 정리해줘",
     "이번 주 블로그 글감 3개 조사하고 초안까지 마감해줘",
@@ -79,7 +80,7 @@
     { key: "jarvis", label: "🤖 자비스", live: "🤖 자비스", toast: "📋 작업함에 접수했어요 · 자비스가 처리합니다" },
     { key: "subbot", label: "🍊 명왕서브봇", live: "🍊 명왕서브봇", toast: "🍊 명왕서브봇에게 접수했어요 · 서브폰 워커가 처리합니다" },
     { key: "uwon", label: "🩷 우현피클", live: "🩷 우현피클", toast: "🩷 우현피클에게 접수했어요 · 우현피클이 처리합니다" },
-    { key: "relay", label: "🔄 3대장 릴레이", live: "🔄 3대장 릴레이", toast: "🔄 3대장 릴레이로 접수했어요 · 1단계 서브봇부터 시작합니다" }
+    { key: "relay", label: "🔄 3대장 릴레이", live: "🔄 3대장 릴레이", toast: "🔄 3대장 릴레이로 접수했어요 · 1단계 우현피클부터 시작합니다" }
   ];
   var KT_TODO_TARGET_DEFAULT = "jarvis";
   function ktTodoTarget(key) {
@@ -300,7 +301,6 @@
   var STATUS_TIMEOUT_MS = 15000;
   var BRAIN_TIMEOUT_MS = 12000;
   var MARKET_TIMEOUT_MS = 12000;
-  var WEEKLY_TIMEOUT_MS = 90000;
 
   /* 공용 타임아웃 fetch — 응답 헤더가 오지 않으면 AbortController로 끊는다(M-3).
      버튼 잠금·패널 대기가 영원히 남지 않게 하는 것이 목적이다. */
@@ -2422,9 +2422,9 @@
   function isServantTask(t) { return taskKind(t) === "servant"; }
   function isRelayTask(t) { return taskKind(t) === "relay"; }
 
-  /* 릴레이 단계(1 서브봇 → 2 우현피클 → 3 자비스) — 접두사에 적힌 단계, 없으면 1단계 */
+  /* 릴레이 단계(1 우현봇 → 2 자비스 → 3 서브봇 → 4 자비스) — 접두사에 적힌 단계, 없으면 1단계 */
   /* 단계(1~4) — Task 의 `[릴레이 n단계…]`/`[n단계 …]` 표기를 먼저 읽고,
-     표기가 없으면 현재 담당(Assignee)으로 추정한다. Room=relay 기본은 1단계(우현 초안). */
+     표기가 없으면 현재 담당(Assignee)으로 추정한다. Room=relay 기본은 1단계(우현 프롬프트 변환). */
   function relayStage(t) {
     var s = String((t && t.Task) || "");
     var m = s.match(/릴레이\s*([1-4])\s*단계/) || s.match(/\[\s*([1-4])단계/);
@@ -2447,7 +2447,7 @@
     chat: { key: "jarvis", emoji: "🤖", name: "자비스", desc: "1:1 · 개인 비서에게 맡기고 답변을 받습니다", chipLabel: "🤖 자비스" },
     uwon: { key: "uwon", emoji: "🩷", name: "우현", desc: "1:1 · 우현피클에게 맡깁니다(자비스는 처리하지 않아요)", chipLabel: "🩷 우현" },
     servant: { key: "servant", emoji: "🕵️", name: "서브봇", desc: "1:1 · 서브폰 피클이 조사·탐색을 맡습니다", chipLabel: "🕵️ 서브봇" },
-    agents: { key: "relay", emoji: "🔄", name: "릴레이 채팅방", desc: "우현 1단계 → 자비스 2단계 → 서브봇 3단계 → 자비스 4단계", chipLabel: "🔄 릴레이" },
+    agents: { key: "relay", emoji: "🔄", name: "릴레이 채팅방", desc: "우현 프롬프트 → 자비스 초안 → 서브봇 팩트체크·실전팁 → 자비스 최종", chipLabel: "🔄 릴레이" },
     obsidian: { key: "", emoji: "📚", name: "옵시디언 검색방", desc: "볼트 노트에서 바로 찾는 초고속 검색", chipLabel: "📚 옵시디언" }
   };
   var GC_TAB_ORDER = ["chat", "uwon", "servant", "agents", "obsidian"];
@@ -2468,7 +2468,7 @@
     news: { label: "📰 뉴스 분석", name: "뉴스 분석", emoji: "📰", color: "#8fd3c7" }
   };
 
-  /* 지금 이 지시를 들고 있는 담당 — 릴레이면 단계에 따라 1→서브봇, 2→우현피클, 3→자비스 */
+  /* 지금 이 지시를 들고 있는 담당 — 릴레이면 단계에 따라 1→우현피클, 2·4→자비스, 3→서브봇 */
   function taskOwnerKey(t) {
     var k = taskKind(t);
     if (k !== "relay") return k;
@@ -3135,7 +3135,7 @@
     document.getElementById("tm-meta").textContent = ownerMeta.name + " · " + roomName(t.Room) + " · 접수 " + fmtTaskTime(t.CreatedAt, true) +
       (t.UpdatedAt ? " · 갱신 " + fmtTaskTime(t.UpdatedAt, true) : "") + " · #" + t.Id;
     if (taskKind(t) === "relay") {
-      document.getElementById("tm-meta").textContent += " · 🔄 3대장 릴레이 " + relayStage(t) + "단계/3";
+      document.getElementById("tm-meta").textContent += " · 🔄 3대장 릴레이 " + relayStage(t) + "단계/" + relayStepsFor(t).length;
     }
     document.getElementById("tm-task").textContent = taskTitle(t);
     var reply=taskReplyText(t),result=taskResultText(t);
@@ -4095,7 +4095,7 @@
 
   /* 할 일 → 기존 작업함 등록 경로(postTask, Apps Script doPost)를 그대로 재쓴다.
      담당별 접두사는 AGENT_ROOM_PREFIX 한 곳에서 가져온다 — 자비스는 없음, 서브봇 [서브봇],
-     우현피클 [우현피클], 3대장 릴레이는 [릴레이 1단계: 서브봇→우현피클→자비스]. */
+     우현피클 [우현피클], 3대장 릴레이는 [릴레이 1단계: 우현피클→자비스→서브봇→자비스]. */
   function ktAddTodo(index) {
     var t = ktDraft.todos[index];
     if (!t || !t.task || ktDraft.registered[t.task] || ktDraft.busy) return;
@@ -5081,7 +5081,7 @@
     return list;
   }
 
-  /* 🔄 3대장 릴레이 단계 띠 — 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스와 현재 담당자 */
+  /* 🔄 3대장 릴레이 단계 띠 — 1단계 우현피클 → 2단계 자비스 → 3단계 서브봇 → 4단계 자비스와 현재 담당자 */
   function gcRelayStripHTML(t) {
     if (!isRelayTask(t)) return "";
     var stage = relayStage(t);
@@ -5104,7 +5104,7 @@
   /* 시트에 들어가기 전(전송 중) 말풍선 — 보낸 즉시 대화에 나타난다 */
   function gcPendingTurnHTML(p) {
     var meta = OWNER_META[p.target] || OWNER_META.jarvis;
-    var name = p.target === "relay" ? "릴레이 1단계 · 서브봇" : meta.name;
+    var name = p.target === "relay" ? "릴레이 1단계 · " + RELAY_STEPS[0].name : meta.name;
     var html = '<section class="gc-turn gc-task-turn gc-pending">';
     html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(p.text) + '</div><span class="gc-time">' + esc(hhmm()) + " · " + esc(name) + '</span></div>';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">' +
@@ -5171,7 +5171,7 @@
     chat: { icon: "🤖", title: "자비스와의 대화가 비어 있습니다.", body: "아래에 일을 적으면 작업함에 등록되고, 자비스가 처리한 답변이 이 방으로 돌아옵니다." },
     uwon: { icon: "🩷", title: "우현과의 대화가 비어 있습니다.", body: "우현피클에게 맡길 일을 적어 주세요. 작업함에 [우현피클] 접두사로 들어가고 우현피클이 처리합니다." },
     servant: { icon: "🕵️", title: "서브봇과의 대화가 비어 있습니다.", body: "자료조사·탐색을 적어 주세요. 서브폰의 5분 워커가 [서브봇] 행을 집어 처리합니다." },
-    agents: { icon: "🔄", title: "아직 릴레이가 없습니다.", body: "새 주제를 보내면 작업함에 Room=relay 로 접수되고 우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종 정리 순서로 이어집니다." },
+    agents: { icon: "🔄", title: "아직 릴레이가 없습니다.", body: "새 주제를 보내면 작업함에 Room=relay 로 접수되고 우현 프롬프트 변환 → 자비스 초안 → 서브봇 팩트체크·실전팁 → 자비스 최종 정리 순서로 이어집니다." },
     obsidian: { icon: "📚", title: "옵시디언 검색방", body: "볼트에 쌓인 노트에서 바로 찾아 답합니다." }
   };
   function gcEmptyHTML() {
@@ -5215,7 +5215,7 @@
     var kind = taskKind(t), meta = taskOwnerMeta(t);
     var reply = taskReplyText(t), result = taskResultText(t);
     var preview = String(reply || result || "").replace(/\s+/g, " ").trim();
-    var stageBadge = kind === "relay" ? '<span class="gc-tc-stage">🔄 ' + relayStage(t) + '단계/3</span>' : '';
+    var stageBadge = kind === "relay" ? '<span class="gc-tc-stage">🔄 ' + esc(relayStage(t)) + '단계/' + esc(relayStepsFor(t).length) + '</span>' : '';
     var html = '<article class="gc-task-card ' + esc(t.Status || "pending") + (kind === "uwon" ? " is-partner" : kind === "relay" ? " is-relay" : kind === "servant" ? " is-servant" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 결과물 상세 보기">';
     html += '<div class="gc-tc-top"><span class="gc-tc-owner">' + esc(meta.label) + '</span>' + stageBadge +
       '<span class="gc-tc-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
@@ -5260,22 +5260,22 @@
     jarvis: "🤖 자비스 · 구글 시트 작업함에 등록하고 처리 결과를 이 대화로 가져옵니다",
     servant: "🕵️ 서브봇 · 서브폰 피클이 자료조사·탐색을 맡습니다 (5분 워커가 집어 갑니다)",
     uwon: "🩷 우현피클 · 우현피클 작업함으로 전달합니다 (자비스는 처리하지 않아요)",
-    relay: "🔄 3대장 릴레이 · 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스가 바통을 이어받습니다",
+    relay: "🔄 3대장 릴레이 · 1단계 우현(프롬프트) → 2단계 자비스(초안) → 3단계 서브봇(팩트체크·실전팁) → 4단계 자비스(최종)가 바통을 이어받습니다",
   };
   var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"]];
   var GC_PLACEHOLDER = {
     jarvis: "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.",
     servant: "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요.",
     uwon: "🩷 우현피클에게 맡길 일을 적어 주세요.",
-    relay: "🔄 3대장에게 맡길 일을 적어 주세요. 서브봇→우현피클→자비스 순서로 이어받습니다.",
+    relay: "🔄 3대장에게 맡길 일을 적어 주세요. 우현피클→자비스→서브봇→자비스 순서로 이어받습니다.",
   };
   function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
 
   /* ── 🤝 피클 3대장 릴레이 채팅방 ───────────────────────────────
-     작업함 시트의 한 행을 🍊 서브봇 → 🩷 우현피클 → 🤖 자비스의
-     바통터치 대화로 풀어 보여 준다. 서브봇 워커가 1단계 조사를 마치면
-     Task를 [릴레이 2단계: …]로 바꾸고 담당자를 넘긴다. */
+     작업함 시트의 한 행을 🩷 우현봇 → 🤖 자비스 → 🕵️ 서브봇 → 🤖 자비스의
+     바통터치 대화로 풀어 보여 준다. 각 단계 담당이 Task의 단계 표기를
+     [릴레이 2단계: …]처럼 바꾸고 다음 담당자에게 넘긴다. */
   function relayTextBlob(t) {
     return [String((t && t.Task) || ""), taskReplyText(t), taskResultText(t)].join("\n");
   }
@@ -5283,7 +5283,7 @@
   /* Task/Reply/Result 어디에든 단계 표시가 있으면 릴레이 작업으로 본다. */
   function hasRelayMark(t) {
     var s = relayTextBlob(t);
-    return /\[릴레이/.test(s) || /\[\s*[123]단계/.test(s);
+    return /\[릴레이/.test(s) || /\[\s*[1-4]단계/.test(s);
   }
 
   /* 메인 구현의 isRelayTask(접두사 기준)와 합쳐, Reply/Result에 단계 흔적만 있어도 릴레이 방에 모은다. */
@@ -5322,7 +5322,7 @@
 
   function relayDisplayTitle(t) {
     var s = String((t && t.Task) || "");
-    s = s.replace(/^\s*\[\s*(?:릴레이\s*)?[123]단계[^\]]*\]\s*/, "");
+    s = s.replace(/^\s*\[\s*(?:릴레이\s*)?[1-4]단계[^\]]*\]\s*/, "");
     s = s.replace(/^\s*\[(?:서브봇|우현피클|자비스)\]\s*/, "");
     return s.trim() || "릴레이 지시";
   }
@@ -5460,7 +5460,7 @@
   function relayEmptyHTML() {
     return '<div class="gc-agents-empty"><div class="gc-empty-icon">🔄</div>' +
       '<strong>아직 릴레이가 없습니다.</strong>' +
-      '<p>새 주제를 보내면 작업함에 <b>Room=relay</b> 로 접수되어 🩷 우현 초안 → 🤖 자비스 팩트체크 → 🕵️ 서브봇 예외·실전팁 → 🤖 자비스 최종 정리 순서로 이어집니다. 아래 예시를 눌러 시작해 보세요.</p>' +
+      '<p>새 주제를 보내면 작업함에 <b>Room=relay</b> 로 접수되어 🩷 우현 프롬프트 변환 → 🤖 자비스 초안 → 🕵️ 서브봇 팩트체크·실전팁 → 🤖 자비스 최종 정리 순서로 이어집니다. 아래 예시를 눌러 시작해 보세요.</p>' +
       '<div class="gc-relay-examples">' + RELAY_EXAMPLES.map(function (ex) {
         return '<button type="button" class="gc-relay-example" data-gc-relay-example="' + esc(ex) + '">💡 ' + esc(ex) + '</button>';
       }).join("") + '</div></div>';
@@ -5488,7 +5488,7 @@
   function agentsHTML() {
     var html = '<section class="gc-agents-col" aria-label="피클 3대장 에이전트 채팅방">';
     html += '<div class="gc-agents-head"><div class="gc-agents-title"><h3>🔄 릴레이 채팅방</h3>' +
-      '<p>Room=relay 접수 → 우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종 정리</p></div></div>';
+      '<p>Room=relay 접수 → 우현 프롬프트 변환 → 자비스 초안 → 서브봇 팩트체크·실전팁 → 자비스 최종 정리</p></div></div>';
     html += '<div class="gc-agents-pipe-wrap" id="gc-agent-pipe-wrap">' + relayPipelineHTML() + '</div>';
     html += '<div class="gc-agents-bar"><div class="gc-agent-scopes" id="gc-agent-scopes" role="group" aria-label="작업 범위">' + agentScopeButtonsHTML() + '</div>' +
       '<span class="gc-agents-total" id="gc-agents-total">' + agentScopedTasks().length + '건</span></div>';
@@ -5554,8 +5554,8 @@
         gcPaint();
         return;
       }
-      addLive("🔄 릴레이 접수 · Room=relay (우현 초안 대기)", "task");
-      pushToast("🔄 릴레이를 시작했어요 · 우현 초안 → 자비스 → 서브봇 → 자비스 최종 순서로 이 방에 쌓입니다");
+      addLive("🔄 릴레이 접수 · Room=relay (우현 프롬프트 변환 대기)", "task");
+      pushToast("🔄 릴레이를 시작했어요 · 우현(프롬프트) → 자비스(초안) → 서브봇(팩트체크·실전팁) → 자비스(최종) 순서로 이 방에 쌓입니다");
       loadTasks();
       setTimeout(function () { loadTasks(); }, 6000);
       setTimeout(function () { loadTasks(); }, 20000);
@@ -5922,7 +5922,7 @@
       }
       addLive(kind === "jarvis" ? "작업함에 접수됨 (처리 대기 중)" : meta.label + " 작업함에 접수됨 (처리 대기 중)", "task");
       pushToast(kind === "jarvis" ? "작업함에 접수했어요 · 답변이 오면 이 대화에 표시됩니다"
-        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 서브봇이 이어받으면 이 대화에 표시됩니다"
+        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 우현피클이 이어받으면 이 대화에 표시됩니다"
         : meta.label + "에게 전달했어요 · 답변이 오면 이 대화에 표시됩니다");
       loadTasks();
       setTimeout(function () { loadTasks(); }, 4000);
@@ -6315,7 +6315,7 @@
     jarvis: "🤖 자비스가 직접 처리해요",
     servant: "🕵️ 서브봇이 조사·탐색을 맡아요 (5분 워커)",
     uwon: "🩷 우현피클 작업함으로 보내요 (자비스는 처리하지 않아요)",
-    relay: "🔄 서브봇→우현피클→자비스 3단계로 이어받아요"
+    relay: "🔄 우현→자비스→서브봇→자비스 4단계로 이어받아요"
   };
 
   function paintOwnerUI() {
@@ -6373,7 +6373,7 @@
       addLive(label + "에 접수됨 (처리 대기 중)", "task");
       pushSessionLog(rule.room, (kind === "jarvis" ? "작업함 접수" : meta.label + " 작업 접수") + " · 처리 대기 중", "planned");
       pushToast(kind === "jarvis" ? "작업함 접수 · 처리 대기 중"
-        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 서브봇 대기 중"
+        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 우현피클 대기 중"
         : meta.label + "에게 전달 · 처리 대기 중");
       setTimeout(function () { loadTasks(); }, 3500);
       setTimeout(function () { loadTasks(); }, 12000);
@@ -6828,6 +6828,7 @@
     if (v === "ok") return "성공";
     if (v === "failed") return "실패";
     if (v === "skipped") return "건너뜀";
+    if (v === "stale") return "기록 멈춤";
     return "기록 없음";
   }
 
@@ -7291,14 +7292,13 @@
         var cats=Array.from(new Set(newsRows.map(function(x){return x.category;}).filter(Boolean))).sort(),select=document.getElementById("news-category"),prev=select.value;
         setHTML(select, '<option value="">전체 분야</option>');cats.forEach(function(name){var o=document.createElement("option");o.value=name;o.textContent=name;select.appendChild(o);});
         if(cats.indexOf(prev)>=0)select.value=prev;newsLoaded=true;renderNews();
-        stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});renderWeeklyStats();restoreWeeklyResult();})
+        stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});})
       .catch(function(){if(!newsLoaded)setHTML(grid, '<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>');stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
       .finally(function(){newsLoading=false;});
   }
   function setupNewsBoard(){
     if(newsTimer)return;var category=document.getElementById("news-category"),search=document.getElementById("news-search"),refresh=document.getElementById("news-refresh");
     if(category)category.addEventListener("change",renderNews);if(search)search.addEventListener("input",renderNews);
-    var weekly=document.getElementById("news-weekly-generate");if(weekly)weekly.addEventListener("click",generateWeeklyNewsDigest);
     if(refresh)refresh.addEventListener("click",function(){loadNews(true);loadNewsAnalyses(true);});
     /* 기간 버튼·아코디언 안의 요청 버튼 — 한 번의 위임으로 처리한다(다시 그려져도 유지) */
     var shell=document.getElementById("dash-news");
@@ -7384,6 +7384,9 @@
             (report.created_at ? '<span class="news-acc-time">' + esc(shortWhen(report.created_at)) + "</span>" : "")
         : pending ? '<span class="news-acc-state wait">요청 접수 · 분석 대기</span>'
         : '<span class="news-acc-state">결과 없음</span>';
+      var title = report ? String(report.title || "").trim() : "";
+      var titleHTML = report && title && title !== p.label + " 뉴스 분석"
+        ? '<span class="news-acc-title" title="' + esc(title) + '">' + esc(title) + '</span>' : "";
       var body;
       if (report) {
         body = '<div class="news-acc-meta">' +
@@ -7397,7 +7400,7 @@
           '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 요청</button>";
       }
       return '<details class="news-acc" data-period="' + esc(p.key) + '"' + (report ? " open" : "") + ">" +
-        '<summary><span class="news-acc-label">' + esc(p.label) + "</span>" + badge + "</summary>" +
+        '<summary><span class="news-acc-label">' + esc(p.label) + "</span>" + titleHTML + badge + "</summary>" +
         body + "</details>";
     }).join("");
   }
@@ -7472,7 +7475,7 @@
     });
   }
 
-  function newsWeekKey(){var d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);d.setHours(0,0,0,0);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+
   function newsRecent(days){
     var now=new Date(),end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(days-1)).getTime();
     return newsRows.filter(function(x){var t=newsDateValue(x.date);return !!t&&t>=start&&t<end;}).sort(function(a,b){return newsDateValue(b.date)-newsDateValue(a.date);}).slice(0,100);
@@ -7481,41 +7484,10 @@
     var tokens=q.toLowerCase().match(/[가-힣a-z0-9]{2,}/g)||[],ranked=newsRows.map(function(x){var h=[x.title,x.summary,x.changed,x.why,x.check,x.category].join(" ").toLowerCase();return{x:x,s:tokens.reduce(function(n,t){return n+(h.indexOf(t)>=0?1:0);},0)};}).filter(function(z){return z.s>0;}).sort(function(a,b){return b.s-a.s||newsDateValue(b.x.date)-newsDateValue(a.x.date);});
     var rows=(ranked.length?ranked.slice(0,10).map(function(z){return z.x;}):newsRecent(7).slice(0,8));if(!rows.length)return "";
     return "\n\n[피클오피스 뉴스브리핑 참고자료]\n"+rows.map(function(x,i){return(i+1)+". ["+(x.date||"날짜 미상")+" · "+(x.category||"기타")+" · "+(x.importance||"중요도 미기재")+"] "+x.title+(x.summary?"\n요약: "+x.summary:"")+(x.changed?"\n변화: "+x.changed:"")+(x.why?"\n의미: "+x.why:"")+(x.check?"\n확인: "+x.check:"")+(x.url?"\n원문: "+x.url:"");}).join("\n")+"\n관련된 내용만 근거로 사용하고 시트 자료와 일반 지식을 구분하세요. 없는 사실·수치·인과관계는 만들지 말고 날짜와 불확실성을 밝혀주세요.";}
-  function renderWeeklyStats(){var el=document.getElementById("news-weekly-stats");if(!el)return;var rows=newsRecent(7),counts={};rows.forEach(function(x){var k=x.category||"기타";counts[k]=(counts[k]||0)+1;});setHTML(el, "");var total=document.createElement("span");total.className="news-stat-main";total.textContent=rows.length+"건 수집";el.appendChild(total);Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];}).slice(0,4).forEach(function(k){var s=document.createElement("span");s.className="news-stat-chip";s.textContent=k+" "+counts[k];el.appendChild(s);});}
-  function renderWeeklyResult(text,stamp){var box=document.getElementById("news-weekly-result");if(!box)return;setHTML(box, "");var body=document.createElement("div");body.className="news-weekly-body";body.textContent=text;box.appendChild(body);var foot=document.getElementById("news-weekly-foot");if(foot)foot.textContent="AI 분석 · "+stamp+" · 최근 7일 시트 데이터 기준";}
-  function restoreWeeklyResult(){try{var v=JSON.parse(localStorage.getItem("pickle-news-weekly-v1")||"null");if(v&&v.week===newsWeekKey()&&v.text)renderWeeklyResult(v.text,v.stamp);}catch(e){}}
-  function generateWeeklyNewsDigest(){
-    var rows=newsRecent(7);
-    if(!rows.length){var valid=newsRows.filter(function(x){return newsDateValue(x.date)>0;}).length;var samples=newsRows.slice(0,5).map(function(x){return x.date||"(날짜 없음)";});var message=newsRows.length?"최근 7일 뉴스가 없습니다. 날짜 변환 성공 "+valid+"/"+newsRows.length+"건 · 날짜 예시: "+samples.join(", "):"뉴스 데이터가 아직 로드되지 않았습니다. 새로고침 후 다시 시도해 주세요.";var box=document.getElementById("news-weekly-result");if(box)box.textContent=message;pushToast(message);return;}
-    var btn=document.getElementById("news-weekly-generate"),box=document.getElementById("news-weekly-result");if(btn.disabled)return;
-    btn.disabled=true;btn.textContent="분석 생성 중…";box.textContent="최근 7일 뉴스 중 핵심 기사를 추려 분석하고 있습니다…";
-    // 백엔드 MAX_MESSAGE_CHARS=6500. 여유를 두고 최대 5,800자로 구성한다.
-    function clip(v,n){return String(v||"").replace(/\s+/g," ").trim().slice(0,n);}
-    var prompt="[주간 뉴스 인텔리전스 보고서]\n최근 7일 뉴스만 근거로 한국어 보고서를 작성하세요. ① 한 줄 결론 ② 핵심 흐름 3~5개 ③ 투자자·사업자 시사점 ④ 다음 주 확인 지표·일정 ⑤ 자료 한계. 사실과 추론을 구분하고 수치·날짜를 꾸며내지 마세요. 중복 기사는 통합하세요.\n\n";
-    var used=0;
-    for(var i=0;i<rows.length&&i<35;i++){
-      var x=rows[i],item=(i+1)+". "+clip(x.date,24)+" | "+clip(x.category,24)+" | "+clip(x.importance,12)+"\n"
-        +clip(x.title,180)+(x.summary?"\n요약: "+clip(x.summary,260):"")
-        +(x.changed?"\n변화: "+clip(x.changed,180):"")+(x.why?"\n의미: "+clip(x.why,180):"")
-        +(x.check?"\n확인: "+clip(x.check,120):"");
-      if(prompt.length+item.length+2>5800)break;
-      prompt+=(used?"\n\n":"")+item;used++;
-    }
-    if(!used){finish("분석할 뉴스 본문이 비어 있습니다.");return;}
-    var cfg=loadBrainCfg(),headers={"Content-Type":"application/json"};officeAuthHeaders(headers);
-    var answer=[],buf="",finished=false;
-    /* 주간분석 버튼이 영구 잠김에 걸리지 않도록 전체 대기 한도를 둔다(M-3). */
-    var weeklyCtrl=typeof AbortController==="function"?new AbortController():null;
-    var weeklyTimer=setTimeout(function(){if(weeklyCtrl){try{weeklyCtrl.abort();}catch(e){}}finish("분석 시간이 초과됐습니다(" + Math.round(WEEKLY_TIMEOUT_MS/1000) + "초). 잠시 뒤 다시 시도해 주세요.");},WEEKLY_TIMEOUT_MS);
-    function finish(err){if(finished)return;finished=true;clearTimeout(weeklyTimer);btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 업무 서버 설정을 확인해 주세요.";}
-    function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
-    fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/group-chat",{method:"POST",headers:headers,signal:weeklyCtrl?weeklyCtrl.signal:undefined,body:JSON.stringify({message:prompt,history:[],mode:"chat",round:1,use_search:false,use_obsidian:false,style:"analysis",stream:true})})
-      .then(function(r){
-        if(!r.ok)return r.text().then(function(t){var detail=t;try{var j=JSON.parse(t);detail=j.message||j.detail||j.error||t;}catch(e){}throw new Error("HTTP "+r.status+(detail?" · "+String(detail).slice(0,900):""));});
-        if(r.body&&r.body.getReader){var reader=r.body.getReader(),dec=new TextDecoder();function pump(){return reader.read().then(function(v){if(v.done){buf+=dec.decode();buf.split("\n").forEach(line);finish();return;}buf+=dec.decode(v.value,{stream:true});var parts=buf.split("\n");buf=parts.pop();parts.forEach(line);return pump();});}return pump();}
-        return r.text().then(function(t){t.split("\n").forEach(line);finish();});
-      }).catch(function(e){if(finished)return;finish((e&&e.name==="AbortError")?"분석 시간이 초과됐습니다(" + Math.round(WEEKLY_TIMEOUT_MS/1000) + "초). 잠시 뒤 다시 시도해 주세요.":"AI 분석 요청 실패: "+(e.message||"서버 연결 오류"));});
-  }
+
+
+
+
 
   var marketRefreshBusy = false;
   function refreshMarketQuotes() {
