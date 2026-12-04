@@ -2898,6 +2898,8 @@
   function paintTasks() {
     var foot = document.getElementById("tasks-foot");
     if (foot) foot.textContent = tasksFootText();
+    /* 뉴스 탭의 기간별 분석 버튼·아코디언 상태(요청 접수/결과 도착)도 작업함 변화에 맞춘다 */
+    if (document.getElementById("news-period-list")) paintNewsAnalyses();
     /* 지연 상태가 바뀔 때만 패널을 다시 그린다(1회 실패로 깜빡이지 않게). */
     var sig = tasks.map(function (t) { return t.Id + ":" + t.Status + ":" + (t.UpdatedAt || ""); }).join("|") +
       "|f" + (tasksFail >= 2 ? 1 : 0) + "|k" + (tasksKeyMissing ? 1 : 0);
@@ -7298,9 +7300,178 @@
     if(newsTimer)return;var category=document.getElementById("news-category"),search=document.getElementById("news-search"),refresh=document.getElementById("news-refresh");
     if(category)category.addEventListener("change",renderNews);if(search)search.addEventListener("input",renderNews);
     var weekly=document.getElementById("news-weekly-generate");if(weekly)weekly.addEventListener("click",generateWeeklyNewsDigest);
-    if(refresh)refresh.addEventListener("click",function(){loadNews(true);});loadNews(true);newsTimer=window.setInterval(function(){loadNews(true);},300000);
+    if(refresh)refresh.addEventListener("click",function(){loadNews(true);loadNewsAnalyses(true);});
+    /* 기간 버튼·아코디언 안의 요청 버튼 — 한 번의 위임으로 처리한다(다시 그려져도 유지) */
+    var shell=document.getElementById("dash-news");
+    if(shell&&!shell.getAttribute("data-news-period-bound")){
+      shell.setAttribute("data-news-period-bound","1");
+      shell.addEventListener("click",function(ev){
+        var b=ev.target&&ev.target.closest?ev.target.closest("[data-news-period]"):null;
+        if(!b)return;
+        requestNewsAnalysis(b.getAttribute("data-news-period"),b);
+      });
+    }
+    loadNews(true);loadNewsAnalyses(false);
+    paintNewsAnalyses();
+    newsTimer=window.setInterval(function(){loadNews(true);},300000);
   }
 
+
+  /* ===== 📰 기간별 뉴스 분석 (1주일/1개월/3개월/6개월/1년) =====
+     버튼 → 작업함 `Room=news-analysis` 행 접수(자비스가 분석해 `news_analyses.json`에 올림)
+     → `GET /api/office/news-analyses` 로 읽어 아코디언(details)으로 펼쳐 본다. */
+  var NEWS_PERIODS = [
+    { key: "1w", label: "1주일", days: 7 },
+    { key: "1m", label: "1개월", days: 30 },
+    { key: "3m", label: "3개월", days: 90 },
+    { key: "6m", label: "6개월", days: 180 },
+    { key: "1y", label: "1년", days: 365 }
+  ];
+  var newsAnalyses = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  var NEWS_ANALYSIS_TTL_MS = 5 * 60 * 1000;
+
+  function newsPeriodMeta(key) {
+    for (var i = 0; i < NEWS_PERIODS.length; i++) if (NEWS_PERIODS[i].key === key) return NEWS_PERIODS[i];
+    return null;
+  }
+  function ymd(d) {
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  function newsPeriodRange(key) {
+    var p = newsPeriodMeta(key) || NEWS_PERIODS[0];
+    var end = new Date();
+    var start = new Date();
+    start.setDate(start.getDate() - (p.days - 1));
+    return { from: ymd(start), to: ymd(end) };
+  }
+  /* 작업함 행 접수 문구 — 자비스가 기간·범위를 그대로 읽고 분석한다(사람이 읽어도 명확하게). */
+  function newsAnalysisTaskText(key) {
+    var p = newsPeriodMeta(key) || NEWS_PERIODS[0];
+    var r = newsPeriodRange(key);
+    return "[뉴스분석] period=" + p.key + " 기간=" + p.label + " " + r.from + "~" + r.to;
+  }
+  function pendingNewsRequest(key) {
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i];
+      if (taskKind(t) !== "news") continue;
+      if (t.Status !== "pending" && t.Status !== "running") continue;
+      if (String(t.Task || "").indexOf("period=" + key) >= 0) return t;
+    }
+    return null;
+  }
+  function newsAnalysisFor(key) {
+    var best = null;
+    newsAnalyses.items.forEach(function (row) {
+      if (!row || row.period !== key || !row.markdown) return;
+      if (!best || String(row.created_at || "") > String(best.created_at || "")) best = row;
+    });
+    return best;
+  }
+  function newsPeriodButtonsHTML() {
+    return NEWS_PERIODS.map(function (p) {
+      var pending = !!pendingNewsRequest(p.key);
+      var report = newsAnalysisFor(p.key);
+      var cls = "news-period-btn" + (pending ? " is-wait" : report ? " is-ready" : "");
+      return '<button type="button" class="' + cls + '" data-news-period="' + esc(p.key) + '"' +
+        (pending ? " disabled" : "") + ' aria-label="' + esc(p.label) + " 뉴스 분석" + (pending ? " 요청 처리 중" : report ? " 결과 보기" : " 요청") + '">' +
+        esc(p.label) + (pending ? " ⏳" : report ? " ✓" : "") + "</button>";
+    }).join("");
+  }
+  function newsAnalysisAccordionHTML() {
+    return NEWS_PERIODS.map(function (p) {
+      var report = newsAnalysisFor(p.key);
+      var pending = pendingNewsRequest(p.key);
+      var badge = report ? '<span class="news-acc-state ready">분석 완료</span>' +
+            (report.created_at ? '<span class="news-acc-time">' + esc(shortWhen(report.created_at)) + "</span>" : "")
+        : pending ? '<span class="news-acc-state wait">요청 접수 · 분석 대기</span>'
+        : '<span class="news-acc-state">결과 없음</span>';
+      var body;
+      if (report) {
+        body = '<div class="news-acc-meta">' +
+          (report.range_start || report.range_end ? esc(report.range_start + " ~ " + report.range_end) + " · " : "") +
+          (report.model ? esc(report.model) + " · " : "") + "자비스 분석</div>" +
+          '<div class="news-acc-body">' + mdToHTML(report.markdown) + "</div>";
+      } else if (pending) {
+        body = '<p class="news-acc-empty">작업함에 접수했어요(#' + esc(pending.Id) + "). 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>";
+      } else {
+        body = '<p class="news-acc-empty">아직 이 기간 분석이 없습니다. 위 기간 버튼을 누르면 분석을 요청합니다.</p>' +
+          '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 요청</button>";
+      }
+      return '<details class="news-acc" data-period="' + esc(p.key) + '"' + (report ? " open" : "") + ">" +
+        '<summary><span class="news-acc-label">' + esc(p.label) + "</span>" + badge + "</summary>" +
+        body + "</details>";
+    }).join("");
+  }
+  function paintNewsAnalyses() {
+    var btns = document.getElementById("news-period-btns");
+    if (btns) setHTML(btns, newsPeriodButtonsHTML());
+    var list = document.getElementById("news-period-list");
+    if (list) {
+      if (!newsAnalyses.loaded && newsAnalyses.loading) {
+        setHTML(list, '<div class="news-state">기간별 분석 결과를 확인하고 있습니다…</div>');
+      } else if (!newsAnalyses.loaded && newsAnalyses.error) {
+        setHTML(list, '<div class="news-state news-error">분석 결과를 불러오지 못했어요 · 잠시 뒤 ⟳ 새로고침</div>' + newsAnalysisAccordionHTML());
+      } else {
+        setHTML(list, newsAnalysisAccordionHTML());
+      }
+    }
+    var foot = document.getElementById("news-period-foot");
+    if (foot) {
+      foot.textContent = newsAnalyses.loaded
+        ? (newsAnalyses.updated_at ? "결과 기준 " + newsAnalyses.updated_at + " · " : "") + "기간을 고르면 작업함에 분석을 접수합니다 · 비식별 요약만 표시합니다"
+        : "결과는 분석이 끝나면 자동으로 표시됩니다 · 비식별 요약만 표시합니다";
+    }
+  }
+  function loadNewsAnalyses(force) {
+    if (!isUnlocked()) return;
+    if (newsAnalyses.loading) return;
+    if (!force && newsAnalyses.at && Date.now() - newsAnalyses.at < NEWS_ANALYSIS_TTL_MS) return;
+    newsAnalyses.loading = true;
+    newsAnalyses.error = "";
+    paintNewsAnalyses();
+    var headers = {};
+    officeAuthHeaders(headers);
+    fetchWithTimeout(dashApiUrl() + "/api/office/news-analyses", { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) {
+        newsAnalyses.loading = false;
+        newsAnalyses.at = Date.now();
+        if (j && j.ok === true && Array.isArray(j.items)) {
+          newsAnalyses.items = j.items;
+          newsAnalyses.updated_at = String(j.updated_at || "");
+          newsAnalyses.loaded = true;
+          newsAnalyses.error = "";
+        } else {
+          newsAnalyses.error = "load";
+        }
+        paintNewsAnalyses();
+      })
+      .catch(function () {
+        newsAnalyses.loading = false;
+        newsAnalyses.at = Date.now();
+        newsAnalyses.error = "load";
+        paintNewsAnalyses();
+      });
+  }
+  /* 기간 분석 요청 — 작업함 `Room=news-analysis` 행을 만든다(자동 발신·결제 없음). */
+  function requestNewsAnalysis(key, btn) {
+    var p = newsPeriodMeta(key);
+    if (!p) return;
+    if (pendingNewsRequest(p.key)) { pushToast("이미 " + p.label + " 분석을 요청했어요 · 결과를 기다리는 중입니다"); return; }
+    var endBusy = beginBusyButton(btn, "접수 중…", btn ? btn.textContent : "");
+    postTask(newsAnalysisTaskText(p.key), "news-analysis", function (ok, payload) {
+      endBusy();
+      if (!ok) {
+        pushToast("뉴스 분석 요청을 넣지 못했어요 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증)" : ""));
+        return;
+      }
+      pushToast("📰 " + p.label + " 뉴스 분석을 접수했어요 · 자비스가 분석을 마치면 이 화면에 표시됩니다");
+      addLive("뉴스 기간 분석 접수 · " + p.label, "task");
+      loadTasks();
+      paintNewsAnalyses();
+      setTimeout(function () { loadTasks(function () { paintNewsAnalyses(); }); }, 6000);
+    });
+  }
 
   function newsWeekKey(){var d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);d.setHours(0,0,0,0);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
   function newsRecent(days){

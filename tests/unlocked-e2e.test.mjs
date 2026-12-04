@@ -395,6 +395,31 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       });
       return;
     }
+    if (pathname.endsWith("/api/office/news-analyses")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({
+          ok: true,
+          configured: true,
+          updated_at: "2026-12-04 09:40:00",
+          items: [
+            {
+              period: "1w", label: "1주일", title: "이번 주 뉴스 종합",
+              range_start: "2026-11-28", range_end: "2026-12-04", created_at: "2026-12-04 09:30:00",
+              model: "gemini-3.8-pro", markdown: "## 한 줄 결론\n- 반도체 수요가 강합니다.\n\n## 핵심 흐름\n- HBM 증설"
+            },
+            {
+              period: "3m", label: "3개월", title: "3개월 뉴스",
+              range_start: "2026-09-06", range_end: "2026-12-04", created_at: "2026-12-04 09:31:00",
+              model: "", markdown: "## 요약\n- 3개월 흐름"
+            }
+          ]
+        })
+      });
+      return;
+    }
     if (pathname.endsWith("/api/office/market-quotes")) {
       await route.fulfill({
         status: 200,
@@ -1547,6 +1572,55 @@ test("작업 모달 ESC는 모달만 닫고 상세 패널은 그대로 둔다", 
     /* 패널이 열린 상태에서 한 번 더 누르면 이번에는 패널이 닫힌다 */
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.getElementById("panel").hidden === true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("📰 뉴스 탭 — 기간별 분석 버튼이 Room=news-analysis 로 접수되고 결과를 아코디언으로 편다", async () => {
+  const { context, page, errors } = await openContext();
+  const posts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("script.google.com")) {
+      try { posts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    }
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    await page.waitForFunction(() => document.querySelectorAll("#news-period-btns .news-period-btn").length === 5);
+
+    const labels = await page.locator("#news-period-btns .news-period-btn").allTextContents();
+    assert.deepEqual(labels.map(t => t.replace(/[⏳✓]/g, "").trim()), ["1주일", "1개월", "3개월", "6개월", "1년"]);
+
+    /* 결과가 있는 기간은 펼친 아코디언으로, 본문은 마크다운이 HTML로 변환돼 보인다 */
+    await page.waitForSelector('#news-period-list details[data-period="1w"][open]');
+    assert.match(await page.textContent('#news-period-list details[data-period="1w"] .news-acc-body'), /반도체 수요가 강합니다/);
+    assert.match(await page.textContent('#news-period-list details[data-period="1w"]'), /분석 완료/);
+    assert.ok(await page.locator('#news-period-list details[data-period="1w"] .news-acc-body h4').count() >= 1,
+      "마크다운 제목이 HTML로 변환돼야 합니다");
+    assert.equal(await page.locator('#news-period-list details[data-period="1w"] .news-acc-body li').count(), 2,
+      "마크다운 목록이 HTML로 변환돼야 합니다");
+
+    /* 결과가 없는 기간은 접힌 채 '분석 요청' 버튼을 준다 */
+    assert.equal(await page.getAttribute('#news-period-list details[data-period="6m"]', "open"), null);
+    assert.equal(await page.locator('#news-period-list details[data-period="6m"] .news-acc-request').count(), 1);
+
+    /* 기간 버튼 → 작업함에 Room=news-analysis 접수 */
+    await page.click('#news-period-btns [data-news-period="6m"]');
+    await page.waitForFunction(() => !!document.getElementById("toast")?.textContent.match(/6개월|접수/));
+    await page.waitForTimeout(400);
+    const sent = posts.find(p => p.room === "news-analysis");
+    assert.ok(sent, "Room=news-analysis 로 접수해야 합니다");
+    assert.match(sent.task, /\[뉴스분석\] period=6m 기간=6개월 \d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}/);
+    assert.equal(sent.task.includes("[서브봇]"), false, "뉴스 분석 행은 서브봇 접두사를 쓰지 않습니다");
+
+    if (true) {
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
