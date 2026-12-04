@@ -8032,13 +8032,12 @@
       reportStatusLoad();
       addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
-      loadTasks();
+      loadTasks(function () { rearmNewsSync(); });   /* 작업함을 받은 뒤 멈춘 뉴스 취소·결과 동기화를 다시 건다(대기 여부는 목록이 있어야 안다) */
       loadOpenMemos(false);   /* 현황(status.enc.json)을 못 받아도 기기·서버 메모는 바로 보여 준다 */
       loadObsidianInbox(false);
       pingBrainStatus();
       startTaskPolling();
       startStatusTicker();
-      rearmNewsSync();   /* 잠금 해제 직전에 멈춘 뉴스 취소·결과 동기화를 다시 건다 */
       if (d) {
         var ag = d.agent || {};
         elBadge.textContent = ag.state || "가동 중";
@@ -8101,6 +8100,10 @@
       if (!officeStarted) {
         officeStarted = true;
         startOffice("google-session");
+      } else {
+        /* 세션이 끊긴 뒤 화면을 새로고침하지 않고 다시 로그인한 경우 — 목록을 다시 받고
+           잠긴 사이 비워진 뉴스 동기화 일정을 되살린다. */
+        loadTasks(function () { rearmNewsSync(); });
       }
     });
   });
@@ -8183,6 +8186,10 @@
     chars: chars,
     subject: subject,
     map: MAP,
+    /* 뉴스 동기화 일정표 — 테스트가 "지금 몇 개의 일정이 걸렸나"를 직접 본다(브라우저 순서까지 확인). */
+    news: function () {
+      return { jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length };
+    },
     dispatchCommand: dispatchCommand,
     select: openPanel,
     state: function () {
