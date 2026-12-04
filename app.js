@@ -2658,12 +2658,20 @@
     return row;
   }
 
+  /* 행 고유 키 — 시트를 복사·붙여넣기 해 Id 가 겹쳐도, 버튼이 가리키는 행을 하나로 고정한다.
+     Id 만으로 찾으면 findTaskById 가 목록의 첫 행을 열어 사용자가 누른 행과 다른 내용이 보인다.
+     앞의 위치(index)가 키를 유일하게 만들고, Id·CreatedAt 은 화면에서 읽을 때 알아보기 위한 표시다. */
+  function taskRowKey(t, i) {
+    return String(i) + "~" + String((t && t.Id) || "") + "~" + String((t && t.CreatedAt) || "");
+  }
+
   /* 목록 응답을 화면 상태에 반영한다 — GET·POST 어느 경로로 받아도 같은 처리를 쓴다. */
   function applyTasksPayload(payload, done, seq) {
     if (seq != null && seq !== tasksSeq) { if (done) done(false, "stale"); return; }
     tasksLoading = false;
     var incoming = Array.isArray(payload.tasks) ? payload.tasks : [];
     tasks = incoming.map(cleanTaskRow).filter(Boolean);
+    tasks.forEach(function (t, i) { t.__k = taskRowKey(t, i); });
     tasksLoaded = true;
     tasksFail = 0;
     tasksAt = Date.now();
@@ -2831,12 +2839,12 @@
     var cancelling = isCancelRequested(t) && openState;
     var preview=reply||result;
     var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(kind==="jarvis"?"답변 대기 중":meta.label+" 답변 대기 중"))+'</span>';
-    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(kind==="uwon"?" is-partner":"")+(kind==="relay"?" is-relay":"")+(kind==="servant"?" is-servant":"")+'" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
+    return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(kind==="uwon"?" is-partner":"")+(kind==="relay"?" is-relay":"")+(kind==="servant"?" is-servant":"")+'" data-task="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
       '<span class="tr-status ' + esc(cancelling ? "canceled" : t.Status) + '">' + esc(cancelling ? "취소 요청" : statusLabel(t.Status)) + '</span>' +
       '<span class="tr-body"><span class="tr-title">' + (kind==="jarvis"?"":ownerBadgeHTML(kind)+" ") + esc(taskTitle(t)) + '</span>' +
       '<span class="tr-meta">' + esc(meta.name) + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
       (openState && !cancelling
-        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
+        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="' +
           (running ? "정말 중단?" : "정말 취소?") + '" aria-label="' +
           (running ? "이 작업 중단 요청" : "이 작업 취소") + '">✕ ' +
           (running ? "중단" : "취소") + '</button>'
@@ -2887,7 +2895,7 @@
       var reply = taskReplyText(t), result = taskResultText(t);
       var body = reply || result;
       var state = uwonWaitText(t);
-      html += '<section class="uwon-turn" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시·답변 전문 보기">';
+      html += '<section class="uwon-turn" data-task="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' role="button" tabindex="0" aria-label="지시·답변 전문 보기">';
       html += '<div class="uwon-row me"><div class="uwon-bubble me">' + esc(taskTitle(t)) + '</div>' +
         '<span class="uwon-time">' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span></div>';
       html += '<div class="uwon-row partner"><span class="uwon-face" aria-hidden="true">🩷</span><div class="uwon-stack">' +
@@ -2976,7 +2984,7 @@
         el.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          openTaskDetail(el.getAttribute("data-task-open"));
+          openTaskDetail(el.getAttribute("data-task-open"), el.getAttribute("data-task-key"));
         });
       })(openers[o]);
     }
@@ -2984,6 +2992,7 @@
     for (var i = 0; i < rows.length; i++) {
       (function (el) {
         var id = el.getAttribute("data-task");
+        var key = el.getAttribute("data-task-key");
         /* 카드 전체를 눌러 상세를 여는 핸들러 — 카드 안의 버튼·접기/펼치기·링크는
            그 요소의 일이다(예: 릴레이 스레드의 '결과 전문 보기'). 여기서 같이 받으면
            details 가 열리면서 그 위에 작업 상세 모달이 떠 화면을 가린다. */
@@ -2993,7 +3002,7 @@
              아무것도 하지 않고 빠져나간 뒤, 카드 본문일 때만 기본 동작을 막는다. */
           if (t && t.closest && t.closest("button, a, summary, details, input, textarea, select, label")) return;
           if (ev) ev.preventDefault();
-          openTaskDetail(id);
+          openTaskDetail(id, key);
         };
         el.addEventListener("click", open);
         el.addEventListener("keydown", function (ev) {
@@ -3059,6 +3068,19 @@
     for (var i = 0; i < tasks.length; i++) if (String(tasks[i].Id) === String(id)) return tasks[i];
     return null;
   }
+
+  /* 버튼이 들고 있는 행 키로 정확한 행을 찾는다. 키가 있는데 목록에서 사라졌으면 Id 로
+     넘어가지 않고 null — 겹친 Id 의 다른 사본이 열리면 안 된다. 키가 없는 옛 화면만 Id 로 찾는다. */
+  function findTaskRow(key, id) {
+    var k = key == null ? "" : String(key);
+    if (k) {
+      for (var i = 0; i < tasks.length; i++) if (String(tasks[i].__k) === k) return tasks[i];
+      return null;
+    }
+    return findTaskById(id);
+  }
+
+  function rowKeyHTML(t) { return ' data-task-key="' + esc((t && t.__k) || "") + '"'; }
 
   /* 결과물 전문 — 모달 복사와 옵시디언 업로드가 같은 본문을 쓴다.
      결과물(Result)이 없으면 피클 답변(Reply)을 본문으로 삼는다. */
@@ -3139,8 +3161,8 @@
       .then(function (j) {
         afterObsidianSave(j, {
           onCommitted: function (res) {
-            taskSavedPaths[t.Id] = { path: res.path || "", url: res.html_url || "", at: Date.now() };
-            if (taskModalTask && String(taskModalTask.Id) === String(t.Id)) paintTaskResultActions(taskModalTask);
+            taskSavedPaths[t.__k || t.Id] = { path: res.path || "", url: res.html_url || "", at: Date.now() };
+            if (taskModalTask && String(taskModalTask.__k || taskModalTask.Id) === String(t.__k || t.Id)) paintTaskResultActions(taskModalTask);
           }
         });
       })
@@ -3161,7 +3183,7 @@
     if (obsBtn) obsBtn.disabled = !has;
     var saved = document.getElementById("tm-saved");
     if (!saved) return;
-    var rec = t && taskSavedPaths[t.Id];
+    var rec = t && taskSavedPaths[t.__k || t.Id];
     saved.textContent = "";
     saved.hidden = !rec;
     if (!rec) return;
@@ -3187,7 +3209,7 @@
         b.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          copyTaskResult(findTaskById(b.getAttribute("data-task-copy")), b);
+          copyTaskResult(findTaskRow(b.getAttribute("data-task-key"), b.getAttribute("data-task-copy")), b);
         });
       })(copiers[i]);
     }
@@ -3197,7 +3219,7 @@
         b.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          uploadTaskToObsidian(findTaskById(b.getAttribute("data-task-save")), b);
+          uploadTaskToObsidian(findTaskRow(b.getAttribute("data-task-key"), b.getAttribute("data-task-save")), b);
         });
       })(savers[j]);
     }
@@ -3220,8 +3242,10 @@
           ev.preventDefault();
           ev.stopPropagation();
           var id = b.getAttribute("data-task-cancel");
-          if (cancelArm.id !== id) {
-            cancelArm.id = id;
+          var key = b.getAttribute("data-task-key") || "";
+          var arm = key || id;
+          if (cancelArm.id !== arm) {
+            cancelArm.id = arm;
             clearTimeout(cancelArm.timer);
             cancelArm.timer = setTimeout(function () { cancelArm.id = ""; renderPanel(); }, 6000);
             b.textContent = b.getAttribute("data-cancel-arm") || "정말 취소?";
@@ -3230,14 +3254,14 @@
           }
           clearTimeout(cancelArm.timer);
           cancelArm.id = "";
-          cancelTask(id, b);
+          cancelTask(id, key, b);
         });
       })(btns[i]);
     }
   }
 
-  function cancelTask(id, btn) {
-    var t = findTaskById(id);
+  function cancelTask(id, key, btn) {
+    var t = findTaskRow(key, id);
     if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요"); return; }
     var state = taskOpenState(t);
     if (!state) {
@@ -3264,8 +3288,8 @@
     });
   }
 
-  function openTaskDetail(id) {
-    var t = findTaskById(id);
+  function openTaskDetail(id, key) {
+    var t = findTaskRow(key, id);
     if (!t || !taskModal) return;
     var st = document.getElementById("tm-status");
     st.textContent = statusLabel(t.Status);
@@ -5205,11 +5229,11 @@
   /* ── 시간 정렬 키 ──────────────────────────────────────────────
      시트 CreatedAt("2026-12-02 16:07:00", KST)과 로컬 작업 id(wk-<ms>)를
      같은 축으로 세워 대화 피드에 시간순으로 섞는다. */
-  function taskStampMs(t) {
-    /* CreatedAt → epoch(ms). 오프셋(Z · +09:00 · -0500)이 있으면 그대로 읽고, 없으면 시트
+  function stampMs(value) {
+    /* 시각 문자열 → epoch(ms). 오프셋(Z · +09:00 · -0500)이 있으면 그대로 읽고, 없으면 시트
        관례대로 KST 로 본다. 달력에 없는 날짜(2026-02-31)는 0 — Date.UTC 가 3월 3일로 굴려
        '최근 결과물' 맨 앞에 앉히면 안 된다. */
-    var s = String((t && t.CreatedAt) || "").trim();
+    var s = String(value == null ? "" : value).trim();
     var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?(Z|[+-]\d{2}:?\d{2})?$/);
     if (m) {
       var y = +m[1], mo = +m[2], da = +m[3], hh = +(m[4] || 0), mi = +(m[5] || 0), ss = +(m[6] || 0);
@@ -5229,6 +5253,8 @@
     var d = Date.parse(s);
     return isNaN(d) ? 0 : d;
   }
+
+  function taskStampMs(t) { return stampMs(t && t.CreatedAt); }
 
   /* Id 정렬 키 — 숫자가 아니면 0. comparator 가 NaN 을 돌려주면 정렬이 멈춘 것처럼 보인다. */
   function idNum(v) {
@@ -5289,7 +5315,7 @@
         (running ? "중단" : "취소") + ' 요청 접수됨 · 워커가 확인하면 상태가 바뀝니다</span></div>';
     }
     return '<div class="gc-task-actions">' +
-      '<button type="button" class="gc-cancel-btn" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
+      '<button type="button" class="gc-cancel-btn" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="' +
       (running ? "정말 중단?" : "정말 취소?") + '" aria-label="' + (running ? "이 메시지 중단 요청" : "이 메시지 취소") + '">✕ ' +
       (running ? "메시지 중단 요청" : "메시지 취소") + '</button>' +
       '<span class="gc-cancel-hint">' +
@@ -5304,7 +5330,7 @@
     var body = reply || result;
     var name = meta.name;
     var persona = meta.color;
-    var html = '<section class="gc-turn gc-task-turn' + (kind === "relay" ? " gc-relay-turn" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="지시와 답변 상세 보기">';
+    var html = '<section class="gc-turn gc-task-turn' + (kind === "relay" ? " gc-relay-turn" : "") + '" data-task="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' role="button" tabindex="0" aria-label="지시와 답변 상세 보기">';
     html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(taskTitle(t)) + '</div><span class="gc-time">' + esc(fmtTaskTime(t.CreatedAt)) + " · " + esc(name) + '</span></div>';
     html += gcRelayStripHTML(t);
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">';
@@ -5312,7 +5338,7 @@
     if (body) {
       var flat = String(body).replace(/\s+/g, " ").trim();
       html += '<div class="gc-agent-bubble">' + esc(flat.length > 420 ? flat.slice(0, 420) + "…" : flat) + '</div>';
-      if (result) html += '<button type="button" class="gc-open-result" data-task-open="' + esc(t.Id) + '">📄 결과물 전문 보기</button>';
+      if (result) html += '<button type="button" class="gc-open-result" data-task-open="' + esc(t.Id) + '"' + rowKeyHTML(t) + '>📄 결과물 전문 보기</button>';
     } else if (t.Status === "pending" || t.Status === "running") {
       var waitText = kind === "jarvis" ? "작업함에 접수됐어요. 처리가 끝나면 답변이 여기로 도착합니다."
         : kind === "relay" ? "🔄 " + relayStage(t) + "단계 " + meta.name.replace(/^릴레이 \d단계 · /, "") + subject(meta.name.replace(/^릴레이 \d단계 · /, "")) + " 이어받으면 진행 상황이 여기에 쌓입니다."
@@ -5379,7 +5405,7 @@
     var reply = taskReplyText(t), result = taskResultText(t);
     var preview = String(reply || result || "").replace(/\s+/g, " ").trim();
     var stageBadge = kind === "relay" ? '<span class="gc-tc-stage">🔄 ' + esc(relayStage(t)) + '단계/' + esc(relayStepsFor(t).length) + '</span>' : '';
-    var html = '<article class="gc-task-card ' + esc(t.Status || "pending") + (kind === "uwon" ? " is-partner" : kind === "relay" ? " is-relay" : kind === "servant" ? " is-servant" : "") + '" data-task="' + esc(t.Id) + '" role="button" tabindex="0" aria-label="작업 결과물 상세 보기">';
+    var html = '<article class="gc-task-card ' + esc(t.Status || "pending") + (kind === "uwon" ? " is-partner" : kind === "relay" ? " is-relay" : kind === "servant" ? " is-servant" : "") + '" data-task="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' role="button" tabindex="0" aria-label="작업 결과물 상세 보기">';
     html += '<div class="gc-tc-top"><span class="gc-tc-owner">' + esc(meta.label) + '</span>' + stageBadge +
       '<span class="gc-tc-status ' + esc(t.Status) + '">' + esc(statusLabel(t.Status)) + '</span>' +
       '<span class="gc-tc-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span></div>';
@@ -5388,8 +5414,8 @@
       ? '<p class="gc-tc-reply">' + esc(preview.length > 160 ? preview.slice(0, 160) + "…" : preview) + '</p>'
       : '<p class="gc-tc-reply muted">' + (t.Status === "done" ? "답변 본문이 시트에 저장되지 않았습니다." : (kind === "jarvis" ? "답변 대기 중" : meta.label + " 답변 대기 중")) + '</p>';
     html += '<div class="gc-tc-foot"><span class="gc-tc-id">#' + esc(t.Id) + " · " + esc(roomName(t.Room)) + '</span>';
-    if (result) html += '<button type="button" class="gc-tc-copy" data-task-copy="' + esc(t.Id) + '" title="결과물 전문 복사" aria-label="결과물 전문 복사">📋 복사</button>';
-    html += result ? '<button type="button" class="gc-tc-open" data-task-open="' + esc(t.Id) + '">📄 결과물 전문</button>' : '<span class="gc-tc-hint">답변 보기 ›</span>';
+    if (result) html += '<button type="button" class="gc-tc-copy" data-task-copy="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' title="결과물 전문 복사" aria-label="결과물 전문 복사">📋 복사</button>';
+    html += result ? '<button type="button" class="gc-tc-open" data-task-open="' + esc(t.Id) + '"' + rowKeyHTML(t) + '>📄 결과물 전문</button>' : '<span class="gc-tc-hint">답변 보기 ›</span>';
     return html + '</div></article>';
   }
 
@@ -5568,14 +5594,14 @@
   function relayThreadHTML(t) {
     var parts = relayStageParts(t);
     var open = taskOpenState(t);
-    var html = '<section class="gc-relay-thread ' + esc(t.Status || "pending") + '" data-task="' + esc(t.Id) + '">';
+    var html = '<section class="gc-relay-thread ' + esc(t.Status || "pending") + '" data-task="' + esc(t.Id) + '"' + rowKeyHTML(t) + '>';
     var acts = "";
     if (taskResultText(t) || taskReplyText(t)) {
-      acts += '<button type="button" class="gc-relay-act" data-task-copy="' + esc(t.Id) + '" title="결과물 전문 복사" aria-label="결과물 전문 복사">📋</button>' +
-        '<button type="button" class="gc-relay-act" data-task-save="' + esc(t.Id) + '" title="옵시디언 업로드" aria-label="옵시디언 업로드">💾</button>';
+      acts += '<button type="button" class="gc-relay-act" data-task-copy="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' title="결과물 전문 복사" aria-label="결과물 전문 복사">📋</button>' +
+        '<button type="button" class="gc-relay-act" data-task-save="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' title="옵시디언 업로드" aria-label="옵시디언 업로드">💾</button>';
     }
     if (open && !isCancelRequested(t)) {
-      acts += '<button type="button" class="gc-relay-act gc-relay-cancel" data-task-cancel="' + esc(t.Id) + '" data-cancel-arm="' +
+      acts += '<button type="button" class="gc-relay-act gc-relay-cancel" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="' +
         (open === "running" ? "정말 중단?" : "정말 취소?") + '" title="' + (open === "running" ? "릴레이 중단 요청" : "릴레이 취소") +
         '" aria-label="' + (open === "running" ? "릴레이 중단 요청" : "릴레이 취소") + '">✕</button>';
     }
@@ -5769,6 +5795,7 @@
 
   function obsTaskHTML(t) {
     var id = esc(t.Id);
+    var keyAttr = rowKeyHTML(t);
     var q = taskTitle(t);
     var reply = taskReplyText(t).trim(), result = taskResultText(t).trim();
     var body = result || reply;
@@ -5790,8 +5817,8 @@
         '<div class="gc-obs-role">' + esc(summary) + "</div>" +
         '<div class="b-body gc-obs-body">' + brainBodyHTML(body) + "</div>" +
         '<div class="gc-obs-notes">' +
-          '<button type="button" class="gc-obs-note" data-task-copy="' + id + '" title="답변 전체 복사">📋 답변 복사</button>' +
-          '<button type="button" class="gc-obs-note" data-task-open="' + id + '">📄 전문 보기</button>' +
+          '<button type="button" class="gc-obs-note" data-task-copy="' + id + '"' + keyAttr + ' title="답변 전체 복사">📋 답변 복사</button>' +
+          '<button type="button" class="gc-obs-note" data-task-open="' + id + '"' + keyAttr + '>📄 전문 보기</button>' +
         "</div></div>";
     } else if (open) {
       html += '<div class="gc-obs-loading">📚 작업함에 접수됨 · 자비스가 볼트에서 노트를 찾고 답을 씁니다…</div>';
@@ -5801,8 +5828,8 @@
       html += '<div class="gc-obs-loading">아직 답변이 기록되지 않았습니다.</div>';
     }
     if (open && !isCancelRequested(t)) {
-      html += '<div class="gc-obs-notes"><button type="button" class="gc-obs-note" data-task-cancel="' + id +
-        '" data-cancel-arm="정말 취소?" aria-label="이 검색 취소">✕ 검색 취소</button></div>';
+      html += '<div class="gc-obs-notes"><button type="button" class="gc-obs-note" data-task-cancel="' + id + '"' + keyAttr +
+        ' data-cancel-arm="정말 취소?" aria-label="이 검색 취소">✕ 검색 취소</button></div>';
     }
     return html + "</div>";
   }
@@ -5884,7 +5911,7 @@
         el.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          openTaskDetail(el.getAttribute("data-task-open"));
+          openTaskDetail(el.getAttribute("data-task-open"), el.getAttribute("data-task-key"));
         });
       })(openers[o]);
     }
@@ -7674,14 +7701,20 @@
     if (at && Date.now() - at < 180000) return { Id: "접수 중", Task: "", Status: "pending", local: true };
     return null;
   }
-  function newsAnalysisFor(key) {
+  /* 기간별 최신 분석 — created_at 을 문자열로 비교하면 `2026-12-04T23:30:00-05:00` 같은
+     오프셋 표기가 사전순으로 이겨 실제로는 더 이른 분석이 '최신'으로 뽑힌다. 서버(_date_sort_key)와
+     같은 UTC epoch 축(stampMs)으로 비교하고, 같은 시각이면 먼저 온 행을 남긴다. */
+  function newsLatestRow(items, key) {
     var best = null;
-    newsAnalyses.items.forEach(function (row) {
+    (Array.isArray(items) ? items : []).forEach(function (row) {
       if (!row || row.period !== key) return;
       if (typeof row.markdown !== "string" || !row.markdown.trim()) return;
-      if (!best || String(row.created_at || "") > String(best.created_at || "")) best = row;
+      if (!best || stampMs(row.created_at) > stampMs(best.created_at)) best = row;
     });
     return best;
+  }
+  function newsAnalysisFor(key) {
+    return newsLatestRow(newsAnalyses.items, key);
   }
   function newsPeriodButtonsHTML() {
     return NEWS_PERIODS.map(function (p) {

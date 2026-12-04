@@ -30,7 +30,7 @@ function extractFn(name) {
 function makeCancel(desired) {
   const source =
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
-    ["cellText", "scalarCell", "esc", "taskOpenState", "gcCancelHTML"].map(extractFn).join("\n") +
+    ["cellText", "scalarCell", "esc", "taskOpenState", "rowKeyHTML", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
     "\nreturn { gcCancelHTML: gcCancelHTML };";
   return new Function(source)();
@@ -83,9 +83,10 @@ function makeCancelTask(status) {
   const calls = { posts: [], toasts: [], live: [], saved: 0, rendered: 0 };
   const source =
     "var cancelRequested = {};\n" +
+    "var tasks = [];\n" +
     [
       "cellText", "scalarCell", "taskOpenState",
-      "cancelTask",
+      "findTaskRow", "cancelTask",
     ].map(extractFn).join("\n") +
     "\nreturn cancelTask;";
   const fn = new Function(
@@ -109,19 +110,19 @@ function makeCancelTask(status) {
 
 test("pending·running 모두 TASK_CANCEL 행을 만들고, 끝난 작업은 보내지 않는다", () => {
   const pending = makeCancelTask("pending");
-  pending.fn(7, {});
+  pending.fn(7, "", {});
   assert.deepEqual(pending.calls.posts, [{ text: "[서브봇] TASK_CANCEL #7", room: "ceo" }]);
   assert.match(pending.calls.toasts[0], /취소 요청을 접수/);
 
   const running = makeCancelTask("running");
-  running.fn(8, {});
+  running.fn(8, "", {});
   assert.deepEqual(running.calls.posts, [{ text: "[서브봇] TASK_CANCEL #8", room: "ceo" }]);
   assert.match(running.calls.toasts[0], /중단 요청을 접수/);
   assert.match(running.calls.toasts[0], /되돌리지 못할 수/);
 
   for (const status of ["done", "failed", "canceled"]) {
     const finished = makeCancelTask(status);
-    finished.fn(9, {});
+    finished.fn(9, "", {});
     assert.equal(finished.calls.posts.length, 0, status);
     assert.match(finished.calls.toasts[0], /이미 끝난 작업/);
   }
