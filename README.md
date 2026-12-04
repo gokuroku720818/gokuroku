@@ -96,7 +96,17 @@
 ```
 
 - 시트: `Pickle Office 작업함` · ID `1CoolLpr9HjT4eKZn55rQ9Q6LK-yn69hdsMMaGhWC7qA` · 탭 `Tasks`
-- 컬럼: `Id | Task | Room | Status | Reply | Result | CreatedAt | UpdatedAt` (`Status` = pending/running/done/failed)
+- 컬럼: `Id | Task | Room | Status | Reply | Result | CreatedAt | UpdatedAt | Assignee` (`Status` = pending/running/done/failed)
+- `Room` 별 규격:
+
+| Room | 쓰는 화면 | `Task` 접두사 | 바통/담당 |
+|---|---|---|---|
+| `relay` | 🔄 릴레이 채팅방 | `[릴레이 1단계: 우현피클→자비스→서브봇→자비스]` (넘길 때 2·3·4로 교체) | 우현 → 자비스 → 서브봇 → 자비스 |
+| `obsidian` | 📚 옵시디언 검색방 | `[자비스] [옵시디언 검색] <질문>` | 자비스(본폰 워커) |
+| `news-analysis` | 📰 뉴스 기간별 분석 | `[뉴스분석] period=…` | 우현 → 자비스 |
+| `ceo`·`research`·`comms`·`lounge` | 일반 작업함 | `[서브봇]`·`[우현피클]` 또는 없음 | 해당 담당 |
+
+  `obsidian` 방은 웹앱이 `Assignee` 열을 직접 쓸 수 없어(Apps Script 미지원) 비어 있을 수 있습니다. 그래도 `Room=obsidian` + `[자비스] [옵시디언 검색]` 접두사로 자비스 워커가 집고, 서브봇 릴레이 워커는 `Assignee=서브봇`이 아니면 집지 않습니다. 취소는 기존처럼 `[서브봇] TASK_CANCEL #<Id>` 행으로 접수합니다.
 - 웹앱 주소는 `app.js`의 `TASKS_API` 상수 하나뿐입니다. 시트 권한·API 키는 페이지에 없습니다.
 - 웹앱은 **비밀번호 잠금**이 걸려 있습니다. 읽기는 `pw`(GET 쿼리 또는 POST 본문 `{"action":"list",…}`), 쓰기는 POST 본문 `pw`로 검사하고, 틀리면 `{"ok":false,"error":"unauthorized"}`를 돌려줍니다. 비밀번호 원문은 서버 코드에 없고 SHA-256 해시만 둡니다.
 - 읽기는 스크립트가 목록 응답에 `read_via:"post"`를 붙이면 그 세션부터 POST 본문으로 보내 비밀번호가 URL에 남지 않습니다. 표시가 없으면 예전 `GET ?pw=`로 폴백합니다(백엔드 호환). 활성화 방법은 `docs/security/tasks-api-post-read.md`.

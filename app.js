@@ -49,6 +49,8 @@
   /* 🔄 릴레이 채팅방 (2026-12-04 개편) — 작업함 `Room=relay` 행 한 건이
      🩷 우현봇 프롬프트 변환 → 🤖 자비스 초안 → 🕵️ 서브봇 팩트체크·실전팁 → 🤖 자비스 최종 정리 순서로 이어진다. */
   var RELAY_ROOM = "relay";
+  /* 📚 옵시디언 검색방 — 질문은 작업함 `Room=obsidian` 행으로 접수된다. */
+  var OBSIDIAN_ROOM = "obsidian";
   var RELAY_STEPS = [
     { key: "uwon", stage: 1, emoji: "🩷", name: "우현피클", role: "1단계 프롬프트 변환" },
     { key: "jarvis", stage: 2, emoji: "🤖", name: "자비스", role: "2단계 초안" },
@@ -2411,6 +2413,7 @@
   function taskKind(t) {
     var room = String((t && t.Room) || "").trim();
     if (room === RELAY_ROOM) return "relay";
+    if (room === OBSIDIAN_ROOM) return "obsidian";
     if (room === "news-analysis") return "news";
     var s = String((t && t.Task) || "");
     if (s.indexOf("[릴레이") === 0) return "relay";
@@ -2468,7 +2471,8 @@
     servant: { label: "🕵️ 서브봇", name: "서브봇", emoji: "🕵️", color: "#b8e986" },
     uwon: { label: "🩷 우현피클", name: "우현피클", emoji: "🩷", color: "#e88db7" },
     relay: { label: "🔄 릴레이", name: "릴레이", emoji: "🔄", color: "#f0c674" },
-    news: { label: "📰 뉴스 분석", name: "뉴스 분석", emoji: "📰", color: "#8fd3c7" }
+    news: { label: "📰 뉴스 분석", name: "뉴스 분석", emoji: "📰", color: "#8fd3c7" },
+    obsidian: { label: "📚 옵시디언", name: "옵시디언", emoji: "📚", color: "#9fc4e8" }
   };
 
   /* 지금 이 지시를 들고 있는 담당 — 릴레이면 단계에 따라 1→우현피클, 2·4→자비스, 3→서브봇 */
@@ -2494,7 +2498,8 @@
   /* 화면에는 접두사를 떼고 보여 준다 — [릴레이 2단계: …] 처럼 단계 표기가 붙어도 함께 걷어 낸다 */
   function taskTitle(t) {
     var s = String((t && t.Task) || "");
-    s = s.replace(/^\[(?:우현피클|서브봇|릴레이[^\]]*)\]\s*/, "");
+    s = s.replace(/^\[(?:우현피클|서브봇|자비스|옵시디언 검색|릴레이[^\]]*)\]\s*/, "");
+    s = s.replace(/^\[(?:우현피클|서브봇|자비스|옵시디언 검색|릴레이[^\]]*)\]\s*/, "");
     return s.trim() || "지시";
   }
 
@@ -2589,6 +2594,7 @@
     seenTaskState = next;
     reconcileRelayPending();
     reconcilePendingChat();
+    reconcileObsPending();
     paintTasks();
     if (done) done(true, payload);
   }
@@ -5599,19 +5605,23 @@
     return true;
   }
 
-  /* ===== 📚 옵시디언 검색방 =====
-     볼트 검색 전용 방. 일반 피드·작업함·릴레이와 기록을 섞지 않고 이 방만의 로컬 기록을 쓴다.
-     호출은 group-chat에 mode:"obsidian"—검색 결과(context)→답변(reply)→done NDJSON을 그대로 받는다. */
+  /* ===== 📚 옵시디언 검색방 (Round 20 개편) =====
+     백엔드 검색 API 를 직접 부르지 않고 `Pickle Office 작업함`(Tasks) `Room=obsidian` 행으로 접수한다.
+     자비스 워커가 볼트를 뒤져 `E Reply`(한 줄 요약)와 `F Result`(상세)를 채우면 이 방이 그대로 보여 준다.
+     기록 규격: Room=obsidian, Task="[자비스] [옵시디언 검색] <질문>", Status=pending→done,
+     취소는 기존과 같이 `[서브봇] TASK_CANCEL #<Id>` 행(서브봇 워커가 처리).
+     (Apps Script 가 Assignee 열 쓰기를 지원하는지 확인할 수 없어, Assignee 가 비어도 자비스 워커가
+      Room=obsidian + Task 접두사로 집을 수 있게 설계했다.) */
+  var OBSIDIAN_TAG = "[옵시디언 검색]";
+  var OBSIDIAN_PREFIX = "[자비스] " + OBSIDIAN_TAG;
   var OBS_KEY = "jabis-office-obsidian-v1";
-  var obsTurns = [];
-  var obsBusy = false;
+  var obsLegacy = [];   /* 개편 전 로컬 기록 — 읽기 전용 호환 */
   try {
     var obsSaved = JSON.parse(localStorage.getItem(OBS_KEY) || "[]");
-    if (Array.isArray(obsSaved)) obsTurns = obsSaved.slice(-20);
-  } catch (e) { obsTurns = []; }
-  function saveObsTurns() {
-    try { localStorage.setItem(OBS_KEY, JSON.stringify(obsTurns.slice(-20))); } catch (e) {}
-  }
+    if (Array.isArray(obsSaved)) obsLegacy = obsSaved.slice(-20);
+  } catch (e) { obsLegacy = []; }
+  /* 시트에 행이 나타나기 전 보여 주는 낙관적 질문 — 행이 보이면 걷어 낸다. */
+  var obsPending = [];
   var OBS_CHIPS = ["내가 최근에 적은 메모 요약해줘", "지난 회의에서 정한 것 찾아줘", "이번 달 블로그 아이디어 모아줘", "여행 계획 노트 보여줘"];
 
   function obsNoteChipHTML(n) {
@@ -5620,6 +5630,82 @@
     return '<button type="button" class="gc-obs-note" data-obs-copy="' + esc(ref) + '" title="' + esc((n && n.path) || ref) + '">📄 ' + esc(ref) + "</button>";
   }
 
+  /* 답변 본문(Result/Reply)에서 [[위키링크]]만 뽑아 복사 칩으로 — 서버가 따로 주지 않아도 된다. */
+  function obsLinksFrom(text) {
+    var out = [], seen = {};
+    var re = /\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, m;
+    var s = String(text || "");
+    while ((m = re.exec(s))) {
+      var name = m[1].trim();
+      if (!name || seen[name]) continue;
+      seen[name] = 1;
+      out.push({ title: name, reference: "[[" + name + "]]" });
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
+  function obsTasks() {
+    return tasks.filter(function (t) { return taskKind(t) === OBSIDIAN_ROOM; })
+      .sort(function (a, b) { return taskStampMs(a) - taskStampMs(b); })
+      .slice(-20);
+  }
+
+  var OBS_STATE_TEXT = {
+    pending: "자비스가 볼트에서 찾는 중",
+    running: "자비스가 답을 정리하는 중",
+    done: "답변 도착",
+    canceled: "취소됨",
+    failed: "답변 실패"
+  };
+
+  function obsTaskHTML(t) {
+    var id = esc(t.Id);
+    var q = taskTitle(t);
+    var reply = taskReplyText(t), result = taskResultText(t);
+    var body = result || reply;
+    var status = String(t.Status || "pending");
+    var open = taskOpenState(t);
+    var links = obsLinksFrom(body);
+    var html = '<div class="gc-obs-turn" data-obs-task="' + id + '">';
+    html += '<div class="gc-obs-q"><span class="gc-obs-time">' + esc(fmtTaskTime(t.CreatedAt)) + " · #" + id + " · " +
+      esc(OBS_STATE_TEXT[status] || status) + "</span>" + esc(q) + "</div>";
+    if (links.length) html += '<div class="gc-obs-notes">' + links.map(obsNoteChipHTML).join("") + "</div>";
+    if (body) {
+      var summary = reply && result && reply.replace(/\s+/g, " ").trim() !== result.replace(/\s+/g, " ").trim()
+        ? reply.replace(/\s+/g, " ").slice(0, 140) : "볼트 검색 결과";
+      html += '<div class="gc-obs-card"><div class="gc-obs-card-head"><span class="gc-obs-speaker">📚 자비스</span>' +
+        '<span class="gc-obs-model">Room=obsidian</span>' +
+        (open ? "" : '<span class="gc-obs-model">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + "</span>") + "</div>" +
+        '<div class="gc-obs-role">' + esc(summary) + "</div>" +
+        '<div class="b-body gc-obs-body">' + brainBodyHTML(body) + "</div>" +
+        '<div class="gc-obs-notes">' +
+          '<button type="button" class="gc-obs-note" data-task-copy="' + id + '" title="답변 전체 복사">📋 답변 복사</button>' +
+          '<button type="button" class="gc-obs-note" data-task-open="' + id + '">📄 전문 보기</button>' +
+        "</div></div>";
+    } else if (open) {
+      html += '<div class="gc-obs-loading">📚 작업함에 접수됨 · 자비스가 볼트에서 노트를 찾고 답을 씁니다…</div>';
+    } else if (status === "canceled") {
+      html += '<div class="gc-obs-loading">취소된 검색입니다.</div>';
+    } else {
+      html += '<div class="gc-obs-loading">아직 답변이 기록되지 않았습니다.</div>';
+    }
+    if (open && !isCancelRequested(t)) {
+      html += '<div class="gc-obs-notes"><button type="button" class="gc-obs-note" data-task-cancel="' + id +
+        '" data-cancel-arm="정말 취소?" aria-label="이 검색 취소">✕ 검색 취소</button></div>';
+    }
+    return html + "</div>";
+  }
+
+  function obsPendingHTML(p) {
+    return '<div class="gc-obs-turn gc-obs-pending">' +
+      '<div class="gc-obs-q"><span class="gc-obs-time">' + esc(p.time) + " · " + (p.failed ? "접수 실패" : "작업함에 넣는 중") + "</span>" + esc(p.question) + "</div>" +
+      (p.failed
+        ? '<div class="gc-obs-err">작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요.</div>'
+        : '<div class="gc-obs-loading">📚 작업함에 넣는 중이에요…</div>') + "</div>";
+  }
+
+  /* 개편 전 로컬 기록 — 답변 본문·참고 노트 칩을 그대로 보여 준다(읽기 전용). */
   function obsTurnHTML(t) {
     var notes = Array.isArray(t.notes) ? t.notes : [];
     var html = '<div class="gc-obs-turn" data-obs-id="' + esc(t.id) + '">';
@@ -5632,27 +5718,67 @@
         '<div class="gc-obs-role">' + esc(t.reply.role || "볼트 검색") + (notes.length ? " · 노트 " + notes.length + "건 참고" : "") + "</div>" +
         '<div class="b-body gc-obs-body">' + brainBodyHTML(t.reply.text || "") + "</div></div>";
     }
-    if (!t.done && !t.error) html += '<div class="gc-obs-loading">📚 볼트에서 노트를 찾고 답을 쓰는 중…</div>';
     if (t.error) html += '<div class="gc-obs-err">' + esc(t.error) + "</div>";
     return html + "</div>";
   }
 
+  function obsLivingCount() {
+    return obsTasks().length + obsPending.filter(function (p) { return !p.failed && Date.now() - p.at < 180000; }).length;
+  }
+
   function obsidianFeedHTML() {
-    if (!obsTurns.length) {
+    var list = obsTasks();
+    var live = obsPending.filter(function (p) { return Date.now() - p.at < 180000; });
+    if (!list.length && !live.length && !obsLegacy.length) {
       return '<div class="gc-obs-empty"><strong>📚 옵시디언 검색방</strong>' +
-        "볼트에 쌓인 노트에서 바로 찾아 답합니다. gemini-4-hydrogen (low) 초고속 검색입니다.<br/>" +
-        "참고한 노트는 [[노트명]] 칩으로 보여 주고, 칩을 누르면 위키링크를 복사합니다.<br/><br/>" +
+        "질문은 <b>작업함(Room=obsidian)</b>에 접수되고, 자비스가 볼트 노트를 찾아 이 방에 답합니다.<br/>" +
+        "답변에 나온 [[노트]] 칩을 누르면 위키링크를 복사합니다.<br/><br/>" +
         "아래 예시를 누르거나 질문을 적어 보세요.</div>";
     }
-    return obsTurns.slice(-20).map(obsTurnHTML).join("");
+    var html = "";
+    if (obsLegacy.length) {
+      html += '<details class="gc-obs-legacy"><summary>🗂 개편 전 검색 기록 ' + obsLegacy.length + "건</summary>" +
+        obsLegacy.map(obsTurnHTML).join("") + "</details>";
+    }
+    html += list.map(obsTaskHTML).join("");
+    html += live.map(obsPendingHTML).join("");
+    return html;
+  }
+
+  function reconcileObsPending() {
+    if (!obsPending.length) return;
+    var now = Date.now();
+    obsPending = obsPending.filter(function (p) {
+      if (p.failed) return now - p.at < 45000;
+      var want = String(p.question).replace(/\s+/g, " ").trim();
+      for (var i = 0; i < tasks.length; i++) {
+        if (taskKind(tasks[i]) !== OBSIDIAN_ROOM) continue;
+        if (taskTitle(tasks[i]).replace(/\s+/g, " ").trim() === want) return false;
+      }
+      return now - p.at < 180000;
+    });
   }
 
   function bindObsidianFeed(root) {
     if (!root) return;
+    bindTaskResultActions(root);
+    bindTaskCancel(root);
+    var openers = root.querySelectorAll("[data-task-open]");
+    for (var o = 0; o < openers.length; o++) {
+      (function (el) {
+        el.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openTaskDetail(Number(el.getAttribute("data-task-open")));
+        });
+      })(openers[o]);
+    }
     var chips = root.querySelectorAll("[data-obs-copy]");
     for (var i = 0; i < chips.length; i++) {
       (function (b) {
-        b.addEventListener("click", function () {
+        b.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
           var ref = b.getAttribute("data-obs-copy") || "";
           copyTextToClipboard(ref)
             .then(function () { pushToast("📋 " + ref + " 복사됨"); })
@@ -5671,70 +5797,45 @@
     bindObsidianFeed(box);
     if (near) box.scrollTop = box.scrollHeight;
     var cnt = document.getElementById("gc-obs-count");
-    if (cnt) cnt.textContent = obsTurns.length ? String(obsTurns.length) : "";
+    if (cnt) cnt.textContent = obsLivingCount() ? String(obsLivingCount()) : "";
   }
 
-  /* 이전 질문·답변 3쌍만 맥락으로 보낸다("그 노트 더 자세히"). */
-  function obsHistoryPayload() {
-    var out = [];
-    obsTurns.slice(-3).forEach(function (t) {
-      out.push({ speaker: "user", text: String(t.question || "").slice(0, 300) });
-      if (t.reply && t.reply.text) out.push({ speaker: "옵시디언", text: String(t.reply.text).slice(0, 300) });
-    });
-    return out;
-  }
-
+  /* 질문 → 작업함 `Room=obsidian` 행. 백엔드 검색 호출은 하지 않는다. */
   function askObsidian(raw) {
     var q = String(raw || "").trim();
     if (!q) return;
-    if (obsBusy) { pushToast("📚 옵시디언 검색이 아직 답을 찾고 있습니다"); return; }
-    var turn = { id: "ob-" + Date.now() + "-" + Math.floor(Math.random() * 1000), time: hhmm(), question: q, notes: [], reply: null, done: false, error: "" };
-    var historyPayload = obsHistoryPayload();
-    obsTurns.push(turn);
-    if (obsTurns.length > 20) obsTurns = obsTurns.slice(-20);
-    obsBusy = true;
+    var payload = OBSIDIAN_PREFIX + " " + q;
+    if (taskSendBlocked(payload, OBSIDIAN_ROOM)) {
+      pushToast("방금 같은 질문을 보냈어요 · 중복 접수를 막았습니다");
+      return;
+    }
+    var item = { time: hhmm(), question: q, at: Date.now(), failed: false };
+    obsPending.push(item);
+    if (obsPending.length > 6) obsPending.shift();
     paintObsidianFeed();
-    addLive("옵시디언 검색 · " + q.slice(0, 32), "user");
     blip(880, 0.05);
-    streamGroupChat({ message: q, history: historyPayload, mode: "obsidian", stream: true }, function (evt) {
-      if (!evt || !evt.type) return;
-      if (evt.type === "context") {
-        turn.notes = Array.isArray(evt.notes) ? evt.notes : turn.notes;
-      } else if (evt.type === "reply") {
-        turn.reply = {
-          speaker: evt.speaker || "obsidian", name: evt.name || "옵시디언", role: evt.role || "볼트 검색",
-          emoji: evt.emoji || "📚", provider: evt.provider || "", model: evt.model || "", text: evt.text || ""
-        };
-        if (Array.isArray(evt.notes) && evt.notes.length) turn.notes = evt.notes;
-      } else if (evt.type === "done") {
-        turn.done = true;
-      } else if (evt.type === "error") {
-        turn.error = evt.message || "옵시디언 검색 오류가 발생했습니다.";
-        turn.done = true;
+    postTask(payload, OBSIDIAN_ROOM, function (ok, res) {
+      if (res === "duplicate") { pushToast("방금 같은 질문을 보냈어요 · 중복 접수를 막았습니다"); return; }
+      if (!ok) {
+        item.failed = true;
+        addLive("옵시디언 검색 접수 실패 · 잠시 뒤 다시 시도합니다", "warn");
+        pushToast("작업함에 넣지 못했어요 · 연결을 확인해 주세요");
+        paintObsidianFeed();
+        return;
       }
-      paintObsidianFeed();
-    })
-      .then(function () {
-        turn.done = true;
-        obsBusy = false;
-        saveObsTurns();
-        paintObsidianFeed();
-        addLive("옵시디언 검색 · 답변 도착", "done");
-      })
-      .catch(function (err) {
-        turn.error = (err && err.message) ? err.message : "옵시디언 검색 서버와 연결하지 못했습니다.";
-        turn.done = true;
-        obsBusy = false;
-        saveObsTurns();
-        paintObsidianFeed();
-        pushToast("❌ " + String(turn.error).slice(0, 100));
-      });
+      addLive("📚 옵시디언 검색 접수 · " + q.slice(0, 32), "task");
+      pushToast("📚 작업함에 접수했어요 · 자비스가 볼트에서 찾아 이 방에 답합니다");
+      loadTasks();
+      setTimeout(function () { loadTasks(); }, 5000);
+      setTimeout(function () { loadTasks(); }, 15000);
+    });
   }
 
   function obsidianHTML() {
+    var obsN = obsLivingCount();
     var html = '<section class="gc-obsidian-col" aria-label="📚 옵시디언 검색">';
-    html += '<div class="gc-obs-head"><div class="gc-obs-title"><h3>📚 옵시디언 검색 <span class="gc-obs-total" id="gc-obs-count">' + (obsTurns.length ? obsTurns.length : "") + "</span></h3>" +
-      "<p>볼트 노트에서 바로 찾는 초고속 검색 · gemini-4-hydrogen (low)</p></div></div>";
+    html += '<div class="gc-obs-head"><div class="gc-obs-title"><h3>📚 옵시디언 검색 <span class="gc-obs-total" id="gc-obs-count">' + (obsN ? esc(obsN) : "") + "</span></h3>" +
+      "<p>질문은 작업함 Room=obsidian 으로 접수 · 자비스가 볼트에서 찾아 답합니다</p></div></div>";
     html += '<div class="gc-obs-feed" id="gc-obs-feed">' + obsidianFeedHTML() + "</div>";
     html += '<div class="gc-obs-composer"><form class="gc-input-row" id="gc-obs-form" autocomplete="off">' +
       '<label class="sr" for="gc-obs-input">옵시디언에 물어볼 질문</label>' +
@@ -5742,7 +5843,7 @@
       '<button type="submit" id="gc-obs-send">검색</button></form>' +
       '<div class="gc-chips" id="gc-obs-chips" role="group" aria-label="빠른 질문">' +
       OBS_CHIPS.map(function (c) { return '<button type="button" class="gc-chip" data-obs-chip="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>" +
-      '<p class="gc-hint" id="gc-obs-hint">볼트는 읽기만 합니다 · 참고한 노트와 경로가 칩으로 돌아옵니다</p></div>';
+      '<p class="gc-hint" id="gc-obs-hint">볼트는 읽기만 합니다 · 답변·참고 노트는 이 방과 작업함에 남습니다</p></div>';
     return html + "</section>";
   }
 
@@ -5771,7 +5872,8 @@
       } else if (tab === "agents") {
         badge = '<b id="gc-agents-count">' + relayBadgeText() + '</b>';
       } else {
-        badge = '<b id="gc-obs-tab-count">' + (obsTurns.length ? obsTurns.length : "") + '</b>';
+        var obsN = obsLivingCount();
+        badge = obsN ? '<b id="gc-obs-tab-count">' + esc(obsN) + '</b>' : '';
       }
       var on = gcTab === tab;
       html += '<button type="button" role="tab" class="gc-subtab' + (on ? " is-on" : "") + '" data-gc-tab-btn="' + esc(tab) +
@@ -5827,7 +5929,7 @@
       var el = document.getElementById("gc-" + tab + "-count");
       if (!el) return;
       if (tab === "agents") { el.textContent = relayBadgeText(); return; }
-      if (tab === "obsidian") { el.textContent = obsTurns.length ? String(obsTurns.length) : ""; return; }
+      if (tab === "obsidian") { el.textContent = obsLivingCount() ? String(obsLivingCount()) : ""; return; }
       var key = GC_ROOM_META[tab].key;
       var n = tasks.filter(function (t) { return taskKind(t) === key; }).length;
       el.textContent = String(n);
@@ -6171,10 +6273,12 @@
       if (!armClearOrRun(clearBtn, "대화를 비웁니다")) return;
       /* 📚 옵시디언 검색방은 자기 기록만 비운다(볼트 노트는 읽기 전용) */
       if (gcTab === "obsidian") {
-        obsTurns = [];
-        saveObsTurns();
+        /* 개편 전 로컬 기록만 지운다 — 작업함 Room=obsidian 행(자비스 답변)은 시트에 그대로 남는다. */
+        obsLegacy = [];
+        try { localStorage.removeItem(OBS_KEY); } catch (e) {}
+        obsPending = [];
         paintObsidianFeed();
-        pushToast("📚 옵시디언 검색 기록을 비웠습니다 · 볼트 노트는 그대로입니다");
+        pushToast("📚 기기 기록만 비웠습니다 · 작업함의 검색 답변은 그대로입니다");
         return;
       }
       pendingChat = [];

@@ -299,7 +299,7 @@ test("릴레이는 4단계(우현→자비스→서브봇→자비스)와 현재
 
 test("접두사가 붙은 지시는 제목에서 걷어 내고 담당 이름과 함께 보여 준다", () => {
   const title = bodyOf(app, "function taskTitle(");
-  assert.match(title, /우현피클\|서브봇\|릴레이/, "릴레이 단계 접두사를 제목에서 걷어 내지 않습니다");
+  assert.match(title, /우현피클\|서브봇\|자비스\|옵시디언 검색\|릴레이/, "담당·단계 접두사를 제목에서 걷어 내지 않습니다");
   const kind = bodyOf(app, "function taskKind(");
   assert.match(kind, /\[릴레이/);
   assert.match(kind, /SERVANT_TAG/);
