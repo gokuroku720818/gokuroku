@@ -2441,13 +2441,18 @@
     return top;
   }
 
-  /* 릴레이 단계(1 우현봇 → 2 자비스 → 3 서브봇 → 4 자비스).
-     우선순위: ① Task 접두사(첫 `]` 까지, 최대 80자)의 `[릴레이 n단계…]` 표기
-               ② Reply/Result 의 `[n단계 …]` 머리말로 계산한 **다음 진행 단계**
-                  (`done` 이면 마지막 단계 = 옛 3단계 행은 3단계 완료)
-               ③ 현재 담당(Assignee) — 시트를 직접 읽는 경로에서만 오는 호환값
-               ④ 1단계(우현 프롬프트 변환)
-     본문(주제)에 우연히 들어간 '릴레이 4단계' 같은 말은 접두사가 아니므로 단계로 읽지 않는다. */
+  /* 릴레이 단계 — 이 함수 하나가 정본이다(화면·워커·모달 모두 여기서 읽는다).
+     1 우현봇 → 2 자비스 → 3 서브봇 → 4 자비스. 판정 순서:
+       ① Task 접두사(첫 `]`까지, 최대 80자)의 `[릴레이 n단계…]`·`[n단계 …]` 표기
+       ② 옛 3단계 행(Room≠relay)의 옛 표기 — `[릴레이]`·`[서브봇]`·`[우현피클]` 접두사와
+          담당(Assignee)은 그 흐름의 번호(1 서브봇 → 2 우현 → 3 자비스)로 읽는다
+       ③ Reply/Result 의 `[n단계 …]` 머리말로 계산한 **다음 진행 단계**
+          (`done` 이면 마지막 단계 — 옛 3단계 행은 3단계 완료)
+       ④ 현재 담당(Assignee) — 시트를 직접 읽는 경로에서만 오는 호환값
+       ⑤ 1단계(우현 프롬프트 변환)
+     본문(주제)에 우연히 들어간 '릴레이 4단계' 같은 말은 접두사가 아니므로 단계로 읽지 않는다.
+     예전에는 개편 행(relayStage)과 옛 행(relayStageOf)이 서로 다른 함수로 판정해,
+     같은 행이 부르는 곳에 따라 다른 단계로 보일 수 있었다. */
   function relayStage(t) {
     var s = String((t && t.Task) || "").trim();
     var close = s.indexOf("]");
@@ -2456,9 +2461,20 @@
     if (m) return Number(m[1]);
     var last = relayStepsFor(t).length; /* 4단계 개편 / 옛 3단계 */
     var done = String((t && t.Status) || "").trim() === "done";
+    var a = String((t && t.Assignee) || "").trim();
+    /* ② 옛 3단계 행 — 방이 relay 로 정해져 있지 않은(그러나 방 값은 있는) 행.
+       방 값이 아예 없는 옛 행은 지금처럼 개편 번호로 읽는다(화면 계약 유지). */
+    var room = String((t && t.Room) || "").trim();
+    if (room && room !== RELAY_ROOM) {
+      var legacyMark = s.match(/\[\s*([1-4])\s*단계/);
+      if (legacyMark) return Number(legacyMark[1]);
+      if (s.indexOf(PARTNER_TAG) === 0) return 2;
+      if (s.indexOf(SERVANT_TAG) === 0) return 1;
+      if (a === "우현피클") return 2;
+      if (a === "자비스") return 3;
+    }
     var marked = relayMarkedStage(t);
     var fromMarks = marked ? (done ? last : Math.min(marked + 1, last)) : 0;
-    var a = String((t && t.Assignee) || "").trim();
     if (a === "자비스") return fromMarks >= 3 ? fromMarks : done ? 4 : 2;
     if (a === "서브봇") return 3;
     if (a === "우현피클") return 1;
@@ -2520,12 +2536,15 @@
     return OWNER_META[taskKind(t)] || OWNER_META.jarvis;
   }
 
-  /* 화면에는 접두사를 떼고 보여 준다 — [릴레이 2단계: …] 처럼 단계 표기가 붙어도 함께 걷어 낸다 */
-  function taskTitle(t) {
+  /* 화면에 보이는 지시 제목 — 정본은 이 함수 하나다.
+     담당·단계 접두사(`[릴레이 2단계: …]`, `[2단계]`, `[서브봇]`, `[옵시디언 검색]`)를
+     겹쳐 있어도 모두 걷어 내고, 남는 말이 없으면 emptyLabel(기본 "지시")을 쓴다.
+     예전에는 릴레이 방이 relayDisplayTitle 로 한 번 더 판정해, 같은 행의 제목이
+     부르는 곳에 따라 "지시"/"릴레이 지시"로 갈릴 수 있었다. */
+  function taskTitle(t, emptyLabel) {
     var s = String((t && t.Task) || "");
-    s = s.replace(/^\[(?:우현피클|서브봇|자비스|옵시디언 검색|릴레이[^\]]*)\]\s*/, "");
-    s = s.replace(/^\[(?:우현피클|서브봇|자비스|옵시디언 검색|릴레이[^\]]*)\]\s*/, "");
-    return s.trim() || "지시";
+    s = s.replace(/^(?:\s*\[(?:우현피클|서브봇|자비스|옵시디언 검색|릴레이[^\]]*|[1-4]\s*단계[^\]]*)\]\s*)+/, "");
+    return s.trim() || emptyLabel || "지시";
   }
 
   function ownerBadgeHTML(kind) {
@@ -5360,40 +5379,11 @@
     return taskKind(t) !== "jarvis";
   }
 
-  /* 단계 표기는 한 곳(relayStage)에서 읽고, 여기서는 [2단계·담당자 같은 변형 표기까지만 넓혀 받는다(L-3). */
-  function relayStageOf(t) {
-    /* Room=relay 개편 행은 relayStage 한 곳에서 읽는다(표기 없으면 담당으로 추정). */
-    if (String((t && t.Room) || "") === RELAY_ROOM) return relayStage(t);
-    var s = String((t && t.Task) || "");
-    if (/릴레이\s*[1-4]\s*단계/.test(s)) return relayStage(t);
-    var m = s.match(/\[\s*([1-4])단계/);
-    if (m) return Number(m[1]);
-    if (s.indexOf(PARTNER_TAG) === 0) return 2;
-    if (s.indexOf("[서브봇]") === 0) return 1;
-    var a = String((t && t.Assignee) || "").trim();
-    if (a === "우현피클") return 2;
-    if (a === "자비스") return 3;
-    var marked = relayMarkedStage(t);
-    if (marked) {
-      var done = String((t && t.Status) || "").trim() === "done";
-      var last = relayStepsFor(t).length;
-      return done ? last : Math.min(marked + 1, last);
-    }
-    return 1;
-  }
-
   /* 진행 중이면 지금 바통을 쥔 단계(1~4), 끝났으면 0. */
   function relayLiveStage(t) {
     var st = String((t && t.Status) || "pending");
     if (st === "done" || st === "failed") return 0;
-    return relayStageOf(t);
-  }
-
-  function relayDisplayTitle(t) {
-    var s = String((t && t.Task) || "");
-    s = s.replace(/^\s*\[\s*(?:릴레이\s*)?[1-4]단계[^\]]*\]\s*/, "");
-    s = s.replace(/^\s*\[(?:서브봇|우현피클|자비스)\]\s*/, "");
-    return s.trim() || "릴레이 지시";
+    return relayStage(t);
   }
 
   /* Reply/Result를 [1단계 …] [2단계 …] [3단계 …] 머리말로 잘라 단계별 본문으로 나눈다. */
@@ -5409,7 +5399,7 @@
       marks.push({ stage: stage, start: m.index, bodyStart: re.lastIndex });
     }
     if (!marks.length) {
-      out[relayStageOf(t)] = raw.trim();
+      out[relayStage(t)] = raw.trim();
       return out;
     }
     marks.forEach(function (mk, i) {
@@ -5456,7 +5446,7 @@
     });
     html += '</div>';
     if (latest) {
-      html += '<p class="gc-pipe-note">최근 릴레이 · <b>' + esc(relayDisplayTitle(latest)) + '</b> — ' +
+      html += '<p class="gc-pipe-note">최근 릴레이 · <b>' + esc(taskTitle(latest, "릴레이 지시")) + '</b> — ' +
         esc(steps[hold - 1] ? steps[hold - 1].name : "우현피클") +
         esc(subject(steps[hold - 1] ? steps[hold - 1].name : "우현피클")) + ' 진행 중</p>';
     } else {
@@ -5513,7 +5503,7 @@
       '<span class="gc-relay-status ' + esc(t.Status || "pending") + '">' + esc(statusLabel(t.Status)) + '</span>' +
       '<span class="gc-relay-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span>' + headActs + '</div>';
     html += '<div class="gc-relay-user"><span class="gc-relay-face" aria-hidden="true">👤</span>' +
-      '<div class="gc-relay-user-bubble"><span class="gc-relay-user-tag">지시</span>' + esc(relayDisplayTitle(t)) + '</div></div>';
+      '<div class="gc-relay-user-bubble"><span class="gc-relay-user-tag">지시</span>' + esc(taskTitle(t, "릴레이 지시")) + '</div></div>';
     relayStepsFor(t).forEach(function (a) { html += relayTurnHTML(t, a, parts); });
     return html + '</section>';
   }

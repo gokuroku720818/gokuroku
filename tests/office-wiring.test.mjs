@@ -414,7 +414,7 @@ test("릴레이 4단계 이름은 모바일에서도 2×2로 모두 보인다", 
   assert.match(cssNow, /html\[data-layout="mobile"\] \.gc-agent-pipe \.gc-pipe-arrow \{ display: none; \}/);
   /* 단계 표기는 4단계까지 읽고, 4단계 접두사도 제목에서 걷어 낸다 */
   assert.match(bodyOf(app, "function relayStage("), /\[1-4\]/);
-  assert.match(bodyOf(app, "function relayDisplayTitle("), /\[1-4\]단계/);
+  assert.match(bodyOf(app, "function taskTitle("), /\[1-4\][\s\S]{0,8}단계/);
   assert.match(bodyOf(app, "function relayEmptyHTML("), /팩트체크·실전팁/);
   /* 담당 계산: 1 우현 · 2 자비스 · 3 서브봇 · 4 자비스 */
   const ownerKey = bodyOf(app, "function taskOwnerKey(");
