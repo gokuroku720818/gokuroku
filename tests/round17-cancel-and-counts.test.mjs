@@ -88,7 +88,7 @@ function makeCancelTask(status) {
     "  { Id: \"9\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"2~9~\" }];\n" +
     [
       "cellText", "scalarCell", "taskOpenState",
-      "findTaskRow", "cancelTask",
+      "findTaskRow", "cancelTargetRow", "taskSendFailureText", "cancelTask",
     ].map(extractFn).join("\n") +
     "\nreturn cancelTask;";
   const fn = new Function(
