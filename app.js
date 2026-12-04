@@ -1713,11 +1713,16 @@
   /* ── 상태 문자열 정본 (Round 36 레드팀) ─────────────────────────────
      시트에 `진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ` 처럼 사람이 적은 표기가 오면 예전
      화면은 `running` 만 '중단 불가'로 읽어, 워커가 거절할 행에 취소 버튼을 다시 만들었다.
-     NFKC 로 전각을 접고 공백·구두점을 지운 뒤 소문자로 별칭표에 접는다. 모르는 값은
-     소문자 원문을 남긴다 — 워커도 pending 이 아닌 값은 집지 않으므로 화면도 열지 않는다.
+     NFKC 로 전각을 접고 공백·구두점을 지운 뒤 소문자로 별칭표에 접는다. 모르는 값은 **접은
+     키 그대로** 남긴다 — 예전의 `trim()` 은 엔진마다 지우는 문자가 달라(파이썬만
+     `\u0085`·`\u001c-\u001f` 를 공백으로 봤다) 같은 Status 가 화면과 워커에서 갈렸다(Round 39).
+     알려지지 않은 값도 pending 으로 오인하지 않는다.
      Round 38 — 표는 손으로 적지 않는다. 정본은 `scripts/status-aliases.mjs` 하나이고
      이 블록은 `scripts/status-aliases-sync.mjs` 가 그 정본에서 찍어 낸다. 워커
-     (`pickup_logic.py`)도 같은 정본에서 찍으므로 두 표가 갈리면 테스트가 실패한다. */
+     (`pickup_logic.py`)도 같은 정본에서 찍으므로 두 표가 갈리면 테스트가 실패한다.
+     Round 39 — 제거 정규식(`STATUS_KEY_STRIP_RE`)도 같은 블록이 정본에서 찍는다. 두 엔진의
+     `\s` 는 같은 집합이 아니어서(파이썬만 `\u0085`·`\u001c-\u001f` 를 공백으로 본다) 정본은
+     코드포인트를 직접 적는다 — 같은 Status 가 화면과 워커에서 다른 키가 되지 않는다. */
   /* @generated:status-aliases — 정본 scripts/status-aliases.mjs (scripts/status-aliases-sync.mjs 로 갱신) */
   var STATUS_ALIAS_GROUPS = {
     running: ["running", "inprogress", "processing", "executing", "started", "working", "진행중", "진행", "실행중", "처리중", "작업중", "시작됨"],
@@ -1726,6 +1731,8 @@
     canceled: ["canceled", "cancelled", "취소", "취소됨"],
     pending: ["pending"],
   };
+  /* 제거 규칙도 정본에서 찍는다 — statusKeyOf 가 이 정규식 하나를 쓴다. */
+  var STATUS_KEY_STRIP_RE = /[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u200b-\u200d\u2028\u2029\u202f\u205f\u3000\ufeff_.\u00b7-]+/g;
   /* @end:status-aliases */
   var STATUS_ALIAS = (function () {
     var map = {};
@@ -1738,8 +1745,8 @@
     if (value && typeof value === "object") return "";   /* 객체·배열은 상태가 아니다 */
     var s = String(value == null ? "" : value);
     try { s = s.normalize("NFKC"); } catch (e) {}
-    var key = s.replace(/[\s\u200b-\u200d\ufeff_.·-]+/g, "").toLowerCase();
-    return STATUS_ALIAS[key] || s.trim().toLowerCase();
+    var key = s.replace(STATUS_KEY_STRIP_RE, "").toLowerCase();
+    return STATUS_ALIAS[key] || key;
   }
 
   function taskKind(t) {

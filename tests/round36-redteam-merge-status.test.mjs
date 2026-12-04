@@ -50,11 +50,12 @@ function extractFn(name) {
 /* ── 1. 상태 문자열 정본 ─────────────────────────────────────────── */
 
 function loadStatusKey() {
-  const groups = app.match(/var STATUS_ALIAS_GROUPS = \{[\s\S]*?\n  \};/);
+  /* Round 39 — 표와 제거 정규식이 한 생성 블록에 있다. */
+  const block = app.match(/\/\* @generated:status-aliases[\s\S]*?\/\* @end:status-aliases \*\//);
   const alias = app.match(/var STATUS_ALIAS = \(function \(\) \{[\s\S]*?\n  \}\)\(\);/);
-  assert.ok(groups, "상태 별칭표를 찾지 못했습니다");
+  assert.ok(block, "상태 별칭표 생성 블록을 찾지 못했습니다");
   assert.ok(alias, "상태 별칭 맵을 찾지 못했습니다");
-  return new Function(groups[0] + "\n" + alias[0] + "\n" + extractFn("statusKeyOf") + "\nreturn statusKeyOf;")();
+  return new Function(block[0] + "\n" + alias[0] + "\n" + extractFn("statusKeyOf") + "\nreturn statusKeyOf;")();
 }
 
 test("상태 문자열 변형은 같은 판정으로 접힌다", () => {
