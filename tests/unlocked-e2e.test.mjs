@@ -2402,3 +2402,66 @@ test("📰 뉴스 분석을 불러오지 못하면 결과 없음이 아니라 �
     await context.close();
   }
 });
+
+/* Round 21 — 🎁 경품 이벤트: 칩 숫자는 반대쪽 필터를 반영하고, 새로고침이 실패해도
+   마지막으로 받은 목록을 숨기지 않는다(모바일 390×844). */
+test("🎁 경품 필터 숫자·갱신 실패 표시가 목록과 어긋나지 않는다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  let failEvents = false;
+  await page.route("https://ai-debate-room-us.onrender.com/api/office/events", (route) => {
+    if (failEvents) {
+      return route.fulfill({
+        status: 500,
+        contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: false, error: "boom" })
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({
+        ok: true,
+        configured: true,
+        updated_at: "2026-12-04 09:10",
+        items: [
+          { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "", note: "" },
+          { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-06", draw_date: "2026-12-18", status: "응모완료", link: "", note: "" },
+          { id: "3", owner: "오공", event: "지난 응모", deadline: "2026-11-20", draw_date: "2026-12-02", status: "응모완료", link: "", note: "" }
+        ],
+        counts: { "응모완료": 2, "발표대기": 1 },
+        owners: { "오공": 2, "우현": 1 }
+      })
+    });
+  });
+  try {
+    await unlockPage(page);
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
+
+    /* 오공을 고르면 상태 칩도 오공 안의 수(응모완료 2)만 보인다 — 발표대기(우현)는 사라진다. */
+    await page.click('[data-ev-owner="오공"]');
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 2);
+    const chips = (await page.locator("#dash-events-summary [data-ev-status]").allTextContents()).map(t => t.trim());
+    assert.deepEqual(chips, ["응모완료 2"], `칩 숫자가 담당 필터를 반영하지 않습니다: ${chips.join(" | ")}`);
+
+    /* 같은 상태 안에서 지난 마감(11/20)은 앞으로 올 마감(12/06) 뒤로 간다. */
+    const names = await page.locator("#dash-events-list .ev-name").allTextContents();
+    assert.deepEqual(names, ["만족도 조사", "지난 응모"]);
+
+    await page.click('[data-ev-owner="all"]');
+    await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
+
+    /* 새로고침이 실패해도 마지막 목록은 남고, 갱신 실패를 알린다. */
+    failEvents = true;
+    await page.click("#dash-events-refresh");
+    await page.waitForFunction(() => /갱신하지 못했습니다/.test(document.getElementById("dash-events-list").textContent));
+    assert.equal(await page.locator("#dash-events-list .ev-row").count(), 3, "실패한 새로고침이 목록을 지웠습니다");
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    assert.deepEqual(errors.filter(e => !/status of 500/.test(e)), []);
+  } finally {
+    await context.close();
+  }
+});

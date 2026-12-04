@@ -6928,6 +6928,8 @@
     failed: { cls: "warn", label: "실패" },
     error: { cls: "warn", label: "실패" },
     skipped: { cls: "", label: "건너뜀" },
+    canceled: { cls: "", label: "취소" },
+    cancelled: { cls: "", label: "취소" },
     info: { cls: "info", label: "알림" }
   };
 
@@ -6955,11 +6957,13 @@
         title: title,
         summary: String(row.summary == null ? "" : row.summary).trim(),
         status: status,
-        at: pickleActTimeMs(row.time)
+        at: pickleActTimeMs(row.time),
+        i: out.length
       });
     });
-    out.sort(function (a, b) { return b.at - a.at; });
-    return out.slice(0, PICKLE_ACT_MAX);
+    /* 같은 시각이면 배열에 나중에 온 것이 더 최근이다 — 정렬이 흔들리지 않게 순번으로 가른다. */
+    out.sort(function (a, b) { return (b.at - a.at) || (b.i - a.i); });
+    return out.map(function (row) { delete row.i; return row; }).slice(0, PICKLE_ACT_MAX);
   }
 
   function paintPickleActivities(rows) {
@@ -7162,8 +7166,8 @@
     if (!dashViewStart(evState, force)) return;
     fetchDashJson("/api/office/events", function (j) {
       evState.loading = false;
-      evState.at = Date.now();
       if (j && j.ok === true && Array.isArray(j.items)) {
+        evState.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
         evState.items = j.items.filter(function (it) { return it && String(it.event || "").trim(); });
         evState.counts = j.counts && typeof j.counts === "object" ? j.counts : {};
         evState.owners = j.owners && typeof j.owners === "object" ? j.owners : {};
@@ -7171,6 +7175,7 @@
         evState.loaded = true;
         evState.error = "";
       } else {
+        evState.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
         evState.error = "load";
       }
       paintEvents();
@@ -7199,19 +7204,29 @@
     });
   }
 
-  /* 보여 주는 순서 — 당첨 → 발표대기 → 응모완료 → 미당첨 → 기타, 같은 상태 안에서는 마감 임박 순. */
+  /* 보여 주는 순서 — 당첨 → 발표대기 → 응모완료 → 미당첨 → 기타, 같은 상태 안에서는 **앞으로 올** 마감 임박 순.
+     이미 지난 마감은 '임박'이 아니므로 같은 상태 안에서 뒤로 보낸다. */
   function evSort(rows) {
     function rank(row) { var at = EV_STATUS_ORDER.indexOf(evStatusOf(row)); return at < 0 ? 99 : at; }
+    var today = ymd(new Date());
+    function due(row) {
+      var d = String((row && row.deadline) || "");
+      if (!/^\d{4}-\d{2}-\d{2}/.test(d)) return 2;   /* 마감 없음·이상값은 맨 뒤 */
+      return d.slice(0, 10) < today ? 1 : 0;          /* 지난 마감은 앞으로 올 마감 뒤 */
+    }
     return rows.slice().sort(function (a, b) {
       var diff = rank(a) - rank(b);
       if (diff) return diff;
+      var pa = due(a), pb = due(b);
+      if (pa !== pb) return pa - pb;
       var da = String((a && a.deadline) || ""), db = String((b && b.deadline) || "");
       if (da !== db) return (da || "9999").localeCompare(db || "9999");
       return String((a && a.event) || "").localeCompare(String((b && b.event) || ""));
     });
   }
 
-  /* 개수는 한 바퀴 돌기로 — 담당·상태 칩이 같은 순회를 쓰게 한다. */
+  /* 개수는 한 바퀴 돌기로 — 담당·상태 칩이 같은 순회를 쓰게 한다.
+     칩 숫자는 **반대쪽 필터를 반영**한다(담당을 고르면 상태 숫자가 그 담당 안의 수). */
   function evCount(matcher) {
     var n = 0;
     evState.items.forEach(function (item) { if (matcher(item)) n += 1; });
@@ -7219,12 +7234,20 @@
   }
 
   function evOwnerCount(key) {
-    if (key === "all") return evState.items.length;
-    return evCount(function (item) { return evOwnerOf(item) === key; });
+    var status = evState.status;
+    function match(item) {
+      if (status !== "all" && evStatusOf(item) !== status) return false;
+      return key === "all" || evOwnerOf(item) === key;
+    }
+    return evCount(match);
   }
 
   function evStatusCount(status) {
-    return evCount(function (item) { return evStatusOf(item) === status; });
+    var owner = evState.owner;
+    return evCount(function (item) {
+      if (evStatusOf(item) !== status) return false;
+      return owner === "all" || evOwnerOf(item) === owner;
+    });
   }
 
   function evRowHTML(item) {
@@ -7244,11 +7267,13 @@
 
   function eventsHTML() {
     if (!evState.loaded && !evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오는 중…");
-    if (evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요");
-    if (!evState.items.length) return emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 시트 Events 탭에 기록하면 여기에 쌓입니다");
+    /* 한 번도 못 받았을 때만 오류 화면 — 이전 목록이 있으면 마지막 값이라도 보여 준다. */
+    if (!evState.loaded && evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요");
+    var stale = evState.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 목록입니다") : "";
+    if (!evState.items.length) return stale + emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 시트 Events 탭에 기록하면 여기에 쌓입니다");
     var rows = evSort(evRows());
-    if (!rows.length) return emptyStateHTML("dash-empty", "이 조건에 맞는 이벤트가 없습니다");
-    return rows.map(evRowHTML).join("");
+    if (!rows.length) return stale + emptyStateHTML("dash-empty", "이 조건에 맞는 이벤트가 없습니다");
+    return stale + rows.map(evRowHTML).join("");
   }
 
   function evFiltersHTML() {
@@ -7264,8 +7289,9 @@
   function evSummaryHTML() {
     return EV_STATUS_ORDER.map(function (status) {
       var count = evStatusCount(status);
-      if (!count && status === "기타") return "";
       var on = evState.status === status;
+      /* 0건 칩은 숨긴다 — 단, 지금 걸러 둔 상태는 0이 돼도 남겨야 해제할 수 있다. */
+      if (!count && !on) return "";
       return '<li><button type="button" class="ev-status-chip st-' + esc(status) + (on ? " is-on" : "") +
         '" data-ev-status="' + esc(status) + '" aria-pressed="' + (on ? "true" : "false") +
         '">' + esc(status) + ' <b>' + esc(count) + '</b></button></li>';
@@ -7294,7 +7320,7 @@
     var refresh = document.getElementById("dash-events-refresh");
     if (refresh) refresh.onclick = function () {
       var end = beginBusyButton(refresh, "…", "⟳");
-      evState.loaded = false;
+      /* loaded 는 그대로 둔다 — 새로고침이 실패해도 마지막 목록을 계속 보여 주기 위해서다. */
       evState.error = "";
       loadEvents(true);
       requestEventsSync();   /* 시트 쪽 동기화도 접수 — 1시간 주기를 기다리지 않는다 */
