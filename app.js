@@ -7369,6 +7369,13 @@
     var note = document.getElementById("dash-memo-note");
     var retryMemoSync = function () {
       if (!isUnlocked() || (!memos.pending && !memos.error)) return;
+      if (memos.error === "auth") {
+        /* 세션이 만료된 상태에서 다시 눌러도 401 이 반복된다 — 새로고침해 Google 로그인으로 보낸다.
+           기기에 저장한 메모는 localStorage 에 남아 다시 로그인하면 함께 올라간다. */
+        pushToast("🔐 로그인이 만료됐어요 · 새로고침한 뒤 Google 로그인해 주세요");
+        setTimeout(function () { location.reload(); }, 900);
+        return;
+      }
       pushToast("메모 동기화를 다시 시도합니다…");
       memos.at = 0;
       loadOpenMemos(true);
