@@ -2640,17 +2640,22 @@
     if (!t || typeof t !== "object" || Array.isArray(t)) return null;
     var id = scalarCell(t.Id).trim();
     if (!id) return null;
-    return {
+    var row = {
       Id: id,
       Task: scalarCell(t.Task),
       Room: cellText(t.Room),
       Status: cellText(t.Status).toLowerCase(),
-      Reply: scalarCell(t.Reply),
-      Result: scalarCell(t.Result),
       CreatedAt: scalarCell(t.CreatedAt),
       UpdatedAt: scalarCell(t.UpdatedAt),
       Assignee: cellText(t.Assignee)
     };
+    /* 답변·결과물은 시트가 쓰는 이름이 여러 가지다(Reply/Answer/Output…). 한 곳의 목록만 읽어
+       다른 이름으로 와도 본문이 사라지지 않게 한다(2026-12 round22 단일화 규칙). */
+    TASK_REPLY_FIELDS.concat(TASK_RESULT_FIELDS).forEach(function (key) {
+      var value = scalarCell(t[key]);
+      if (value) row[key] = value;
+    });
+    return row;
   }
 
   /* 목록 응답을 화면 상태에 반영한다 — GET·POST 어느 경로로 받아도 같은 처리를 쓴다. */

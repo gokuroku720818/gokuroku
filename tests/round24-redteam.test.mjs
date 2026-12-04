@@ -184,10 +184,18 @@ test("cleanTaskRow 는 비객체·Id 없는 행을 버리고 칸 값을 정리�
   });
   assert.deepEqual(row, {
     Id: "41", Task: "[서브봇] 조사", Room: "relay", Status: "pending",
-    Reply: "", Result: "", CreatedAt: "20261204", UpdatedAt: "2026-12-04 09:00:00",
+    CreatedAt: "20261204", UpdatedAt: "2026-12-04 09:00:00",
     Assignee: "서브봇"
-  });
+  }, "객체 칼은 키 자체를 만들지 않는다");
   assert.equal(api.taskKind(row), "relay", "Room=relay 가 담당보다 먼저다");
+});
+
+
+test("시트가 다른 이름으로 준 답변·결과도 살린다(Reply/Answer/Output…)", () => {
+  const row = api.cleanTaskRow({ Id: "7", Task: "x", Answer: "답변 본문", Output: "결과 본문", Response: { a: 1 } });
+  assert.equal(api.taskReplyText(row), "답변 본문");
+  assert.equal(api.taskResultText(row), "결과 본문");
+  assert.equal("Response" in row, false, "객체 칼은 본문이 되지 않는다");
 });
 
 test("applyTasksPayload 는 정리된 행만 상태에 넣는다", () => {
