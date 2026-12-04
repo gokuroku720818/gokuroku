@@ -417,7 +417,6 @@
   var DOORS = [[8, 10], [9, 10], [25, 10], [26, 10], [6, 13], [7, 13], [24, 13], [25, 13]];
 
   var solid = new Uint8Array(COLS * ROWS);
-  var walkableList = [];
 
   function idx(c, r) { return r * COLS + c; }
   function carve(c0, c1, r0, r1) {
@@ -534,9 +533,6 @@
     FURNITURE.forEach(function (f) {
       if (BLOCKING[f.t]) blockRect(f.x, f.y, f.w, f.h);
     });
-    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
-      if (!solid[idx(c, r)]) walkableList.push({ c: c, r: r });
-    }
   })();
 
   /* ===================== 3. 정적 장면 그리기 ===================== */
@@ -682,229 +678,6 @@
 
   /* 캐릭터와 이질감이 없도록 배경·가구에도 부드러운 빛·그림자를 얹는다.
      픽셀 바탕은 그대로 두고, 안티앨리어싱된 반투명 레이어를 3배 해상도로 한 번만 구워 쓴다. */
-  var overlayCanvas = document.createElement("canvas");
-  var OVL_S = 3;
-  overlayCanvas.width = SCENE_W * OVL_S;
-  overlayCanvas.height = SCENE_H * OVL_S;
-
-  var FUR3D = {
-    desk: 1, cabinet: 1, chair: 1, sofa: 1, table: 1, roundtable: 1, counter: 1,
-    vending: 1, cooler: 1, server: 1, bookshelf: 1, shelf: 1, plant: 1,
-    board: 1, whiteboard: 1, calendar: 1, lamp: 1, coffee: 1
-  };
-
-  function furBox(f) {
-    var w = f.w || (f.t === "plant" ? (f.s === 1 ? 18 : 12) : 16);
-    var h = f.h || (f.t === "plant" ? (f.s === 1 ? 26 : 18) : 16);
-    return { x: f.x, y: f.y, w: w, h: h };
-  }
-
-  function buildScene3D() {
-    var g = overlayCanvas.getContext("2d");
-    g.setTransform(OVL_S, 0, 0, OVL_S, 0, 0);
-    g.clearRect(0, 0, SCENE_W, SCENE_H);
-
-    /* --- 방별 조명: 위는 밝고 아래는 어둡게 + 중앙 스포트라이트 --- */
-    Object.keys(MAP).forEach(function (k) {
-      var m = MAP[k];
-      var x0 = m.cols[0] * TILE, y0 = m.rows[0] * TILE;
-      var w = (m.cols[1] - m.cols[0] + 1) * TILE, h = (m.rows[1] - m.rows[0] + 1) * TILE;
-
-      var lit = g.createLinearGradient(0, y0, 0, y0 + h);
-      lit.addColorStop(0, "rgba(255,248,228,.09)");
-      lit.addColorStop(0.42, "rgba(255,248,228,.03)");
-      lit.addColorStop(1, "rgba(4,8,16,.12)");
-      g.fillStyle = lit;
-      g.fillRect(x0, y0, w, h);
-
-      var spot = g.createRadialGradient(x0 + w * 0.5, y0 + h * 0.40, 4, x0 + w * 0.5, y0 + h * 0.40, Math.max(w, h) * 0.60);
-      spot.addColorStop(0, "rgba(255,252,240,.09)");
-      spot.addColorStop(1, "rgba(255,252,240,0)");
-      g.fillStyle = spot;
-      g.fillRect(x0, y0, w, h);
-
-      /* 벽에 붙은 쪽 접지 음영 */
-      var top = g.createLinearGradient(0, y0, 0, y0 + 13);
-      top.addColorStop(0, "rgba(3,7,13,.30)");
-      top.addColorStop(1, "rgba(3,7,13,0)");
-      g.fillStyle = top;
-      g.fillRect(x0, y0, w, 13);
-
-      var left = g.createLinearGradient(x0, 0, x0 + 10, 0);
-      left.addColorStop(0, "rgba(3,7,13,.20)");
-      left.addColorStop(1, "rgba(3,7,13,0)");
-      g.fillStyle = left;
-      g.fillRect(x0, y0, 10, h);
-
-      var right = g.createLinearGradient(x0 + w, 0, x0 + w - 10, 0);
-      right.addColorStop(0, "rgba(3,7,13,.22)");
-      right.addColorStop(1, "rgba(3,7,13,0)");
-      g.fillStyle = right;
-      g.fillRect(x0 + w - 10, y0, 10, h);
-    });
-
-    /* 복도 조명 */
-    (function () {
-      var m = CORRIDOR;
-      var x0 = m.cols[0] * TILE, y0 = m.rows[0] * TILE;
-      var w = (m.cols[1] - m.cols[0] + 1) * TILE, h = (m.rows[1] - m.rows[0] + 1) * TILE;
-      var gr = g.createLinearGradient(0, y0, 0, y0 + h);
-      gr.addColorStop(0, "rgba(4,8,16,.22)");
-      gr.addColorStop(0.45, "rgba(225,240,255,.05)");
-      gr.addColorStop(1, "rgba(4,8,16,.20)");
-      g.fillStyle = gr;
-      g.fillRect(x0, y0, w, h);
-    })();
-
-    /* --- 가구 접지 그림자 + 상단 하이라이트 + 측면 음영 --- */
-    FURNITURE.forEach(function (f) {
-      var b = furBox(f);
-      if (f.t === "rug" || f.t === "runner") {
-        var rg0 = g.createLinearGradient(0, b.y, 0, b.y + b.h);
-        rg0.addColorStop(0, "rgba(255,255,255,.10)");
-        rg0.addColorStop(0.5, "rgba(255,255,255,0)");
-        rg0.addColorStop(1, "rgba(0,0,0,.20)");
-        g.fillStyle = rg0;
-        roundRect(g, b.x, b.y, b.w, b.h, 3);
-        g.fill();
-        g.strokeStyle = "rgba(255,255,255,.11)";
-        g.lineWidth = 0.6;
-        roundRect(g, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 3);
-        g.stroke();
-        return;
-      }
-      if (!FUR3D[f.t]) return;
-
-      /* 접지 그림자 */
-      var cx = b.x + b.w / 2 + 1.6, cy = b.y + b.h - 1.2;
-      var rr = Math.max(b.w, b.h) * 0.50 + 2.5;
-      g.save();
-      g.translate(cx, cy);
-      g.scale(1, 0.36);
-      var sh = g.createRadialGradient(0, 0, 0.5, 0, 0, rr);
-      sh.addColorStop(0, "rgba(2,5,10,.32)");
-      sh.addColorStop(0.58, "rgba(2,5,10,.14)");
-      sh.addColorStop(1, "rgba(2,5,10,0)");
-      g.fillStyle = sh;
-      g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.fill();
-      g.restore();
-
-      /* 상단 하이라이트 (빛이 위에서 든다) */
-      var hi = g.createLinearGradient(0, b.y - 0.8, 0, b.y + 3.6);
-      hi.addColorStop(0, "rgba(255,255,255,.24)");
-      hi.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = hi;
-      roundRect(g, b.x + 0.6, b.y, Math.max(1, b.w - 1.2), Math.min(4, b.h * 0.55), 1.4);
-      g.fill();
-
-      /* 오른쪽·아래쪽 음영 */
-      var shd = g.createLinearGradient(b.x + b.w - 4, 0, b.x + b.w, 0);
-      shd.addColorStop(0, "rgba(0,0,0,0)");
-      shd.addColorStop(1, "rgba(0,0,0,.20)");
-      g.fillStyle = shd;
-      g.fillRect(b.x + b.w - 4, b.y + 1, 4, Math.max(0, b.h - 2));
-
-      var bot = g.createLinearGradient(0, b.y + b.h - 3, 0, b.y + b.h);
-      bot.addColorStop(0, "rgba(0,0,0,0)");
-      bot.addColorStop(1, "rgba(0,0,0,.20)");
-      g.fillStyle = bot;
-      g.fillRect(b.x + 1, b.y + Math.max(0, b.h - 3), Math.max(0, b.w - 2), 3);
-    });
-
-    /* --- 재질별 반사광 --- */
-    FURNITURE.forEach(function (f) {
-      var b = furBox(f);
-      if (f.t === "monitor") {
-        var mg = g.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
-        mg.addColorStop(0, "rgba(255,255,255,.34)");
-        mg.addColorStop(0.34, "rgba(255,255,255,.06)");
-        mg.addColorStop(1, "rgba(0,0,0,.26)");
-        g.fillStyle = mg;
-        roundRect(g, b.x, b.y, b.w, b.h, 1.6);
-        g.fill();
-        g.strokeStyle = "rgba(190,232,255,.22)";
-        g.lineWidth = 0.5;
-        roundRect(g, b.x + 0.3, b.y + 0.3, b.w - 0.6, b.h - 0.6, 1.6);
-        g.stroke();
-      } else if (f.t === "coffee" || f.t === "vending" || f.t === "cooler" || f.t === "server") {
-        var met = g.createLinearGradient(b.x, 0, b.x + b.w, 0);
-        met.addColorStop(0, "rgba(255,255,255,.20)");
-        met.addColorStop(0.45, "rgba(255,255,255,.04)");
-        met.addColorStop(1, "rgba(0,0,0,.22)");
-        g.fillStyle = met;
-        roundRect(g, b.x, b.y, b.w, b.h, 1.6);
-        g.fill();
-        g.strokeStyle = "rgba(230,245,255,.16)";
-        g.lineWidth = 0.45;
-        roundRect(g, b.x + 0.4, b.y + 0.4, b.w - 0.8, b.h - 0.8, 1.6);
-        g.stroke();
-      } else if (f.t === "sofa") {
-        var sf = g.createLinearGradient(0, b.y, 0, b.y + b.h);
-        sf.addColorStop(0, "rgba(255,255,255,.18)");
-        sf.addColorStop(0.42, "rgba(255,255,255,.02)");
-        sf.addColorStop(1, "rgba(0,0,0,.24)");
-        g.fillStyle = sf;
-        roundRect(g, b.x + 1, b.y + 1, b.w - 2, b.h - 2, 5);
-        g.fill();
-        g.strokeStyle = "rgba(255,255,255,.13)";
-        g.lineWidth = 0.6;
-        roundRect(g, b.x + 2.5, b.y + 2.5, b.w - 5, b.h - 5, 4);
-        g.stroke();
-      } else if (f.t === "desk") {
-        var wd = g.createLinearGradient(b.x, b.y, b.x + b.w * 0.7, b.y + b.h);
-        wd.addColorStop(0, "rgba(255,236,200,.14)");
-        wd.addColorStop(0.5, "rgba(255,236,200,.02)");
-        wd.addColorStop(1, "rgba(70,40,15,.20)");
-        g.fillStyle = wd;
-        roundRect(g, b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 4, 2.5);
-        g.fill();
-        g.strokeStyle = "rgba(255,225,180,.16)";
-        g.lineWidth = 0.5;
-        g.beginPath();
-        g.moveTo(b.x + 3, b.y + 2.9);
-        g.lineTo(b.x + b.w - 3, b.y + 2.9);
-        g.stroke();
-      } else if (f.t === "plant") {
-        var pxp = b.x + b.w / 2, pyp = b.y + b.h * 0.42;
-        var pl = g.createRadialGradient(pxp - 2, pyp - 3, 1, pxp, pyp, 11);
-        pl.addColorStop(0, "rgba(180,255,190,.22)");
-        pl.addColorStop(1, "rgba(180,255,190,0)");
-        g.fillStyle = pl;
-        g.beginPath(); g.arc(pxp, pyp, 11, 0, Math.PI * 2); g.fill();
-      } else if (f.t === "bookshelf" || f.t === "shelf") {
-        var bs = g.createLinearGradient(0, b.y, 0, b.y + b.h);
-        bs.addColorStop(0, "rgba(255,235,205,.13)");
-        bs.addColorStop(1, "rgba(0,0,0,.16)");
-        g.fillStyle = bs;
-        roundRect(g, b.x + 0.8, b.y + 0.8, b.w - 1.6, b.h - 1.6, 1.4);
-        g.fill();
-      }
-    });
-
-    /* --- 벽 윗면 하이라이트 (입체 벽) --- */
-    for (var r = 0; r < ROWS; r++) {
-      for (var c = 0; c < COLS; c++) {
-        if (!isWall(c, r)) continue;
-        if (isWall(c, r + 1)) continue;
-        var wx = c * TILE, wy = r * TILE;
-        var wg = g.createLinearGradient(0, wy, 0, wy + TILE);
-        wg.addColorStop(0, "rgba(255,255,255,.10)");
-        wg.addColorStop(0.5, "rgba(255,255,255,.02)");
-        wg.addColorStop(1, "rgba(0,0,0,.18)");
-        g.fillStyle = wg;
-        g.fillRect(wx, wy, TILE, TILE);
-      }
-    }
-
-    /* --- 바닥 반사광 (따뜻한 창빛) --- */
-    var sun = g.createLinearGradient(SCENE_W * 0.55, 0, SCENE_W * 0.9, SCENE_H);
-    sun.addColorStop(0, "rgba(255,240,205,.06)");
-    sun.addColorStop(1, "rgba(255,240,205,0)");
-    g.fillStyle = sun;
-    g.fillRect(0, 0, SCENE_W, SCENE_H);
-  }
-
-  buildScene3D();
 
   function mdInline(s) {
     var out = esc(s);
@@ -998,14 +771,12 @@
   var AGENTS = [
     {
       id: "jarvis", name: "자비스", role: "비서실장 · 총괄", room: "ceo",
-      seat: { x: 136, y: 66 }, approach: { c: 8, r: 3 }, spawn: { c: 8, r: 6 },
+      seat: { x: 136, y: 66 }, spawn: { c: 8, r: 6 },
       bubbles: ["🫡 보고 대기", "📋 지시 정리", "📊 보고 취합"],
-      wander: [{ c: 4, r: 7 }, { c: 12, r: 8 }, { c: 8, r: 11 }, { c: 20, r: 11 }, { c: 24, r: 7 }],
       pal: PAL.jarvis
     }
   ];
 
-  var SPEED = 36;
 
   var chars = [];
 
@@ -1017,9 +788,6 @@
     ch.mode = "idle";
     ch.dir = "down";
     ch.bph = i * 1.37 + 0.4;
-    ch.walkPhase = 0;
-    ch.path = [];
-    ch.onArrive = null;
     ch.bubble = null;
     ch.bubbleUntil = 0;
     ch.nextThink = nowMs() + 700 + i * 450;
@@ -1032,77 +800,6 @@
     return null;
   }
 
-  function tileOf(ch) { return { c: Math.floor(ch.x / TILE), r: Math.floor(ch.y / TILE) }; }
-
-  /* --- BFS 길찾기 --- */
-  function nearestWalkable(c, r) {
-    if (!isWall(c, r)) return { c: c, r: r };
-    var best = null, bestD = 1e9;
-    for (var i = 0; i < walkableList.length; i++) {
-      var w = walkableList[i];
-      var d = (w.c - c) * (w.c - c) + (w.r - r) * (w.r - r);
-      if (d < bestD) { bestD = d; best = w; }
-    }
-    return best;
-  }
-
-  function findPath(sc, sr, tc, tr) {
-    if (isWall(tc, tr)) return null;
-    var s0 = nearestWalkable(sc, sr);
-    if (!s0) return null;
-    var start = idx(s0.c, s0.r), goal = idx(tc, tr);
-    if (start === goal) return [];
-    var prev = new Int32Array(COLS * ROWS).fill(-1);
-    var seen = new Uint8Array(COLS * ROWS);
-    var q = [start];
-    seen[start] = 1;
-    var head = 0, found = false;
-
-    while (head < q.length) {
-      var cur = q[head++];
-      if (cur === goal) { found = true; break; }
-      var cx = cur % COLS, cy = (cur - cx) / COLS;
-      var nb = [[cx, cy - 1], [cx + 1, cy], [cx, cy + 1], [cx - 1, cy]];
-      for (var k = 0; k < 4; k++) {
-        var nx = nb[k][0], ny = nb[k][1];
-        if (isWall(nx, ny)) continue;
-        var ni = idx(nx, ny);
-        if (seen[ni]) continue;
-        seen[ni] = 1;
-        prev[ni] = cur;
-        q.push(ni);
-      }
-    }
-    if (!found) return null;
-
-    var out = [];
-    var c2 = goal;
-    while (c2 !== start) {
-      var cx2 = c2 % COLS, cy2 = (c2 - cx2) / COLS;
-      out.push({ c: cx2, r: cy2 });
-      c2 = prev[c2];
-      if (c2 < 0) return null;
-    }
-    out.reverse();
-    return out;
-  }
-
-  function walkToTile(ch, to, onArrive) {
-    var t = tileOf(ch);
-    var path = findPath(t.c, t.r, to.c, to.r);
-    if (path == null) return false;
-    ch.path = path.map(function (p) { return { x: p.c * TILE + TILE / 2, y: p.r * TILE + TILE / 2 }; });
-    ch.mode = "walk";
-    ch.onArrive = onArrive || null;
-    return true;
-  }
-
-  function stepTo(ch, pt, onArrive) {
-    ch.path = [{ x: pt.x, y: pt.y }];
-    ch.mode = "walk";
-    ch.onArrive = onArrive || null;
-  }
-
   function setBubble(ch, text, ms) {
     ch.bubble = { text: text };
     ch.bubbleUntil = nowMs() + (ms || 3000);
@@ -1110,11 +807,8 @@
 
   function bubbleText(ch, tSec) {
     if (ch.bubble && nowMs() < ch.bubbleUntil) return ch.bubble.text;
-    if (ch.mode !== "walk") {
-      var active = activeTaskIn(ch.room);
-      if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
-    }
-    if (ch.mode === "walk") return "🚶 이동 중";
+    var active = activeTaskIn(ch.room);
+    if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
     if (ch.mode === "sit") return ch.bubbles[Math.floor(tSec / 7) % ch.bubbles.length];
     if (ch.mode === "stand") return ch.bubbles[Math.floor(tSec / 9) % ch.bubbles.length];
     return ch.bubbles[Math.floor(tSec / 11) % ch.bubbles.length];
@@ -1140,105 +834,28 @@
     ch.nextThink = nowMs() + (holdMs || 15000);
   }
 
+  /* 자리는 바로 앉는다 — 걷기·길찾기(BFS)는 2026-12-04 화면 개편으로 스테이지가
+     화면 밖 1×1 숨김 호스트가 된 뒤로 볼 수 없어 Round 30 에서 제거했다.
+     (숨은 스테이지에서 걷다 '🚶 이동 중'에 굳던 H3 문제도 이 구조로 사라진다.) */
   function goSeat(ch, bubble, holdMs) {
-    if (ch.mode === "sit" || ch.mode === "stand") {
-      settleSeat(ch, bubble, holdMs);
-      return;
-    }
-    /* 맵이 화면 밖 1×1로 숨겨져 있으면 렌더 루프가 돌지 않아 걷기가 끝나지 않는다(H3).
-       이때는 길찾기 없이 곧바로 자리에 앉혀 '🚶 이동 중'에 영구히 머무는 상태를 막는다. */
-    if (!stageVisible) {
-      ch.path = [];
-      ch.x = ch.seat.x;
-      ch.y = ch.seat.y;
-      settleSeat(ch, bubble, holdMs);
-      return;
-    }
-    var t = tileOf(ch);
-    var path = findPath(t.c, t.r, ch.approach.c, ch.approach.r);
-    if (path == null) {
-      ch.x = ch.approach.c * TILE + TILE / 2;
-      ch.y = ch.approach.r * TILE + TILE / 2;
-      stepTo(ch, ch.seat, function () { settleSeat(ch, bubble, holdMs); });
-      return;
-    }
-    ch.path = path.map(function (p) { return { x: p.c * TILE + TILE / 2, y: p.r * TILE + TILE / 2 }; });
-    ch.mode = "walk";
-    ch.dir = "up";
-    ch.onArrive = function () {
-      stepTo(ch, ch.seat, function () { settleSeat(ch, bubble, holdMs); });
-    };
-  }
-
-  function leaveSeat(ch, cb) {
-    var pt = { x: ch.approach.c * TILE + TILE / 2, y: ch.approach.r * TILE + TILE / 2 };
-    ch.working = false;
-    stepTo(ch, pt, cb);
+    ch.x = ch.seat.x;
+    ch.y = ch.seat.y;
+    settleSeat(ch, bubble, holdMs);
   }
 
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
+  /* 한 자리에 머물다 가끔 일어나 말풍선을 바꾼다 — 걷지 않으므로 모드만 오간다. */
   function routine(ch) {
-    if (ch.mode === "walk") return;
     if (ch.mode === "sit" || ch.mode === "stand") {
-      leaveSeat(ch, function () { routineFree(ch); });
-      return;
-    }
-    routineFree(ch);
-  }
-
-  function routineFree(ch) {
-    var r = Math.random();
-    if (r < 0.55) { goSeat(ch); return; }
-    if (r < 0.85) {
-      var spot = pick(ch.wander);
-      if (isWall(spot.c, spot.r)) { ch.nextThink = nowMs() + 2500; return; }
-      var ok = walkToTile(ch, spot, function () {
-        ch.mode = "idle";
-        ch.dir = "down";
-        setBubble(ch, pick(ch.bubbles), 2800);
-        ch.nextThink = nowMs() + 2600 + Math.random() * 2600;
-      });
-      if (!ok) ch.nextThink = nowMs() + 2200;
-      return;
-    }
-    ch.mode = "idle";
-    setBubble(ch, pick(ch.bubbles), 3200);
-    ch.nextThink = nowMs() + 3400 + Math.random() * 2600;
-  }
-
-  /* --- 이동 --- */
-  function updateWalk(ch, dt) {
-    if (!ch.path.length) { finishWalk(ch); return; }
-    var tgt = ch.path[0];
-    var dx = tgt.x - ch.x, dy = tgt.y - ch.y;
-    var dist = Math.sqrt(dx * dx + dy * dy);
-    var step = SPEED * dt;
-    if (dist <= step) {
-      ch.x = tgt.x; ch.y = tgt.y;
-      ch.path.shift();
-      ch.walkPhase += Math.max(1, dist) / 9;
-      if (!ch.path.length) finishWalk(ch);
-      else if (Math.abs(dx) > Math.abs(dy)) ch.dir = dx > 0 ? "right" : "left";
-      else ch.dir = dy > 0 ? "down" : "up";
-    } else {
-      ch.x += (dx / dist) * step;
-      ch.y += (dy / dist) * step;
-      ch.walkPhase += step / 4.5;
-      if (Math.abs(dx) > Math.abs(dy)) ch.dir = dx > 0 ? "right" : "left";
-      else ch.dir = dy > 0 ? "down" : "up";
-    }
-  }
-
-  function finishWalk(ch) {
-    ch.path = [];
-    var cb = ch.onArrive;
-    ch.onArrive = null;
-    if (cb) cb();
-    else {
       ch.mode = "idle";
-      ch.nextThink = nowMs() + 2500 + Math.random() * 3000;
+      ch.working = false;
+      ch.dir = "down";
+      setBubble(ch, pick(ch.bubbles), 3200);
+      ch.nextThink = nowMs() + 3400 + Math.random() * 2600;
+      return;
     }
+    goSeat(ch, pick(ch.bubbles), 12000 + Math.random() * 9000);
   }
 
   /* ===================== 5. 캐릭터 (3D 벡터 렌더) ===================== */
@@ -2786,7 +2403,6 @@
   function statusOf(id) {
     var ch = charById(id);
     if (ch && (ch.mode === "sit" || ch.mode === "stand")) return { dot: "", label: bubbleText(ch, nowSec()) };
-    if (ch && ch.mode === "walk") return { dot: "idle", label: bubbleText(ch, nowSec()) };
     return { dot: "idle", label: "대기" };
   }
 
@@ -7812,12 +7428,7 @@
     /* 캐릭터 갱신 */
     for (var i = 0; i < chars.length; i++) {
       var ch = chars[i];
-      if (ch.mode === "walk") updateWalk(ch, dt);
-      else if (ch.mode === "sit" || ch.mode === "stand") {
-        if (nowMs() >= ch.nextThink) routine(ch);
-      } else if (ch.mode === "idle") {
-        if (nowMs() >= ch.nextThink) routine(ch);
-      }
+      if (nowMs() >= ch.nextThink) routine(ch);
     }
 
     animT = tSec;
@@ -8060,8 +7671,6 @@
         return { id: c.id, mode: c.mode, x: Math.round(c.x), y: Math.round(c.y), bubble: bubbleText(c, nowMs() / 1000) };
       });
     },
-    findPath: findPath,
-    solid: solid,
     notice: splitModelNotice,
     loadState: function () { return { mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }; },
     stats: function () {
