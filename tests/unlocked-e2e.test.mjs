@@ -403,8 +403,8 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
         body: JSON.stringify({
           ok: true,
           configured: true,
-          updated_at: "2026-12-04 09:40:00",
-          items: [
+          updated_at: options.emptyNews ? "" : "2026-12-04 09:40:00",
+          items: options.emptyNews ? [] : [
             {
               period: "1w", label: "1주일", title: "이번 주 뉴스 종합",
               range_start: "2026-11-28", range_end: "2026-12-04", created_at: "2026-12-04 09:30:00",
@@ -1286,8 +1286,9 @@ test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=re
     /* 파이프라인은 4단계 — 가장 최근 pending(211, 담당 자비스)의 바통은 2단계 자비스에 있다 */
     assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
     assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-past/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /2단계 팩트체크/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /3단계 예외·실전팁/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /1단계 프롬프트 변환/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /2단계 초안/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /3단계 팩트체크·실전팁/);
     assert.match(await page.textContent("#gc-agent-pipe"), /4단계 최종 정리/);
     assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/3");
 
@@ -1881,7 +1882,7 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
     await page.waitForSelector(".kt-todo.is-done");
     assert.match(await page.locator(".kt-todo-add").first().textContent(), /✅ 접수됨/);
     assert.ok(
-      await until(() => seen.post.some(item => String(item.body.task || "").startsWith("[릴레이 1단계: 서브봇→우현피클→자비스] "))),
+      await until(() => seen.post.some(item => String(item.body.task || "").startsWith("[릴레이 1단계: 우현피클→자비스→서브봇→자비스] "))),
       "릴레이 접두사로 작업함에 접수되지 않았습니다"
     );
     assert.ok(
@@ -2090,6 +2091,50 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
     assert.equal(await page.locator("#kt-wake").isVisible(), false, "복구 뒤 '깨우는 중'이 남았습니다");
     assert.doesNotMatch(await page.textContent("#kt-queue"), /⚠/, "성공한 새로고침 뒤에 오류 문구가 남았습니다");
     assert.deepEqual(errors.filter(message => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_ABORTED|Failed to fetch/.test(message)), []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("📰 모바일 390×844 — 분석 결과가 하나도 없어도 다섯 기간이 모두 보인다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, [], { emptyNews: true });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    await page.waitForFunction(() => document.querySelectorAll("#news-period-list details.news-acc").length === 5);
+    const states = await page.locator("#news-period-list .news-acc-state").allTextContents();
+    assert.deepEqual(states.map(s => s.trim()), ["결과 없음", "결과 없음", "결과 없음", "결과 없음", "결과 없음"]);
+    assert.equal(await page.locator("#news-period-list .news-acc-request").count(), 5,
+      "결과가 없으면 기간마다 요청 버튼이 있어야 합니다(빈 화면 금지)");
+    /* 주간 인텔리전스 섹션은 사라졌고, 기간별 분석만 남는다 */
+    assert.equal(await page.locator(".news-weekly").count(), 0);
+    assert.equal(await page.locator("#news-period-title").count(), 1);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("🔄 모바일 390×844 — 릴레이 4단계 파이프가 가로 스크롤 없이 2×2로 다 보인다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, RELAY_FIXTURES);
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="agents"]');
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    const pipe = page.locator("#gc-agent-pipe");
+    assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
+    const pipeBox = await pipe.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(pipeBox.sw <= pipeBox.cw + 1, `파이프 가로 넘침 ${pipeBox.sw - pipeBox.cw}px`);
+    const texts = (await page.textContent("#gc-agent-pipe")).replace(/\s+/g, "");
+    for (const label of ["1단계프롬프트변환", "2단계초안", "3단계팩트체크·실전팁", "4단계최종정리"]) {
+      assert.ok(texts.includes(label), `${label} 가 모바일에 보이지 않습니다`);
+    }
+    assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }

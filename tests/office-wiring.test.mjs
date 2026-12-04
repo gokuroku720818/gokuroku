@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
 const manifestSource = await readFile(new URL("../manifest.json", import.meta.url), "utf8");
 
 /* 중괄호 짝을 세어 함수 본문만 잘라 낸다. 모놀리식 app.js에서 배선이 빠지지 않았는지 보는 검사다.
@@ -259,8 +260,8 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
     assert.ok(targets[0].includes(`["${key}"`), `GC_TARGETS 에 ${key} 방이 없습니다`);
   }
   assert.match(app, /var SERVANT_TAG = "\[서브봇\]";/);
-  /* 1단계 서브봇 워커가 `[릴레이 1단계` 로 시작하는 행을 집는다 — 접두사 앞부분이 바뀌면 바통이 끊긴다 */
-  assert.match(app, /var RELAY_PREFIX = "\[릴레이 1단계: 서브봇→우현피클→자비스\]";/);
+  /* 1단계 우현봇이 `[릴레이 1단계` 로 시작하는 행을 집는다 — 접두사 앞부분이 바뀌면 바통이 끊긴다 */
+  assert.match(app, /var RELAY_PREFIX = "\[릴레이 1단계: 우현피클→자비스→서브봇→자비스\]";/);
   const prefix = bodyOf(app, "function gcTaskPrefix(");
   assert.match(prefix, /SERVANT_TAG/);
   assert.match(prefix, /RELAY_PREFIX/);
@@ -272,7 +273,7 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
 test("릴레이는 4단계(우현→자비스→서브봇→자비스)와 현재 담당자를 함께 보여 준다", () => {
   const stepsStart = app.indexOf("var RELAY_STEPS");
   const steps = app.slice(stepsStart, app.indexOf("];", stepsStart));
-  for (const role of ["1단계 초안", "2단계 팩트체크", "3단계 예외·실전팁", "4단계 최종 정리"]) {
+  for (const role of ["1단계 프롬프트 변환", "2단계 초안", "3단계 팩트체크·실전팁", "4단계 최종 정리"]) {
     assert.ok(steps.includes(role), `${role} 단계가 없습니다`);
   }
   const stage = bodyOf(app, "function relayStage(");
@@ -401,4 +402,19 @@ test("접속 PIN은 DOM 값으로 그려지지 않고 placeholder로만 알린�
   assert.match(readPin, /pinEl\.value = ""/, "저장 뒤 입력란을 비우지 않습니다");
   const saves = (app.match(/var nextPin = readPinFromForm\(\);/g) || []).length;
   assert.ok(saves >= 1, `연결 설정이 공통 PIN 처리를 쓰지 않습니다 (${saves}곳)`);
+});
+
+test("릴레이 4단계 이름은 모바일에서도 2×2로 모두 보인다", () => {
+  const cssNow = css;
+  assert.match(cssNow, /html\[data-layout="mobile"\] \.gc-agent-pipe \{ flex-wrap: wrap;/);
+  assert.match(cssNow, /html\[data-layout="mobile"\] \.gc-pipe-step \{ flex: 1 1 calc\(50% - 5px\); min-width: 0; \}/);
+  assert.match(cssNow, /html\[data-layout="mobile"\] \.gc-agent-pipe \.gc-pipe-arrow \{ display: none; \}/);
+  /* 단계 표기는 4단계까지 읽고, 4단계 접두사도 제목에서 걷어 낸다 */
+  assert.match(bodyOf(app, "function relayStage("), /\[1-4\]/);
+  assert.match(bodyOf(app, "function relayDisplayTitle("), /\[1-4\]단계/);
+  assert.match(bodyOf(app, "function relayEmptyHTML("), /팩트체크·실전팁/);
+  /* 담당 계산: 1 우현 · 2 자비스 · 3 서브봇 · 4 자비스 */
+  const ownerKey = bodyOf(app, "function taskOwnerKey(");
+  assert.match(ownerKey, /st === 1\) return "uwon"/);
+  assert.match(ownerKey, /st === 3\) return "servant"/);
 });

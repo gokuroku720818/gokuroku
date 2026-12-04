@@ -26,7 +26,6 @@ test("공용 타임아웃 fetch는 AbortController와 타이머 해제를 함께
   assert.match(app, /var STATUS_TIMEOUT_MS = \d+;/);
   assert.match(app, /var BRAIN_TIMEOUT_MS = \d+;/);
   assert.match(app, /var MARKET_TIMEOUT_MS = \d+;/);
-  assert.match(app, /var WEEKLY_TIMEOUT_MS = \d+;/);
   const helper = bodyOf(app, "function fetchWithTimeout(");
   assert.match(helper, /new AbortController\(\)/);
   assert.match(helper, /opts\.signal = ctrl\.signal/);
@@ -50,15 +49,15 @@ test("현황 로드·브레인 상태·시세 조회는 타임아웃 fetch를 �
   assert.match(busy, /btn\.textContent = idle;/);
 });
 
-test("주간 뉴스 분석은 전체 시간 한도 뒤 스스로 버튼을 푼다", () => {
-  const weekly = bodyOf(app, "function generateWeeklyNewsDigest(");
-  assert.match(weekly, /new AbortController\(\)/);
-  assert.match(weekly, /WEEKLY_TIMEOUT_MS/);
-  assert.match(weekly, /signal:weeklyCtrl\?weeklyCtrl\.signal:undefined/);
-  assert.match(weekly, /clearTimeout\(weeklyTimer\);/);
-  /* finish()는 버튼을 반드시 되돌린다 */
-  assert.match(weekly, /btn\.disabled=false;btn\.textContent="✦ AI 주간 종합분석";/);
-  assert.match(weekly, /분석 시간이 초과됐습니다/);
+test("기간별 뉴스 분석·접수는 응답이 없어도 화면을 잠그지 않는다", () => {
+  /* 긴 분석은 작업함(Room=news-analysis)으로 넘기므로 브라우저가 기다리지 않는다. */
+  const load = bodyOf(app, "function loadNewsAnalyses(");
+  assert.match(load, /fetchWithTimeout\([\s\S]{0,200}DASH_VIEW_TIMEOUT_MS\)/);
+  const request = bodyOf(app, "function requestNewsAnalysis(");
+  assert.match(request, /beginBusyButton\(btn/);
+  assert.match(request, /endBusy\(\);/);
+  assert.doesNotMatch(app, /generateWeeklyNewsDigest/, "걷어 낸 주간 분석 화면이 다시 들어왔습니다");
+  assert.doesNotMatch(app, /WEEKLY_TIMEOUT_MS/);
 });
 
 test("브레인 상태 확인은 시간 초과와 오프라인을 구분해 알린다", () => {
