@@ -1404,17 +1404,64 @@
     var s = String(value == null ? "" : value).replace(/[\u200b-\u200d\ufeff]/g, "").trim();
     return /^[0-9]+$/.test(s) ? String(Number(s)) : s;
   }
+  /* ── 다중 탭 저장 병합 (Round 36 레드팀) ───────────────────────────
+     두 탭이 같은 localStorage 키를 쓰면 나중에 쓴 탭의 메모리가 통째로 저장돼 다른 탭의
+     취소 요청·거절·결과 대기 기억을 덮었다(last-write-wins). 저장 직전에 저장소를 다시 읽어
+     키별로 더 늦은 시각을 남기면 두 탭의 기억이 서로를 지우지 않는다. `drop` 은 이번에 지운
+     키다 — 지운 기억이 다른 탭의 옛 값 때문에 되살아나지 않게 합친 결과에서 뺀다. */
+  function readPersisted(key) {
+    try {
+      var saved = JSON.parse(localStorage.getItem(key) || "{}");
+      return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    } catch (e) { return {}; }
+  }
+  function mergePersisted(key, store, drop) {
+    var merged = {};
+    var saved = readPersisted(key);
+    Object.keys(saved).forEach(function (id) {
+      var at = Number(saved[id]) || 0, k = taskIdKey(id);
+      if (at > 0 && at > (merged[k] || 0)) merged[k] = at;
+    });
+    Object.keys(store).forEach(function (id) {
+      var at = Number(store[id]) || 0, k = taskIdKey(id);
+      if (at > 0 && at > (merged[k] || 0)) merged[k] = at;
+    });
+    (drop || []).forEach(function (id) { delete merged[taskIdKey(id)]; });
+    /* 합친 결과를 메모리에도 반영 — 다른 탭이 남긴 최신 값을 이 탭도 알게 된다. */
+    Object.keys(store).forEach(function (id) { delete store[id]; });
+    Object.keys(merged).forEach(function (id) { store[id] = merged[id]; });
+    try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {}
+    return store;
+  }
   var cancelRequested = {};
   try {
-    var savedCancel = JSON.parse(localStorage.getItem(CANCEL_KEY) || "{}");
+    var savedCancel = readPersisted(CANCEL_KEY);
     var cut = Date.now() - CANCEL_REQUEST_TTL_MS;
-    Object.keys(savedCancel || {}).forEach(function (id) {
+    Object.keys(savedCancel).forEach(function (id) {
       var at = Number(savedCancel[id]) || 0;
       if (at > cut) cancelRequested[taskIdKey(id)] = at;
     });
   } catch (e) { cancelRequested = {}; }
-  function saveCancelRequested() {
-    try { localStorage.setItem(CANCEL_KEY, JSON.stringify(cancelRequested)); } catch (e) {}
+  /* 이 세션에서 지운 취소 요청 키 — 병합이 다른 탭의 옛 값으로 되살리지 않게 한다.
+     같은 행을 다시 요청하면 기억을 새로 넣으면서 이 목록에서도 뺀다(rememberCancelRequest). */
+  var cancelRequestDropped = [];
+  function rememberCancelRequest(id) {
+    var key = taskIdKey(id);
+    cancelRequested[key] = Date.now();
+    var at = cancelRequestDropped.indexOf(key);
+    if (at >= 0) cancelRequestDropped.splice(at, 1);
+  }
+  function saveCancelRequested(drop) {
+    (drop || []).forEach(function (id) {
+      var key = taskIdKey(id);
+      if (cancelRequestDropped.indexOf(key) < 0) cancelRequestDropped.push(key);
+    });
+    /* 15분이 지난 기억은 합치기 전에 버린다 — 저장소가 무한히 늘지 않게. */
+    var cut = Date.now() - CANCEL_REQUEST_TTL_MS;
+    Object.keys(cancelRequested).forEach(function (id) {
+      if ((Number(cancelRequested[id]) || 0) <= cut) delete cancelRequested[id];
+    });
+    mergePersisted(CANCEL_KEY, cancelRequested, cancelRequestDropped);
   }
   /* 취소 요청 시각 — 15분이 지나면 지우고 0. 화면은 그때부터 시트 상태를 그대로 믿는다. */
   function cancelRequestAt(id) {
@@ -1453,7 +1500,11 @@
   /* 거절 기억 저장 — 메모리 전용이던 Round 34 까지는 새로고침 한 번이면 사라졌다. */
   var CANCEL_REFUSED_KEY = "jabis-office-cancel-refused-v1";
   function saveCancelRefused() {
-    try { localStorage.setItem(CANCEL_REFUSED_KEY, JSON.stringify(cancelRefused)); } catch (e) {}
+    /* 다른 탭의 거절 기억을 먼저 합친 뒤 수명·개수 상한으로 정리해 쓴다. */
+    mergePersisted(CANCEL_REFUSED_KEY, cancelRefused);
+    if (pruneCancelRefused()) {
+      try { localStorage.setItem(CANCEL_REFUSED_KEY, JSON.stringify(cancelRefused)); } catch (e) {}
+    }
   }
   /* 만료·과다 항목 정리 — 지웠으면 true(저장이 필요한 순간에만 쓴다). */
   function pruneCancelRefused() {
@@ -1499,7 +1550,7 @@
      워커는 running 을 되돌리지 않으므로(Round 35) 뉴스·일반 카드 모두 running 을 막는다. */
   function cancelBlocked(t) {
     if (!t || t.local) return false;
-    return cellText(t.Status).toLowerCase() === "running" || !!cancelRefusalAt(t);
+    return statusKeyOf(t.Status) === "running" || !!cancelRefusalAt(t);
   }
   /* 워커의 취소 답(`[서브봇] TASK_CANCEL #<Id>` 행)을 방과 무관하게 한 번에 읽는다 —
      거절이면 '중단 불가'로 남기고 요청 기억을 버린다. 대상 행을 찾지 못했으면 요청 기억만
@@ -1508,17 +1559,17 @@
     tasks.forEach(function (t) {
       var m = CANCEL_ROW_RE.exec(cellText(t && t.Task));
       if (!m) return;
-      var status = cellText(t.Status).toLowerCase();
+      var status = statusKeyOf(t.Status);
       if (status !== "done" && status !== "failed") return;
       var text = [taskReplyText(t), taskResultText(t)].join(" ");
       /* 회신의 Id 는 워커가 숫자로 접어 보낸다(`#007` → `#7`) — 화면 기억도 같은 키로 찾는다. */
       var id = taskIdKey(m[1]);
       if (cancelRefusedText(text)) {
-        if (cancelRequested[id]) { delete cancelRequested[id]; saveCancelRequested(); }
+        if (cancelRequested[id]) { delete cancelRequested[id]; saveCancelRequested([id]); }
         if (!cancelRefused[id]) { cancelRefused[id] = Date.now(); saveCancelRefused(); }
       } else if (CANCEL_NOT_FOUND_RE.test(text) && cancelRequested[id]) {
         delete cancelRequested[id];
-        saveCancelRequested();
+        saveCancelRequested([id]);
       }
     });
     if (pruneCancelRefused()) saveCancelRefused();
@@ -1527,7 +1578,7 @@
   /* 취소 가능 작업 판정 — 작업함 행·대화 피드·취소 요청이 같은 조건을 쓰게 한 곳에 둔다.
      pending 이면 "pending", running 이면 "running", 끝난 작업은 빈 값을 돌려준다. */
   function taskOpenState(t) {
-    var status = cellText(t && t.Status).toLowerCase();
+    var status = statusKeyOf(t && t.Status);
     return status === "pending" || status === "running" ? status : "";
   }
 
@@ -1583,6 +1634,33 @@
      공백을 지운다. `서브봇\u200b`·` relay ` 을 다른 담당/방으로 읽어 바통을 놓치지 않게. */
   function cellText(v) {
     return scalarCell(v).replace(/[\u200b-\u200d\ufeff]/g, "").trim();
+  }
+
+  /* ── 상태 문자열 정본 (Round 36 레드팀) ─────────────────────────────
+     시트에 `진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ` 처럼 사람이 적은 표기가 오면 예전
+     화면은 `running` 만 '중단 불가'로 읽어, 워커가 거절할 행에 취소 버튼을 다시 만들었다.
+     NFKC 로 전각을 접고 공백·구두점을 지운 뒤 소문자로 별칭표에 접는다. 모르는 값은
+     소문자 원문을 남긴다 — 워커도 pending 이 아닌 값은 집지 않으므로 화면도 열지 않는다. */
+  var STATUS_ALIAS_GROUPS = {
+    running: ["running", "inprogress", "processing", "executing", "started", "working", "진행중", "진행", "실행중", "처리중", "작업중", "시작됨"],
+    done: ["done", "completed", "complete", "finished", "success", "succeeded", "완료", "완료됨", "끝남", "성공"],
+    failed: ["failed", "fail", "error", "실패", "실패함", "오류"],
+    canceled: ["canceled", "cancelled", "취소", "취소됨"],
+    pending: ["pending"]
+  };
+  var STATUS_ALIAS = (function () {
+    var map = {};
+    Object.keys(STATUS_ALIAS_GROUPS).forEach(function (key) {
+      STATUS_ALIAS_GROUPS[key].forEach(function (alias) { map[alias] = key; });
+    });
+    return map;
+  })();
+  function statusKeyOf(value) {
+    if (value && typeof value === "object") return "";   /* 객체·배열은 상태가 아니다 */
+    var s = String(value == null ? "" : value);
+    try { s = s.normalize("NFKC"); } catch (e) {}
+    var key = s.replace(/[\s\u200b-\u200d\ufeff_.·-]+/g, "").toLowerCase();
+    return STATUS_ALIAS[key] || s.trim().toLowerCase();
   }
 
   function taskKind(t) {
@@ -1813,7 +1891,7 @@
       Id: id,
       Task: scalarCell(t.Task),
       Room: cellText(t.Room),
-      Status: cellText(t.Status).toLowerCase(),
+      Status: statusKeyOf(cellText(t.Status)),
       CreatedAt: scalarCell(t.CreatedAt),
       UpdatedAt: scalarCell(t.UpdatedAt),
       Assignee: cellText(t.Assignee)
@@ -1849,7 +1927,7 @@
         /* 취소가 시트에 반영됐다 — '취소 요청됨' 기다림도 끝낸다(반영된 취소를 15분 더
            기다리는 배지를 남기지 않게). */
         delete cancelRequested[taskIdKey(t.Id)];
-        saveCancelRequested();
+        saveCancelRequested([t.Id]);
       } else if (t.Status === "pending" || t.Status === "running") {
         /* 같은 기간 새 요청이 살아 있으면 옛 '취소됨' 안내는 지운다. */
         delete newsCancelled[key];
@@ -2510,7 +2588,7 @@
         pushToast("❌ " + taskSendFailureText(fail, "취소 요청을 보내지 못했어요 ·"));
         return;
       }
-      cancelRequested[taskIdKey(id)] = Date.now();
+      rememberCancelRequest(id);
       saveCancelRequested();
       renderPanel();
       refreshTasksSoon();
@@ -7556,13 +7634,18 @@
           newsAnalyses.error = "";
           /* 결과가 실제로 도착한 기간만 '결과 확인 중'에서 뺀다 — 행만 닫히고 파일이 늦게
              올라오는 경우 다음 단계가 다시 읽는다. */
+          var finishedAwaiting = [];
           Object.keys(newsAwaiting).forEach(function (key) {
             var row = newsLatestRow(newsAnalyses.items, key);
             var since = Number(newsAwaiting[key]) || 0;
             /* 요청 완료 뒤에 만들어진 결과만 '확인 중'을 끝낸다 — 이전 분석이 이미 있는
                기간에서 옛 결과를 새 결과로 오인하지 않게(5분 시계 오차 허용). */
-            if (row && (!since || stampMs(row.created_at) >= since - 5 * 60 * 1000)) delete newsAwaiting[key];
+            if (row && (!since || stampMs(row.created_at) >= since - 5 * 60 * 1000)) {
+              delete newsAwaiting[key];
+              finishedAwaiting.push(key);
+            }
           });
+          if (finishedAwaiting.length) saveNewsAwaiting(finishedAwaiting);
         } else {
           newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + 30000;  /* 30초 뒤 재시도 */
           newsAnalyses.error = "load";
@@ -7652,11 +7735,35 @@
      '아직 이 기간 분석이 없습니다'라는 잘못된 안내가 떴다. */
   var newsAwaiting = {};
   var NEWS_RESULT_WAIT_MS = 10 * 60 * 1000;
+  /* 결과 확인 대기 영속화 (Round 36) — 예전에는 메모리 전용이라 '분석 완료 · 결과 확인 중'에서
+     새로고침하면 자동 재읽기가 사라지고 수동 새로고침만 남았다. 저장소에도 남겨 부팅 때
+     되살리고, 잠금 해제 뒤 `rearmNewsSync()` 가 결과 단계표를 다시 건다. */
+  var NEWS_AWAITING_KEY = "jabis-office-news-awaiting-v1";
+  var newsAwaitDropped = [];   /* 이 세션에서 지운 기간 — 병합이 옛 값을 되살리지 않게 */
+  function saveNewsAwaiting(drop) {
+    (drop || []).forEach(function (key) {
+      if (newsAwaitDropped.indexOf(key) < 0) newsAwaitDropped.push(key);
+    });
+    var cut = Date.now() - NEWS_RESULT_WAIT_MS;
+    Object.keys(newsAwaiting).forEach(function (key) {
+      if ((Number(newsAwaiting[key]) || 0) <= cut) delete newsAwaiting[key];
+    });
+    mergePersisted(NEWS_AWAITING_KEY, newsAwaiting, newsAwaitDropped);
+  }
+  function loadNewsAwaiting() {
+    var cut = Date.now() - NEWS_RESULT_WAIT_MS;
+    var saved = readPersisted(NEWS_AWAITING_KEY);
+    Object.keys(saved).forEach(function (key) {
+      var at = Number(saved[key]) || 0;
+      if (at > cut && newsPeriodMeta(key)) newsAwaiting[key] = at;
+    });
+  }
+  loadNewsAwaiting();
 
   function newsAwaitingResult(key) {
     var at = Number(newsAwaiting[key]) || 0;
     if (!at) return 0;
-    if (Date.now() - at > NEWS_RESULT_WAIT_MS) { delete newsAwaiting[key]; return 0; }
+    if (Date.now() - at > NEWS_RESULT_WAIT_MS) { delete newsAwaiting[key]; saveNewsAwaiting([key]); return 0; }
     return at;
   }
   /* 가장 이른 일정으로 타이머 하나만 다시 건다 — 일정이 없으면 타이머도 없다. */
@@ -7685,19 +7792,26 @@
     if (!isUnlocked()) { newsSyncJobs = []; return; }   /* 잠금 중에는 아무 요청도 보내지 않는다 */
     newsSyncJobs = newsSyncJobs.filter(function (job) { return job.at > now + 250; });
     var wantTasks = false, forceTasks = false, wantResult = false;
+    /* 단계표가 다 돈 뒤에 오는 전이를 놓치지 않는 감시 일정 — 아래에서 `watch` 로 다시 건다. */
     due.forEach(function (job) {
       if (job.kind === "tasks") wantTasks = true;
       else if (job.kind === "request") { wantTasks = true; forceTasks = true; }
       else if (job.kind === "result") wantResult = true;
+      else if (job.kind === "watch") wantTasks = true;
     });
     var waitingCancel = newsHasWaitingCancel();   /* 한 번만 센다 — 두 번 세면 화면 상태가 갈릴 수 있다 */
     if (wantResult) loadNewsAnalyses(true);
     if (wantTasks && (forceTasks || waitingCancel)) loadTasks(function () { paintNewsAnalyses(); });
     else paintNewsAnalyses();
-    /* 경과(분)를 계속 다시 그려야 하는 동안만 다음 tick 을 **하나만** 넣는다 —
-       예전 tasks 단계와 tick 이 겹쳐 두 벌이 쌓이면 같은 30초에 두 번 그렸다. */
-    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick"; });
-    if (waitingCancel) newsSyncJobs.push({ kind: "tick", at: now + NEWS_SYNC_TICK_MS });
+    /* 경과(분)를 계속 다시 그려야 하는 동안만 다음 일정을 **하나만** 넣는다 —
+       예전 tasks 단계와 tick 이 겹쳐 두 벌이 쌓이면 같은 30초에 두 번 그렸다.
+       단계표(마지막 300초)가 다 돈 뒤에는 tick 대신 `watch` 를 걸어 30초마다 작업함도 다시
+       읽는다 — 5분 주기 워커의 전이가 300초 단계 직후에 와도 다음 30초 안에 반영된다. */
+    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick" && job.kind !== "watch"; });
+    if (waitingCancel) {
+      var stepsLeft = newsSyncJobs.some(function (job) { return job.kind === "tasks" || job.kind === "request"; });
+      newsSyncJobs.push({ kind: stepsLeft ? "tick" : "watch", at: now + NEWS_SYNC_TICK_MS });
+    }
     armNewsSync();
   }
   /* 잠금·오프라인으로 멈춘 뉴스 일정을 되살린다 — 잠금 해제(unlock)·네트워크 복구(online)·
@@ -7721,9 +7835,14 @@
   }
   function scheduleNewsResultSync(periods) {
     (periods || []).forEach(function (key) {
-      if (key && newsPeriodMeta(key)) newsAwaiting[key] = Date.now();
+      if (key && newsPeriodMeta(key)) {
+        newsAwaiting[key] = Date.now();
+        var dropped = newsAwaitDropped.indexOf(key);
+        if (dropped >= 0) newsAwaitDropped.splice(dropped, 1);   /* 다시 기다리는 기간 — 지운 기록을 푼다 */
+      }
     });
     if (!periods || !periods.length) return;
+    saveNewsAwaiting();
     newsScheduleSync("result");
     if (document.getElementById("news-period-list")) paintNewsAnalyses();
   }
@@ -7774,6 +7893,7 @@
       }
       newsRequested[p.key] = Date.now();
       delete newsAwaiting[p.key];
+      saveNewsAwaiting([p.key]);
       pushToast("📰 " + p.label + " 뉴스 분석을 접수했어요 · 자비스가 분석을 마치면 이 화면에 표시됩니다");
       addLive("뉴스 기간 분석 접수 · " + p.label, "task");
       loadTasks();
@@ -8181,30 +8301,40 @@
   paintDashboard();
   measureStage();
   ensureLoop();
-  window.__office = {
+  /* ── 디버그 표면 (Round 36 레드팀 표면 축소) ─────────────────────────
+     실사용 화면에는 읽기 전용 진단(ready·news)만 남긴다. 내부 제어(명령·패널 열기·캐릭터
+     상태 변경)는 자동화 테스트(navigator.webdriver)에서만 연다 — 콘솔이나 주입 스크립트가
+     앱 내부를 조작하는 통로를 실환경에서 없애고, e2e 는 그대로 쓴다. 돌려주는 값도 얼려
+     호출자가 내부 배열·객체를 바꾸지 못하게 한다. */
+  var dbgSurface = {
     ready: true,
-    chars: chars,
-    subject: subject,
-    map: MAP,
     /* 뉴스 동기화 일정표 — 테스트가 "지금 몇 개의 일정이 걸렸나"를 직접 본다(브라우저 순서까지 확인). */
     news: function () {
-      return { jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length };
-    },
-    dispatchCommand: dispatchCommand,
-    select: openPanel,
-    state: function () {
-      return chars.map(function (c) {
-        return { id: c.id, mode: c.mode, x: Math.round(c.x), y: Math.round(c.y), bubble: bubbleText(c, nowMs() / 1000) };
-      });
-    },
-    notice: splitModelNotice,
-    loadState: function () { return { mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }; },
-    stats: function () {
-      return {
+      return Object.freeze({ jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length });
+    }
+  };
+  var dbgControls = false;
+  try { dbgControls = !!navigator.webdriver; } catch (e) { dbgControls = false; }
+  if (dbgControls) {
+    dbgSurface.chars = chars;
+    dbgSurface.subject = subject;
+    dbgSurface.map = MAP;
+    dbgSurface.dispatchCommand = dispatchCommand;
+    dbgSurface.select = openPanel;
+    dbgSurface.state = function () {
+      return Object.freeze(chars.map(function (c) {
+        return Object.freeze({ id: c.id, mode: c.mode, x: Math.round(c.x), y: Math.round(c.y), bubble: bubbleText(c, nowMs() / 1000) });
+      }));
+    };
+    dbgSurface.notice = splitModelNotice;
+    dbgSurface.loadState = function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); };
+    dbgSurface.stats = function () {
+      return Object.freeze({
         fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, pokes: dbgSpawn.poke,
         liveFx: fxList.length, livePulses: pulseList.length,
         frames: frameSeq, animating: !!rafId
-      };
-    }
-  };
+      });
+    };
+  }
+  window.__office = Object.freeze(dbgSurface);
 })();

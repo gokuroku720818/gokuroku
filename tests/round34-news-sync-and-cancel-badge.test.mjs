@@ -112,7 +112,8 @@ test("취소·결과·경과 동기화가 일정표 하나·타이머 하나로 
 
   /* 5분이 지나면 단계표는 끝난다 — 취소를 기다리는 동안만 tick 이 이어진다. */
   advance(6 * 60_000);
-  assert.ok(api.jobs().every(job => job.kind === "tick"), "단계표는 모두 처리됐다");
+  assert.ok(api.jobs().every(job => job.kind === "tick" || job.kind === "watch"), "단계표는 모두 처리됐다");
+  assert.ok(api.jobs().some(job => job.kind === "watch"), "단계표가 끝나면 30초 watch 가 전이를 따라잡는다");
   /* 취소가 시트에 반영되면(기다림 끝) 다음 tick 을 넣지 않아 스스로 멈춘다. */
   state.waiting = false;
   advance(30_000 + 1);
