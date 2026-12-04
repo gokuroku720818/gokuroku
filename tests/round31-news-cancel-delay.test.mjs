@@ -61,7 +61,7 @@ test("취소 접수 뒤 경과(분)·지연 안내·⟳ 확인을 보여 준다"
   assert.match(bodyOf(app, "function newsCancelLate("), /NEWS_CANCEL_LATE_MS/);
   assert.match(app, /var NEWS_CANCEL_LATE_MS = 10 \* 60 \* 1000;/);
   /* 확인 버튼은 summary 안에서도 아코디언을 접지 않는다 */
-  const setup = bodyOf(app, "function setupNewsBoard(");
+  const setup = bodyOf(app, "function bindNewsBoard(");
   assert.match(setup, /closest\("\[data-news-check\]"\)/);
   assert.match(setup, /loadTasks\(function\(ok\)\{endCheck\(\);paintNewsAnalyses\(\);/);
   assert.match(setup, /취소가 반영됐어요 · 이제 같은 기간을 다시 요청할 수 있습니다/);
@@ -83,7 +83,7 @@ test("취소를 접수하면 단계적으로 다시 읽어 시트 전이를 따�
   assert.match(app, /var NEWS_CANCEL_SYNC_STEPS = \[1500, 5000, 30000, 90000, 180000, 300000\];/);
   assert.match(sync, /newsHasWaitingCancel\(\)/);
   /* 취소 버튼은 기간 키를 함께 넘겨 로컬 기억을 즉시 지운다 */
-  const setup = bodyOf(app, "function setupNewsBoard(");
+  const setup = bodyOf(app, "function bindNewsBoard(");
   assert.match(setup, /c\.getAttribute\("data-news-period"\)/);
   assert.match(app, /function cancelNewsAnalysis\(id, key, btn, period\)/);
   assert.match(bodyOf(app, "function newsAnalysisAccordionHTML("), /data-news-period="' \+ esc\(p\.key\) \+ '"/);
@@ -111,7 +111,8 @@ test("시트 Status가 canceled 로 바뀌면 화면이 따라잡고 같은 기�
 
 test("결과가 있는 기간에 새 요청이 대기하면 '새 분석 대기'를 함께 보여 준다", () => {
   const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
-  assert.match(acc, /if \(report && pending\) badge \+= '<span class="news-acc-state wait">새 분석 대기<\/span>'/);
+  /* 결과가 있는데 새 요청이 진행·대기 중이면 배지를 함께 붙인다(Round 32: 중단 불가 구분). */
+  assert.match(acc, /if \(report && pending\) badge \+= '<span class="news-acc-state wait">' \+ \(blocked \? "새 분석 진행 중" : "새 분석 대기"\)/);
   assert.match(acc, /위 결과는 이전 분석/);
   assert.match(acc, /새 분석 요청 #/);
   /* 결과 본문은 그대로 보여 주고, 대기 안내만 덧붙인다 */

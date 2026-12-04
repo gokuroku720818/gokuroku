@@ -103,8 +103,11 @@ test("기간 분석은 확인 모달을 한 번 거친 뒤에만 접수한다", 
   assert.match(openFn, /newsConfirmState\.key = meta\.key/, "확인 대기 중인 기간을 기억하지 않습니다");
   const bindFn = bodyOf(app, "function bindNewsConfirm(");
   assert.match(bindFn, /requestNewsAnalysis\(key, btn\)/, "[접수]를 눌렀을 때만 접수해야 합니다");
-  const handler = bodyOf(app, "function setupNewsBoard(");
+  /* 위임 묶음은 잠금 해제 때 바로 붙는다(현황 로드 실패에도 버튼이 죽지 않게) — setupNewsBoard 도 같은 묶음을 부른다. */
+  const handler = bodyOf(app, "function bindNewsBoard(");
   assert.match(handler, /openNewsConfirm\(meta,b\)/, "버튼 위임에서 확인을 거치지 않습니다");
+  assert.match(bodyOf(app, "function setupNewsBoard("), /bindNewsBoard\(\)/);
+  assert.match(bodyOf(app, "function startOffice("), /bindNewsBoard\(\)/);
   const request = bodyOf(app, "function requestNewsAnalysis(");
   assert.doesNotMatch(request, /openNewsConfirm|confirm\(/, "확인은 요청 함수가 아니라 버튼 진입점에서 한 번만 한다");
   /* ESC 로도 닫힌다(모달이 먼저 소비) */
@@ -122,7 +125,7 @@ test("대기 중인 뉴스 분석은 상태 배지 옆 ✕ 접수 취소로 되�
   assert.match(acc, /pending && !pending\.local/);
   const cancel = bodyOf(app, "function cancelNewsAnalysis(");
   assert.match(cancel, /cancelTask\(id, key, btn\)/, "작업함 취소(TASK_CANCEL)를 그대로 쓴다");
-  const handler = bodyOf(app, "function setupNewsBoard(");
+  const handler = bodyOf(app, "function bindNewsBoard(");
   assert.match(handler, /ev\.preventDefault\(\);ev\.stopPropagation\(\);/, "취소 클릭이 아코디언을 접지 않게 막는다");
   assert.match(css, /\.news-acc-cancel\s*\{/);
 });
