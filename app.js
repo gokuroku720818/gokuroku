@@ -302,7 +302,6 @@
   /* 요청별 대기 한도(M-3) — 한도가 없으면 응답이 끊긴 뒤 버튼·패널이 영구 대기에 걸린다. */
   var STATUS_TIMEOUT_MS = 15000;
   var BRAIN_TIMEOUT_MS = 12000;
-  var MARKET_TIMEOUT_MS = 12000;
 
   /* 공용 타임아웃 fetch — 응답 헤더가 오지 않으면 AbortController로 끊는다(M-3).
      버튼 잠금·패널 대기가 영원히 남지 않게 하는 것이 목적이다. */
@@ -6949,68 +6948,6 @@
     return (n >= 1000 ? n.toLocaleString("en-US") : String(n)) + (unit || "");
   }
 
-  /* 숫자는 단위와 함께, 이미 "1.1천회" 처럼 꾸며 보낸 값은 그대로 보여 준다. */
-  function dashStat(value, unit) {
-    if (value === null || value === undefined || value === "") return "—";
-    var text = String(value);
-    if (/^[\d\s,_]+$/.test(text)) return dashCount(text, unit);
-    return text;
-  }
-
-  function dashRows(id, rows, nameOf, valueOf) {
-    var box = document.getElementById(id);
-    if (!box) return;
-    setHTML(box, "");
-    var list = Array.isArray(rows) ? rows : [];
-    if (!list.length) { setHTML(box, '<li class="dash-empty">자료 없음</li>'); return; }
-    list.forEach(function (row) {
-      var li = document.createElement("li");
-      setHTML(li, '<span class="nm">' + esc(nameOf(row)) + '</span><span class="vl">' + esc(valueOf(row)) + '</span>');
-      box.appendChild(li);
-    });
-  }
-
-  function dashRankedList(id, rows, limit) {
-    var box = document.getElementById(id);
-    if (!box) return;
-    setHTML(box, "");
-    var list = Array.isArray(rows) ? rows.slice(0, limit || 5) : [];
-    if (!list.length) { setHTML(box, '<li class="dash-empty">자료 없음</li>'); return; }
-    list.forEach(function (row, i) {
-      var li = document.createElement("li");
-      var views = row && (row.views === 0 || row.views) ? dashCount(row.views, "회") : "";
-      setHTML(li, '<span class="n">' + (i + 1) + '</span>' +
-        '<span class="t">' + esc((row && row.title) || "—") + '</span>' +
-        (views ? '<span class="v">' + esc(views) + '</span>' : ""));
-      box.appendChild(li);
-    });
-  }
-
-  function paintTrend(rows) {
-    var box = document.getElementById("dash-trend");
-    if (!box) return;
-    setHTML(box, "");
-    var list = Array.isArray(rows) ? rows.slice(-8) : [];
-    if (!list.length) {
-      setHTML(box, '<p class="dash-empty">추이 자료 없음</p>');
-      box.removeAttribute("aria-label");
-      return;
-    }
-    var max = 1;
-    list.forEach(function (row) { var v = Number(row && row.views); if (v > max) max = v; });
-    list.forEach(function (row, i) {
-      var v = Number(row && row.views) || 0;
-      var pct = Math.max(6, Math.round((v / max) * 100));
-      var bar = document.createElement("div");
-      bar.className = "dash-bar" + (i === list.length - 1 ? " today" : "");
-      setHTML(bar, '<b>' + esc(String(v)) + '</b>' +
-        '<div class="dash-bar-track"><i style="height:' + pct + '%"></i></div>' +
-        '<span>' + esc((row && row.date) || "") + '</span>');
-      box.appendChild(bar);
-    });
-    box.setAttribute("aria-label", "최근 " + list.length + "일 일별 블로그 조회수 " +
-      list.map(function (row) { return ((row && row.date) || "") + " " + (Number(row && row.views) || 0); }).join(", "));
-  }
 
   /* 📱 폰 피클 활동 내역 — 본폰(@ajiu1) 피클이 작업을 마칠 때마다 status.enc.json 의
      dashboard.pickleActivities 에 비식별 요약을 쌓는다. 화면은 그 배열만 읽어 시간순(최신 먼저)으로 보여 준다.
@@ -7090,15 +7027,218 @@
     }).join(""));
   }
 
+  /* 🗒️ 열린 일 메모 — '열린 일 · 대기' 카드를 메모장처럼 쓴다(작업함 Id 44).
+     서버(볼트 state `open_memos.json`)가 원본이고, 오프라인·미인증이면 기기(localStorage)에
+     보관했다가 연결되면 `replace` 로 올린다. 상태 목록 항목도 ✓ 로 숨길 수 있다. */
+  var MEMOS_KEY = "jabis-open-memos-v1";
+  var MEMOS_TTL_MS = 5 * 60 * 1000;
+  var memos = { loaded: false, loading: false, at: 0, items: [], hidden: [], pending: false, error: "", saving: false };
+  var openTaskRows = [];
+  var memoEditId = "";
+
+  function openMemosLocalRead() {
+    try {
+      var raw = localStorage.getItem(MEMOS_KEY);
+      if (!raw) return null;
+      var j = JSON.parse(raw);
+      if (!j || typeof j !== "object") return null;
+      return {
+        items: Array.isArray(j.items) ? j.items : [],
+        hidden: Array.isArray(j.hidden_threads) ? j.hidden_threads : [],
+        pending: !!j.pending
+      };
+    } catch (e) { return null; }
+  }
+
+  function openMemosLocalWrite() {
+    try {
+      localStorage.setItem(MEMOS_KEY, JSON.stringify({
+        items: memos.items, hidden_threads: memos.hidden, pending: memos.pending, at: Date.now()
+      }));
+    } catch (e) { /* 저장 공간이 없으면 서버 값만 쓴다 */ }
+  }
+
+  function applyMemosPayload(j) {
+    if (!j || j.ok !== true) return false;
+    memos.items = Array.isArray(j.items) ? j.items : [];
+    memos.hidden = Array.isArray(j.hidden_threads) ? j.hidden_threads : [];
+    memos.loaded = true;
+    memos.error = "";
+    memos.at = Date.now();
+    memos.pending = false;
+    openMemosLocalWrite();
+    return true;
+  }
+
+  function memosPost(body) {
+    var headers = { "Content-Type": "application/json" };
+    officeAuthHeaders(headers);
+    return fetchWithTimeout(dashApiUrl() + "/api/office/open-memos", {
+      method: "POST", headers: headers, body: JSON.stringify(body)
+    }, DASH_VIEW_TIMEOUT_MS).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok || !j || j.ok !== true) throw new Error((j && j.message) || ("HTTP " + r.status));
+        return j;
+      });
+    });
+  }
+
+  function loadOpenMemos(force) {
+    if (!isUnlocked() || memos.loading) return;
+    if (!force && memos.at && Date.now() - memos.at < MEMOS_TTL_MS) return;
+    var local = openMemosLocalRead();
+    if (local && !memos.loaded) {
+      memos.items = local.items;
+      memos.hidden = local.hidden;
+      memos.pending = local.pending;
+    }
+    memos.loading = true;
+    var headers = {};
+    officeAuthHeaders(headers);
+    fetchWithTimeout(dashApiUrl() + "/api/office/open-memos", { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) {
+        memos.loading = false;
+        var flush = !!(local && local.pending);
+        if (!applyMemosPayload(j)) { memos.error = "load"; paintOpenTasks(openTaskRows); paintOpenCount(); return; }
+        /* 기기에만 있던 변경을 서버로 올린다 — 응답이 오면 그 값이 최종이다. */
+        if (flush && local) {
+          return memosPost({ op: "replace", items: local.items, hidden_threads: local.hidden })
+            .then(function (saved) { applyMemosPayload(saved); })
+            .catch(function () { memos.pending = true; openMemosLocalWrite(); });
+        }
+      })
+      .then(function () { paintOpenTasks(openTaskRows); paintOpenCount(); })
+      .catch(function () {
+        memos.loading = false;
+        memos.error = "load";
+        if (local) {
+          memos.items = local.items;
+          memos.hidden = local.hidden;
+          memos.pending = local.pending;
+          memos.loaded = true;
+        }
+        paintOpenTasks(openTaskRows);
+        paintOpenCount();
+      });
+  }
+
+  /* 기기 저장으로 먼저 반영하고 서버에 보낸다. 실패하면 pending 을 남겨 다음에 올린다. */
+  function memoMutate(body, localChange, okText) {
+    if (memos.saving) return;
+    memos.saving = true;
+    if (localChange) { localChange(); openMemosLocalWrite(); }
+    paintOpenTasks(openTaskRows);
+    paintOpenCount();
+    memosPost(body).then(function (j) {
+      memos.saving = false;
+      applyMemosPayload(j);
+      paintOpenTasks(openTaskRows);
+      paintOpenCount();
+      if (okText) pushToast(okText);
+    }).catch(function (err) {
+      memos.saving = false;
+      memos.pending = true;
+      openMemosLocalWrite();
+      paintOpenTasks(openTaskRows);
+      paintOpenCount();
+      pushToast("기기에 저장했어요 · 서버에 못 보냈습니다(" + String((err && err.message) || "연결").slice(0, 60) + ")");
+    });
+  }
+
+  function memoTitleOf(title, memo) {
+    var t = String(title || "").trim();
+    if (t) return t;
+    return String(memo || "").trim().split("\n")[0].slice(0, 120);
+  }
+
+  function addMemo(title, memo) {
+    var text = String(memo || "").trim();
+    var head = memoTitleOf(title, text);
+    if (!head && !text) { pushToast("메모 내용을 적어 주세요"); return false; }
+    memoMutate({ op: "add", memo: { title: head, memo: text } }, function () {
+      memos.items.unshift({ id: "local-" + Date.now(), title: head, memo: text, created_at: "", updated_at: "" });
+    }, "🗒️ 메모를 저장했어요");
+    return true;
+  }
+
+  function updateMemo(id, title, memo) {
+    var text = String(memo || "").trim();
+    var head = memoTitleOf(title, text);
+    if (!head && !text) { pushToast("메모 내용을 적어 주세요"); return false; }
+    memoMutate({ op: "update", id: id, memo: { title: head, memo: text } }, function () {
+      memos.items = memos.items.map(function (m) {
+        return String(m.id) === String(id) ? { id: m.id, title: head, memo: text, created_at: m.created_at || "", updated_at: "" } : m;
+      });
+    }, "🗒️ 메모를 고쳤어요");
+    return true;
+  }
+
+  function completeMemo(id) {
+    memoMutate({ op: "done", id: id }, function () {
+      memos.items = memos.items.filter(function (m) { return String(m.id) !== String(id); });
+    }, "✓ 메모를 완료했습니다");
+  }
+
+  function threadKey(row) { return String((row && row.title) || "") + "|" + String((row && row.note) || ""); }
+
+  function hideThread(key) {
+    if (!key) return;
+    memoMutate({ op: "hide-thread", key: key }, function () {
+      if (memos.hidden.indexOf(key) < 0) memos.hidden = memos.hidden.concat([key]);
+    }, "✓ 목록에서 숨겼습니다 (메모 서버에 함께 저장)");
+  }
+
+  function visibleOpenRows(rows) {
+    var hidden = {};
+    (memos.hidden || []).forEach(function (k) { hidden[k] = 1; });
+    return (Array.isArray(rows) ? rows : []).filter(function (row) { return row && !hidden[threadKey(row)]; });
+  }
+
+  function paintOpenCount() {
+    var visible = visibleOpenRows(openTaskRows);
+    var warn = visible.filter(function (t) { return t && t.tone === "warn"; }).length;
+    var memoCount = memos.items.length;
+    var total = memoCount + visible.length;
+    dashText("dash-open-count", total ? total + "건" : "—");
+    dashText("dash-open-sub", total
+      ? (memoCount
+        ? "메모 " + memoCount + "건" + (warn ? " · 기한 임박 " + warn + "건" : "")
+        : (warn ? "기한 임박·확인 " + warn + "건" : "기한 임박 없음"))
+      : "열린 일 없음");
+    dashText("dash-tasks-tag", total ? total + "건" : "—");
+    var note = document.getElementById("dash-memo-note");
+    if (note) note.textContent = memos.pending
+      ? "기기에만 저장됨 · 서버에 연결되면 함께 저장합니다"
+      : (memos.error ? "메모 목록을 새로 받지 못했어요 · 마지막 값 표시" : "메모는 서버에 저장되어 폰·PC가 함께 봅니다");
+  }
+
   function paintOpenTasks(rows) {
     var box = document.getElementById("dash-open-tasks");
     if (!box) return;
+    openTaskRows = Array.isArray(rows) ? rows : openTaskRows;
     setHTML(box, "");
-    var list = Array.isArray(rows) ? rows : [];
-    if (!list.length) { setHTML(box, '<li class="dash-empty">열린 일이 없습니다</li>'); return; }
-    list.forEach(function (row) {
+    var visible = visibleOpenRows(openTaskRows);
+    if (!memos.items.length && !visible.length) { setHTML(box, '<li class="dash-empty">열린 일이 없습니다</li>'); return; }
+    memos.items.forEach(function (m) {
+      if (!m) return;
+      var li = document.createElement("li");
+      li.className = "memo";
+      var body = String(m.memo || "");
+      setHTML(li, '<span class="dot" aria-hidden="true"></span>' +
+        '<div class="body"><span class="ttl">' + esc(m.title || "메모") + '</span>' +
+        (body ? '<span class="note">' + esc(body.length > 300 ? body.slice(0, 300) + "…" : body) + '</span>' : "") + '</div>' +
+        '<div class="meta">' +
+        '<span class="dash-badge memo">메모</span>' +
+        '<button type="button" class="dash-memo-act" data-memo-edit="' + esc(m.id) + '" aria-label="메모 수정" title="수정">✎</button>' +
+        '<button type="button" class="dash-memo-act" data-memo-done="' + esc(m.id) + '" aria-label="메모 완료·제거" title="완료·제거">✓</button>' +
+        '</div>');
+      box.appendChild(li);
+    });
+    visible.forEach(function (row) {
       if (!row) return;
       var tone = row.tone === "warn" || row.tone === "info" || row.tone === "ok" ? esc(row.tone) : "todo";
+      var key = threadKey(row);
       var li = document.createElement("li");
       li.className = tone;
       setHTML(li, '<span class="dot" aria-hidden="true"></span>' +
@@ -7107,10 +7247,78 @@
         '<div class="meta">' +
         (row.status ? '<span class="dash-badge ' + tone + '">' + esc(row.status) + '</span>' : "") +
         (row.due ? '<span class="dash-due">' + esc(row.due) + '</span>' : "") +
+        '<button type="button" class="dash-memo-act" data-thread-hide="' + esc(key) + '" aria-label="이 항목 숨기기" title="완료·숨기기">✓</button>' +
         '</div>');
       box.appendChild(li);
     });
   }
+
+  function beginMemoEdit(id) {
+    var row = null;
+    memos.items.forEach(function (m) { if (String(m.id) === String(id)) row = m; });
+    if (!row) return;
+    memoEditId = String(id);
+    var form = document.getElementById("dash-memo-form");
+    var title = document.getElementById("dash-memo-title");
+    var body = document.getElementById("dash-memo-body");
+    if (!form || !title || !body) return;
+    title.value = row.title || "";
+    body.value = row.memo || "";
+    form.hidden = false;
+    title.focus();
+  }
+
+  function beginMemoAdd() {
+    memoEditId = "";
+    var form = document.getElementById("dash-memo-form");
+    var title = document.getElementById("dash-memo-title");
+    var body = document.getElementById("dash-memo-body");
+    if (!form || !title || !body) return;
+    title.value = "";
+    body.value = "";
+    form.hidden = false;
+    title.focus();
+  }
+
+  function closeMemoForm() {
+    memoEditId = "";
+    var form = document.getElementById("dash-memo-form");
+    var title = document.getElementById("dash-memo-title");
+    var body = document.getElementById("dash-memo-body");
+    if (form) form.hidden = true;
+    if (title) title.value = "";
+    if (body) body.value = "";
+  }
+
+  (function bindMemos() {
+    var addBtn = document.getElementById("dash-memo-add");
+    if (addBtn) addBtn.addEventListener("click", function (ev) { ev.preventDefault(); beginMemoAdd(); });
+    var form = document.getElementById("dash-memo-form");
+    if (form) form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (!isUnlocked()) { pushToast("로그인 후 메모를 저장할 수 있습니다."); return; }
+      var title = (document.getElementById("dash-memo-title") || {}).value || "";
+      var body = (document.getElementById("dash-memo-body") || {}).value || "";
+      var ok = memoEditId ? updateMemo(memoEditId, title, body) : addMemo(title, body);
+      if (ok) closeMemoForm();
+    });
+    var cancelBtn = document.getElementById("dash-memo-cancel");
+    if (cancelBtn) cancelBtn.addEventListener("click", function (ev) { ev.preventDefault(); closeMemoForm(); });
+    var box = document.getElementById("dash-open-tasks");
+    if (box) box.addEventListener("click", function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest("[data-memo-edit],[data-memo-done],[data-thread-hide]") : null;
+      if (!t) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!isUnlocked()) { pushToast("로그인 후 메모를 고칠 수 있습니다."); return; }
+      var editId = t.getAttribute("data-memo-edit");
+      if (editId) return beginMemoEdit(editId);
+      var doneId = t.getAttribute("data-memo-done");
+      if (doneId) return completeMemo(doneId);
+      var key = t.getAttribute("data-thread-hide");
+      if (key) return hideThread(key);
+    });
+  })();
 
   /* ⚙️ 정기 자동화 상태 · 🗞️ 지난 브리핑 — 개인 운영 자료라 공개 저장소가 아니라
      비공개 옵시디언 볼트에 두고, 오피스 세션으로 인증한 백엔드에서 읽어 온다. */
@@ -7848,52 +8056,6 @@
 
 
 
-  var marketRefreshBusy = false;
-  function refreshMarketQuotes() {
-    if (marketRefreshBusy || !isUnlocked()) return;
-    marketRefreshBusy = true;
-    var btn = $("dash-market-refresh");
-    var endBusy = beginBusyButton(btn, "조회 중…", "⟳ 시세 새로고침");
-    var cfg = loadBrainCfg(), headers = {};
-    officeAuthHeaders(headers);
-    fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/market-quotes", { headers: headers, cache: "no-store" }, MARKET_TIMEOUT_MS)
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ("HTTP " + r.status)); return j; }); })
-      .then(function (j) {
-        var indices = Array.isArray(j.indices) ? j.indices : [];
-        var stocks = Array.isArray(j.watchlist) ? j.watchlist : [];
-        function fmt(row) {
-          if (row.unavailable) return "토스 미지원";
-          if (row.value == null || row.value === "") return "—";
-          var n = Number(row.value);
-          if (!Number.isFinite(n)) return String(row.value);
-          return n.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + (row.currency === "USD" ? " USD" : row.currency === "KRW" ? "원" : "");
-        }
-        dashRows("dash-indices", indices, function (x) { return x.name; }, fmt);
-        dashRows("dash-watchlist", stocks, function (x) { return x.name; }, fmt);
-        dashText("dash-market-date", "실시간 조회 " + (j.updatedAt || "").slice(11, 19));
-        dashText("dash-market-summary", (j.provider || "실시간 시세") + " · 지수 " + ((j.availableCounts && j.availableCounts.indices) || 0) + "개 / 종목 " + ((j.availableCounts && j.availableCounts.watchlist) || 0) + "개 조회");
-        dashText("dash-market-lead", indices[0] ? indices[0].name + " " + fmt(indices[0]) : "—");
-        dashText("dash-market-sub", indices.slice(1).map(function (x) { return x.name + " " + fmt(x); }).join(" · ") || "—");
-        dashText("dash-market-foot", stocks[0] ? stocks[0].name + " " + fmt(stocks[0]) : "관심종목 —");
-        if (j.unavailable && j.unavailable.length) {
-          dashText("dash-market-summary", "조회 성공 " + ((((j.availableCounts && j.availableCounts.indices) || 0) + ((j.availableCounts && j.availableCounts.watchlist) || 0))) + "개 · 미조회 " + j.unavailable.map(function (x) { return x.name; }).join(", ") + " · 토스 미지원 지표는 별도 연동 필요");
-        }
-        pushToast("증시 시세를 갱신했습니다.");
-      })
-      .catch(function (err) {
-        var timedOut = !!(err && err.name === "AbortError");
-        pushToast(timedOut ? "증시 조회가 응답하지 않습니다 · 잠시 뒤 다시 시도해 주세요" : "증시 조회 실패: " + (err && err.message ? err.message : "연결 오류"));
-        dashText("dash-market-summary", timedOut ? "시세 조회 시간 초과 · 잠시 뒤 다시 시도해 주세요" : "시세 조회 실패 · " + (err && err.message ? err.message : "서버 연결을 확인해 주세요"));
-      })
-      .finally(function () {
-        marketRefreshBusy = false;
-        endBusy();
-      });
-  }
-
-  var marketRefreshButton = $("dash-market-refresh");
-  if (marketRefreshButton) marketRefreshButton.addEventListener("click", refreshMarketQuotes);
-
   /* 📱 폰 피클 활동 내역 — 본폰이 status.enc.json 을 갱신한 뒤 누르면 다시 복호화해 읽는다. */
   var pickleActsRefresh = $("dash-pickle-acts-refresh");
   if (pickleActsRefresh) pickleActsRefresh.addEventListener("click", function () {
@@ -7929,10 +8091,9 @@
           loadTasks(function (ok, payload) { tasksOk = !!ok || payload === "stale"; resolve(); });
         })
       ]).then(function () {
-        refreshMarketQuotes();
         if (typeof loadNews === "function") loadNews(true);
         if (statusOk && tasksOk) {
-          pushToast("대시보드 · 작업함 · 시세를 갱신했습니다.");
+          pushToast("대시보드 · 작업함을 갱신했습니다.");
         } else {
           var missing = [];
           if (!statusOk) missing.push("현황");
@@ -7953,8 +8114,6 @@
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var blog = (dash && dash.blog) || {};
-    var yt = (dash && dash.youtube) || {};
-    var mk = (dash && dash.market) || {};
     var tasks = (dash && Array.isArray(dash.openTasks)) ? dash.openTasks : [];
     var routines = (dash && Array.isArray(dash.routines)) ? dash.routines : [];
     /* 정기 자동화는 비공개 볼트 스냅샷(실행 이력·다음 예정)이 있으면 그것을 쓴다. */
@@ -7971,57 +8130,16 @@
     dashText("dash-blog-foot", "어제 " + dashCount(blog.yesterdayViews, "회") +
       (blog.updatedAt ? " · " + blog.updatedAt + " 기준" : ""));
 
-    /* KPI 2 — 글로벌 증시 */
-    var indices = Array.isArray(mk.indices) ? mk.indices : [];
-    dashText("dash-market-lead", indices[0] ? indices[0].name + " " + indices[0].value : "—");
-    dashText("dash-market-sub", indices.slice(1).map(function (x) { return (x.name || "") + " " + (x.value || ""); }).join(" · ") || "—");
-    var watch = Array.isArray(mk.watchlist) ? mk.watchlist : [];
-    dashText("dash-market-foot", watch[0] ? watch[0].name + " " + watch[0].value : "관심종목 —");
+    /* KPI 2 — 열린 일 (사용자 메모 + 숨기지 않은 상태 항목) */
+    openTaskRows = tasks;
+    paintOpenCount();
 
-    /* KPI 3 — 열린 일 */
-    var warnCount = tasks.filter(function (t) { return t && t.tone === "warn"; }).length;
-    dashText("dash-open-count", tasks.length ? tasks.length + "건" : "—");
-    dashText("dash-open-sub", tasks.length
-      ? (warnCount ? "기한 임박·확인 " + warnCount + "건" : "기한 임박 없음")
-      : "열린 일 없음");
-
-    /* KPI 4 — 정기 자동화 */
+    /* KPI 3 — 정기 자동화 */
     var onCount = routineRows.filter(function (r) { return r && r.state !== "paused" && r.state !== "off"; }).length;
     dashText("dash-routine-count", routineRows.length ? "가동 " + onCount + "건" : "—");
     dashText("dash-routine-sub", routineRows.length
       ? "정지 " + (routineRows.length - onCount) + "건 · 전체 " + routineRows.length + "건"
       : "자동화 없음");
-
-    /* 블로그 · 유튜브 성장 추이 */
-    var trend = Array.isArray(blog.dailyTrend) ? blog.dailyTrend : [];
-    dashText("dash-growth-tag", trend.length ? "최근 " + trend.length + "일" : "자료 없음");
-    paintTrend(trend);
-    dashRankedList("dash-top-posts", blog.topPosts, 5);
-    var rankBox = document.getElementById("dash-rankings");
-    if (rankBox) {
-      setHTML(rankBox, "");
-      var rankings = Array.isArray(blog.rankings) ? blog.rankings : [];
-      if (!rankings.length) setHTML(rankBox, '<li class="dash-empty">순위 자료 없음</li>');
-      rankings.forEach(function (row) {
-        var li = document.createElement("li");
-        if (row && typeof row === "object") {
-          var kw = row.keyword || row.name || row.title || "";
-          var rk = row.rank || row.position || "";
-          li.textContent = kw ? (rk ? kw + " · " + rk : kw) : JSON.stringify(row);
-        } else {
-          li.textContent = String(row);
-        }
-        rankBox.appendChild(li);
-      });
-    }
-    dashText("dash-yt-meta", (yt.views28d || yt.subscribers) ? ("· 28일 " + dashStat(yt.views28d, "회") + " · 구독자 " + dashStat(yt.subscribers, "명")) : "");
-    dashRankedList("dash-shorts", yt.topShorts, 3);
-
-    /* 오늘의 증시 */
-    dashText("dash-market-date", mk.date || "—");
-    dashRows("dash-indices", indices, function (x) { return x.name; }, function (x) { return x.value; });
-    dashRows("dash-watchlist", watch, function (x) { return x.name; }, function (x) { return x.value; });
-    dashText("dash-market-summary", mk.summary || "요약 없음");
 
     /* 열린 일 · 정기 자동화 · 캘린더 */
     var cal = (dash && dash.calendar) || {};
@@ -8047,8 +8165,8 @@
     dashText("dash-cal-tag", calEvents.length ? calEvents.length + "건" : "—");
     dashText("dash-cal-note", cal.updatedAt ? ("네이버·구글 캘린더 연동 · 기준 " + cal.updatedAt) : "네이버 · 구글 캘린더 일정 연동");
 
-    dashText("dash-tasks-tag", tasks.length ? tasks.length + "건" : "—");
     paintOpenTasks(tasks);
+    loadOpenMemos(false);
     paintPickleActivities(dash && dash.pickleActivities);
     dashText("dash-routines-tag", routineRows.length ? "가동 " + onCount + "/" + routineRows.length : "—");
     paintRoutines(routines);
@@ -8179,7 +8297,6 @@
       buildMobileStatus();
       loadTasks();
       pingBrainStatus();
-      refreshMarketQuotes();
       startTaskPolling();
       startStatusTicker();
       if (d) {

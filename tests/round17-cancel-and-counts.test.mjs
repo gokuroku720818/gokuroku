@@ -139,7 +139,7 @@ test("작업함 목록의 취소 버튼도 running 에서 보인다", () => {
 
 function makeCounts() {
   return new Function(
-    ["esc", "dashCount", "dashStat"].map(extractFn).join("\n") + "\nreturn { dashCount: dashCount, dashStat: dashStat };"
+    ["esc", "dashCount"].map(extractFn).join("\n") + "\nreturn { dashCount: dashCount };"
   )();
 }
 
@@ -154,10 +154,7 @@ test("조회수 숫자는 쉼표가 붙어 와도 그대로 보인다", () => {
   assert.equal(api.dashCount("abc", "회"), "—");
 });
 
-test("이미 꾸민 값(1.1천회)은 그대로, 숫자는 단위를 붙인다", () => {
-  const api = makeCounts();
-  assert.equal(api.dashStat("1.1천회", "회"), "1.1천회");
-  assert.equal(api.dashStat(1100, "회"), "1,100회");
-  assert.equal(api.dashStat("4", "명"), "4명");
-  assert.equal(api.dashStat("", "명"), "—");
+test("제거한 성장 추이 카드의 꾸밈 헬퍼(dashStat)는 남지 않는다", () => {
+  /* 블로그·유튜브 성장 추이 카드는 작업함 Id 45 로 제거됐다. */
+  assert.equal(/function dashStat\(/.test(app), false);
 });
