@@ -3207,6 +3207,12 @@
      preventDefault를 남겨야 뒤에 등록된 패널 ESC 핸들러가 같은 키를 다시 처리하지 않는다. */
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape" || ev.isComposing) return;
+    var newsBox = $("news-confirm");
+    if (newsBox && !newsBox.hidden) {
+      ev.preventDefault();
+      closeNewsConfirm();
+      return;
+    }
     if (!taskModal || taskModal.hidden) return;
     ev.preventDefault();
     closeTaskDetail();
@@ -7826,11 +7832,20 @@
     if(shell&&!shell.getAttribute("data-news-period-bound")){
       shell.setAttribute("data-news-period-bound","1");
       shell.addEventListener("click",function(ev){
-        var b=ev.target&&ev.target.closest?ev.target.closest("[data-news-period]"):null;
+        var hit=ev.target&&ev.target.closest?ev.target:null;
+        if(!hit)return;
+        /* 취소 버튼이 아코디언 summary 안에 있어도 접히지 않게 기본 동작을 막는다. */
+        var c=hit.closest("[data-news-cancel]");
+        if(c){ev.preventDefault();ev.stopPropagation();
+          cancelNewsAnalysis(c.getAttribute("data-news-cancel"),c.getAttribute("data-news-key"),c);return;}
+        var b=hit.closest("[data-news-period]");
         if(!b)return;
-        requestNewsAnalysis(b.getAttribute("data-news-period"),b);
+        var meta=newsPeriodMeta(b.getAttribute("data-news-period"));
+        if(!meta)return;
+        openNewsConfirm(meta,b);
       });
     }
+    bindNewsConfirm();
     loadNews(true);loadNewsAnalyses(false);
     paintNewsAnalyses();
     newsTimer=window.setInterval(function(){loadNews(true);},300000);
@@ -7927,6 +7942,15 @@
       var title = report ? String(report.title || "").trim() : "";
       var titleHTML = report && title && title !== p.label + " 뉴스 분석"
         ? '<span class="news-acc-title" title="' + esc(title) + '">' + esc(title) + '</span>' : "";
+      /* 대기·진행 중인 요청은 상태 배지 옆에서 바로 취소한다 — 접수 직후(아직 행 번호 없음)에는 숨긴다. */
+      var cancelHTML = "";
+      if (pending && !pending.local) {
+        cancelHTML = isCancelRequested(pending)
+          ? '<span class="news-acc-cancel is-sent">취소 요청됨</span>'
+          : '<button type="button" class="news-acc-cancel" data-news-cancel="' + esc(pending.Id) +
+            '" data-news-key="' + esc(pending.__k || "") + '" aria-label="' + esc(p.label) +
+            ' 뉴스 분석 접수 취소">✕ 접수 취소</button>';
+      }
       var body;
       if (report) {
         body = '<div class="news-acc-meta">' +
@@ -7944,8 +7968,9 @@
         body = '<p class="news-acc-empty">아직 이 기간 분석이 없습니다. 위 기간 버튼을 누르면 분석을 요청합니다.</p>' +
           '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 요청</button>";
       }
-      return '<details class="news-acc" data-period="' + esc(p.key) + '"' + (report ? " open" : "") + ">" +
-        '<summary><span class="news-acc-label">' + esc(p.label) + "</span>" + titleHTML + badge + "</summary>" +
+      /* 결과가 있거나 요청이 대기 중이면 펼쳐 둔다 — 대기 중에는 상태와 ✕ 접수 취소가 보여야 한다. */
+      return '<details class="news-acc" data-period="' + esc(p.key) + '"' + (report || pending ? " open" : "") + ">" +
+        '<summary><span class="news-acc-label">' + esc(p.label) + "</span>" + titleHTML + badge + cancelHTML + "</summary>" +
         body + "</details>";
     }).join("");
   }
@@ -8002,6 +8027,59 @@
         paintNewsAnalyses();
       });
   }
+  /* 접수 전 한 번 확인 — 연타·오조작으로 작업함에 행이 쌓이지 않게 한다.
+     window.confirm 은 모바일에서 흐름을 끊어(앱 규칙) 모달로 묻고, [접수]를 눌렀을 때만 진행한다. */
+  var newsConfirmState = { key: "", btn: null };
+  function newsConfirmEls() {
+    return {
+      box: $("news-confirm"),
+      text: $("news-confirm-text"),
+      yes: $("news-confirm-yes"),
+      no: $("news-confirm-no"),
+      close: $("news-confirm-close")
+    };
+  }
+  function openNewsConfirm(meta, btn) {
+    var els = newsConfirmEls();
+    if (!els.box || !els.text) return;
+    newsConfirmState.key = meta.key;
+    newsConfirmState.btn = btn || null;
+    els.text.textContent = meta.label + " 뉴스 분석을 접수할까요?";
+    els.box.hidden = false;
+    els.box.classList.add("open");
+    if (els.yes) els.yes.focus();
+  }
+  function closeNewsConfirm() {
+    var els = newsConfirmEls();
+    newsConfirmState.key = "";
+    newsConfirmState.btn = null;
+    if (!els.box) return;
+    els.box.classList.remove("open");
+    els.box.hidden = true;
+  }
+  function bindNewsConfirm() {
+    var els = newsConfirmEls();
+    if (!els.box || els.box.getAttribute("data-bound") === "1") return;
+    els.box.setAttribute("data-bound", "1");
+    if (els.yes) els.yes.addEventListener("click", function () {
+      var key = newsConfirmState.key, btn = newsConfirmState.btn;
+      closeNewsConfirm();
+      if (key) requestNewsAnalysis(key, btn);
+    });
+    if (els.no) els.no.addEventListener("click", closeNewsConfirm);
+    if (els.close) els.close.addEventListener("click", closeNewsConfirm);
+    els.box.addEventListener("click", function (ev) {
+      if (ev.target === els.box) closeNewsConfirm();   /* 바깥을 눌러도 닫는다 */
+    });
+  }
+
+  /* 접수 취소 — 작업함 취소와 같은 `[서브봇] TASK_CANCEL #<Id>` 규격을 그대로 쓴다. */
+  function cancelNewsAnalysis(id, key, btn) {
+    cancelTask(id, key, btn);
+    /* 워커가 상태를 바꾼 뒤 목록·아코디언을 다시 읽어 '취소 요청됨'을 보여 준다. */
+    setTimeout(function () { loadTasks(function () { paintNewsAnalyses(); }); }, 1500);
+  }
+
   /* 기간 분석 요청 — 작업함 `Room=news-analysis` 행을 만든다(자동 발신·결제 없음). */
   function requestNewsAnalysis(key, btn) {
     var p = newsPeriodMeta(key);

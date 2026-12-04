@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc89" />
+<link rel="stylesheet" href="styles.css?v=20261204gc90" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -253,6 +253,24 @@
   <div class="chips" id="chips" role="group" aria-label="예시 질문 및 지시"></div>
 </footer>
 
+<div class="task-modal" id="news-confirm" hidden>
+  <div class="tm-card news-confirm-card" role="dialog" aria-modal="true" aria-labelledby="news-confirm-title">
+    <div class="tm-head">
+      <div class="tm-heading">
+        <span class="tm-chip" id="news-confirm-chip">📰 뉴스 분석</span>
+        <h2 id="news-confirm-title">접수 확인</h2>
+      </div>
+      <button type="button" class="tm-close" id="news-confirm-close" aria-label="닫기">✕</button>
+    </div>
+    <p class="news-confirm-text" id="news-confirm-text"></p>
+    <p class="tm-meta">작업함에 분석 요청 행이 하나 추가됩니다. 외부 발송·결제는 없습니다.</p>
+    <div class="news-confirm-actions">
+      <button type="button" class="news-confirm-no" id="news-confirm-no">취소</button>
+      <button type="button" class="news-confirm-yes" id="news-confirm-yes">접수</button>
+    </div>
+  </div>
+</div>
+
 <div class="task-modal" id="task-modal" hidden>
   <div class="tm-card" role="dialog" aria-modal="true" aria-labelledby="tm-title">
     <div class="tm-head">
@@ -349,7 +367,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc89"></script>
+<script src="app.js?v=20261204gc90"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
