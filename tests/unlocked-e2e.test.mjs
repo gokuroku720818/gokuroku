@@ -479,7 +479,9 @@ async function openContext(viewport = { width: 1280, height: 800 }, extraTasks =
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   const seen = await setupMockRoutes(page, extraTasks, options);
-  await page.goto(sharedUrl, { waitUntil: "networkidle" });
+  /* 잠금 화면은 요청을 보내지 않는다 — `networkidle` 의 500ms 대기는 테스트 47개에 23초를
+     더했다. 문서 준비(DOMContentLoaded)만 기다리고, 데이터는 `unlockPage` 가 기다린다. */
+  await page.goto(sharedUrl, { waitUntil: "domcontentloaded" });
   return { context, page, errors, seen };
 }
 
@@ -495,13 +497,18 @@ async function until(check, timeoutMs = 4000) {
 
 async function unlockPage(page) {
   /* 잠금 화면은 PIN 입력란 대신 Google 로그인 버튼만 남았다(e5cd790).
-     로그인 콜백이 저장하는 세션 키를 그대로 주입하고 새로고침하면,
-     앱이 그 세션을 백엔드(/api/office/status 목)에 확인하고 잠금을 푼다. */
-  await page.evaluate(() => {
-    sessionStorage.setItem("jabis-office-google-session", "e2e-google-token");
-    sessionStorage.setItem("jabis-office-pass", "google-session");
-  });
-  await page.reload({ waitUntil: "networkidle" });
+     앱은 Google 로그인 콜백(`office-google-authenticated`)을 받으면 **페이지를 새로고침하지 않고**
+     세션을 확인해 잠금을 푼다. 예전 테스트는 세션을 심고 새로고침해 문서를 두 번 받았는데,
+     그 두 번째 load 가 e2e 실행 시간의 큰 몫이었다. 지금은 실제 로그인 흐름과 같은 이벤트를
+     보낸다 — 문서는 한 번만 받고, 테스트가 미리 건 `page.route` 도 요청 시점에 그대로 적용된다. */
+  const locked = await page.evaluate(() => document.documentElement.classList.contains("locked"));
+  if (locked) {
+    await page.evaluate(() => {
+      sessionStorage.setItem("jabis-office-google-session", "e2e-google-token");
+      sessionStorage.setItem("jabis-office-pass", "google-session");
+      window.dispatchEvent(new Event("office-google-authenticated"));
+    });
+  }
   await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
   await page.waitForFunction(() => window.__office && window.__office.loadState().mode === "live");
   await page.waitForSelector("#boot", { state: "detached" });
