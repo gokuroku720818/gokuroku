@@ -265,7 +265,10 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
   const prefix = bodyOf(app, "function gcTaskPrefix(");
   assert.match(prefix, /SERVANT_TAG/);
   assert.match(prefix, /RELAY_PREFIX/);
-  assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(gcTaskPrefix\(kind\) \+ text/);
+  const send = bodyOf(app, "function gcSendMessage(");
+  assert.match(send, /var payload = gcTaskPrefix\(kind\) \+ text;/, "방 접두사가 빠지면 워커가 집지 못합니다");
+  assert.match(send, /postTask\(payload, rule\.room/, "접두사를 붙인 payload 를 보내야 합니다");
+  assert.match(send, /taskSendBlocked\(payload, rule\.room\)/, "연타(더블 클릭) 중복 전송을 막아야 합니다");
   assert.match(bodyOf(app, "function groupChatHTML("), /GC_TAB_ORDER\.forEach/);
   assert.match(app, /relay: "🔄 3대장 릴레이/);
 });
