@@ -2328,8 +2328,26 @@
     }
   }
 
-  function cancelTask(id, key, btn) {
+  /* 취소 대상 행 — 화면 키(그린 시점의 위치)로 먼저 찾고, 목록이 그새 새로고침돼
+     위치가 밀렸으면 작업 번호로 다시 찾는다. 취소는 어차피 서버가 `#<Id>` 로 처리하므로
+     Id 로 찾아도 같은 일이고, 새로고침 한 번에 취소 버튼이 '작업을 찾지 못했습니다'로
+     죽는 것보다 낫다. */
+  function cancelTargetRow(id, key) {
     var t = findTaskRow(key);
+    if (t || !id) return t;
+    for (var i = 0; i < tasks.length; i++) if (String(tasks[i].Id) === String(id).trim()) return tasks[i];
+    return null;
+  }
+  /* 작업 접수 실패 문구 — 연타(중복)·시간 초과·연결 실패를 같은 문구로 뭉개지 않는다. */
+  function taskSendFailureText(payload, what) {
+    var reason = String(payload == null ? "" : payload);
+    if (reason === "duplicate") return "방금 같은 요청을 보냈어요 · 잠시 뒤 다시 시도해 주세요";
+    if (reason === "timeout") return what + " 응답이 늦어지고 있어요 · 잠시 뒤 ⟳ 새로고침으로 확인해 주세요";
+    return what + " 연결을 확인해 주세요";
+  }
+
+  function cancelTask(id, key, btn) {
+    var t = cancelTargetRow(id, key);
     if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요"); return; }
     var state = taskOpenState(t);
     if (!state) {
@@ -2339,10 +2357,10 @@
     if (!taskIdOk(id)) { pushToast("작업 번호가 올바르지 않아 취소하지 않았습니다"); return; }
     var running = state === "running";
     var endBusy = beginBusyButton(btn, "요청 중…", running ? "✕ 중단" : "✕ 취소");
-    postTask("[서브봇] TASK_CANCEL #" + String(id).trim(), "ceo", function (ok) {
+    postTask("[서브봇] TASK_CANCEL #" + String(id).trim(), "ceo", function (ok, fail) {
       if (!ok) {
         endBusy();
-        pushToast("❌ 취소 요청을 보내지 못했습니다 · 연결을 확인해 주세요");
+        pushToast("❌ " + taskSendFailureText(fail, "취소 요청을 보내지 못했어요 ·"));
         return;
       }
       cancelRequested[String(id)] = Date.now();
@@ -7551,7 +7569,9 @@
     postTask(newsAnalysisTaskText(p.key), "news-analysis", function (ok, payload) {
       endBusy();
       if (!ok) {
-        pushToast("뉴스 분석 요청을 넣지 못했어요 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증)" : ""));
+        pushToast(String(payload) === "duplicate" || String(payload) === "timeout"
+          ? "📰 " + taskSendFailureText(payload, "뉴스 분석 요청을 넣지 못했어요 ·")
+          : "뉴스 분석 요청을 넣지 못했어요 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증)" : ""));
         return;
       }
       newsRequested[p.key] = Date.now();
