@@ -1615,8 +1615,13 @@ test("📰 뉴스 탭 — 기간별 분석 버튼이 Room=news-analysis 로 접�
     assert.equal(await page.getAttribute('#news-period-list details[data-period="6m"]', "open"), null);
     assert.equal(await page.locator('#news-period-list details[data-period="6m"] .news-acc-request').count(), 1);
 
-    /* 기간 버튼 → 작업함에 Room=news-analysis 접수 */
+    /* 기간 버튼 → 앱 안 확인 모달을 거쳐 [접수]를 눌렀을 때만 Room=news-analysis 접수 */
     await page.click('#news-period-btns [data-news-period="6m"]');
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
+    assert.match(await page.textContent("#news-confirm-text"), /^6개월 뉴스 분석을 접수할까요\?$/);
+    assert.ok(!posts.some(p => p.room === "news-analysis"), "확인 전에 작업함에 접수했습니다");
+    await page.click("#news-confirm-yes");
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
     await page.waitForFunction(() => !!document.getElementById("toast")?.textContent.match(/6개월|접수/));
     await page.waitForTimeout(400);
     const sent = posts.find(p => p.room === "news-analysis");
@@ -1629,6 +1634,57 @@ test("📰 뉴스 탭 — 기간별 분석 버튼이 Room=news-analysis 로 접�
       assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
     }
     assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("📰 뉴스 분석 — 확인을 거부하면 접수하지 않고, 대기 중 요청은 ✕ 접수 취소로 되돌린다", async () => {
+  const pendingNews = {
+    Id: 640, Task: "[뉴스분석] period=1m 기간=1개월 2026-11-05~2026-12-04",
+    Room: "news-analysis", Status: "pending", Reply: "", Result: "",
+    CreatedAt: "2026-12-04 08:00:00", UpdatedAt: "2026-12-04 08:00:00", Assignee: ""
+  };
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, [pendingNews]);
+  const posts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("script.google.com")) {
+      try { posts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    }
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    await page.waitForFunction(() => document.querySelectorAll("#news-period-list details.news-acc").length === 5);
+
+    /* ① 확인 모달에서 취소하면 접수하지 않는다(ESC 로도 닫힌다) */
+    await page.click('#news-period-btns [data-news-period="6m"]');
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
+    assert.match(await page.textContent("#news-confirm-text"), /^6개월 뉴스 분석을 접수할까요\?$/);
+    await page.click("#news-confirm-no");
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
+    await page.click('#news-period-btns [data-news-period="6m"]');
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
+    await page.waitForTimeout(500);
+    assert.ok(!posts.some(p => p.room === "news-analysis"), "확인을 거부했는데 작업함에 접수했습니다");
+
+    /* ② 대기 중 요청에는 상태 배지 옆에 ✕ 접수 취소가 있다(Id 640) */
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-cancel');
+    const cancel = page.locator('#news-period-list details[data-period="1m"] .news-acc-cancel');
+    assert.match(await cancel.textContent(), /접수 취소/);
+    await cancel.click();
+    await page.waitForFunction(() => /취소 요청/.test(document.getElementById("toast")?.textContent || ""));
+    const cancelPost = posts.find(p => String(p.task || "").startsWith("[서브봇] TASK_CANCEL #640"));
+    assert.ok(cancelPost, "취소는 기존 [서브봇] TASK_CANCEL #<Id> 규격으로 접수해야 합니다");
+    /* 취소 버튼을 눌러도 아코디언이 접히지 않는다 */
+    assert.notEqual(await page.getAttribute('#news-period-list details[data-period="1m"]', "open"), null,
+      "취소 버튼 클릭이 아코디언을 접었습니다");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();
   }

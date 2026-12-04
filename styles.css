@@ -1544,6 +1544,19 @@ html[data-theme="light"] .news-card{background:linear-gradient(145deg,#fff,#f6f9
 .news-acc-state.ready{background:rgba(91,224,138,.14);color:#6fe3a1}
 .news-acc-state.wait{background:rgba(255,209,102,.14);color:#e8bd5c}
 .news-acc-time{color:var(--muted-2);font:600 9px var(--mono);white-space:nowrap}
+/* 대기 중인 분석 요청을 상태 배지 옆에서 바로 취소 — summary 안에서도 접히지 않게 한다. */
+.news-acc-cancel{margin-left:6px;padding:1px 7px;border:1px solid rgba(255,120,120,.38);border-radius:999px;background:rgba(255,90,90,.10);color:#ff9a9a;font:700 9px var(--sans);white-space:nowrap;cursor:pointer}
+.news-acc-cancel:hover{border-color:#ff9a9a;background:rgba(255,90,90,.18);color:#ffd0d0}
+/* 뉴스 분석 접수 확인 — window.confirm 은 모바일에서 흐름을 끊어 앱 안 모달로 묻는다. */
+.news-confirm-card{max-width:360px}
+.news-confirm-text{margin:2px 0 8px;color:var(--text);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.news-confirm-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.news-confirm-no,.news-confirm-yes{padding:8px 14px;border-radius:9px;border:1px solid var(--line-2);background:transparent;color:var(--muted);font:700 12px var(--sans);cursor:pointer}
+.news-confirm-yes{border-color:var(--accent);background:rgba(120,190,255,.14);color:var(--text)}
+.news-confirm-no:hover,.news-confirm-yes:hover{border-color:var(--accent);color:var(--text)}
+.news-confirm-yes:focus-visible,.news-confirm-no:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.news-acc-cancel.is-sent{border-color:var(--line);background:transparent;color:var(--muted-2);cursor:default}
+html[data-theme="light"] .news-acc-cancel{background:rgba(220,60,60,.06);color:#b03030}
 .news-acc-meta{padding:0 12px 6px;color:var(--muted-2);font:600 9.5px var(--mono)}
 .news-acc-body{padding:2px 14px 13px;color:var(--muted);font-size:11.5px;line-height:1.65;overflow-wrap:anywhere}
 .news-acc-body h3,.news-acc-body h4,.news-acc-body h5{margin:10px 0 5px;color:var(--text);font-size:11.5px}

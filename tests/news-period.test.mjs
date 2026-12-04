@@ -90,3 +90,39 @@ test("주간 인텔리전스(이번 주 뉴스가 말하는 것)는 화면·코�
   /* 새 기간별 분석은 그대로 남는다 */
   assert.match(html, /news-period-title/);
 });
+
+test("기간 분석은 확인 모달을 한 번 거친 뒤에만 접수한다", () => {
+  /* 모바일에서 흐름을 끊는 window.confirm 은 쓰지 않는다 — 앱 안 모달로 묻는다. */
+  assert.doesNotMatch(app, /window\.confirm\(/);
+  assert.match(html, /id="news-confirm"/);
+  assert.match(html, /id="news-confirm-text"/);
+  assert.match(html, /id="news-confirm-yes">접수</);
+  assert.match(html, /id="news-confirm-no">취소</);
+  const openFn = bodyOf(app, "function openNewsConfirm(");
+  assert.match(openFn, /meta\.label \+ " 뉴스 분석을 접수할까요\?"/, "확인 문구가 '<기간> 뉴스 분석을 접수할까요?' 가 아닙니다");
+  assert.match(openFn, /newsConfirmState\.key = meta\.key/, "확인 대기 중인 기간을 기억하지 않습니다");
+  const bindFn = bodyOf(app, "function bindNewsConfirm(");
+  assert.match(bindFn, /requestNewsAnalysis\(key, btn\)/, "[접수]를 눌렀을 때만 접수해야 합니다");
+  const handler = bodyOf(app, "function setupNewsBoard(");
+  assert.match(handler, /openNewsConfirm\(meta,b\)/, "버튼 위임에서 확인을 거치지 않습니다");
+  const request = bodyOf(app, "function requestNewsAnalysis(");
+  assert.doesNotMatch(request, /openNewsConfirm|confirm\(/, "확인은 요청 함수가 아니라 버튼 진입점에서 한 번만 한다");
+  /* ESC 로도 닫힌다(모달이 먼저 소비) */
+  const esc = app.slice(app.indexOf('document.addEventListener("keydown"'));
+  assert.match(esc, /newsBox && !newsBox\.hidden/);
+});
+
+test("대기 중인 뉴스 분석은 상태 배지 옆 ✕ 접수 취소로 되돌린다", () => {
+  const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
+  assert.match(acc, /data-news-cancel=/);
+  assert.match(acc, /✕ 접수 취소/);
+  assert.match(acc, /isCancelRequested\(pending\)/, "이미 취소를 요청한 행은 '취소 요청됨'으로 보여 준다");
+  assert.match(acc, /취소 요청됨/);
+  /* 접수 직후(행 번호 없음)에는 취소 버튼을 그리지 않는다 */
+  assert.match(acc, /pending && !pending\.local/);
+  const cancel = bodyOf(app, "function cancelNewsAnalysis(");
+  assert.match(cancel, /cancelTask\(id, key, btn\)/, "작업함 취소(TASK_CANCEL)를 그대로 쓴다");
+  const handler = bodyOf(app, "function setupNewsBoard(");
+  assert.match(handler, /ev\.preventDefault\(\);ev\.stopPropagation\(\);/, "취소 클릭이 아코디언을 접지 않게 막는다");
+  assert.match(css, /\.news-acc-cancel\s*\{/);
+});
