@@ -83,7 +83,9 @@ test("취소를 접수하면 단계적으로 다시 읽어 시트 전이를 따�
   const run = bodyOf(app, "function runNewsSync(");
   assert.match(run, /loadTasks\(function \(\) \{ paintNewsAnalyses\(\); \}\)/);
   assert.match(run, /newsHasWaitingCancel\(\)/);
-  assert.match(run, /kind: "tick"/, "경과(분) 다시 그리기는 별도 interval 이 아니라 같은 일정표에 들어간다");
+  /* Round 36 — 단계표가 끝난 뒤에는 tick 대신 30초 watch 가 작업함도 다시 읽는다. */
+  assert.match(run, /kind: stepsLeft \? "tick" : "watch"/, "경과·전이 감시는 별도 interval 이 아니라 같은 일정표에 들어간다");
+  assert.match(run, /job\.kind === "watch"\) wantTasks = true/);
   /* 타이머는 하나 — 뉴스 일정은 setTimeout 하나로만 걸린다. */
   assert.match(bodyOf(app, "function armNewsSync("), /window\.setTimeout\(runNewsSync/);
   assert.doesNotMatch(app, /setInterval\(function \(\) \{[\s\S]{0,120}paintNewsAnalyses/);

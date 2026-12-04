@@ -167,7 +167,8 @@ function loadRefusalStore(store, now) {
   localStorage.setItem = (key, value) => { localStorage.writes += 1; setItem(key, value); };
   const api = new Function(
     "Date", "localStorage", "taskIdKey",
-    vars[0] + persist[0].trim() + "\n" +
+    extractFn("readPersisted") + "\n" + extractFn("mergePersisted") + "\n" +
+      vars[0] + persist[0].trim() + "\n" +
       [extractFn("cancelRefusalAt")].join("\n") +
       "\nreturn { at: cancelRefusalAt, store: function () { return cancelRefused; }, load: loadCancelRefused, prune: pruneCancelRefused, keys: function () { return Object.keys(cancelRefused); } };"
   )(

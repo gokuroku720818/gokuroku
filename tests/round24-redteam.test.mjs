@@ -61,6 +61,9 @@ const consts = [
   arrayOf("LEGACY_RELAY_STEPS"),
   arrayOf("TASK_REPLY_FIELDS"),
   arrayOf("TASK_RESULT_FIELDS"),
+  app.match(/var STATUS_ALIAS_GROUPS = \{[\s\S]*?\n  \};/)[0],
+  app.match(/var STATUS_ALIAS = \(function \(\) \{[\s\S]*?\n  \}\)\(\);/)[0],
+  extractFn("statusKeyOf"),
 ].join("\n");
 
 const names = [

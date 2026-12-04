@@ -28,11 +28,18 @@ function extractFn(name) {
   throw new Error(`${name} 함수 본문이 닫히지 않았습니다`);
 }
 
+/* Round 36 — 상태 정본(statusKeyOf)은 별칭표와 함께 들어간다. */
+const statusHelpers =
+  app.match(/var STATUS_ALIAS_GROUPS = \{[\s\S]*?\n  \};/)[0] + "\n" +
+  app.match(/var STATUS_ALIAS = \(function \(\) \{[\s\S]*?\n  \}\)\(\);/)[0] + "\n" +
+  extractFn("statusKeyOf");
+
 function makeCancel(desired) {
   const source =
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
     /* Round 34 — 취소 거절('중단 불가') 판정은 모든 카드가 같은 헬퍼를 쓴다. */
     "var cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
+    statusHelpers + "\n" +
     ["cellText", "scalarCell", "esc", "taskOpenState", "rowKeyHTML", "taskIdKey", "cancelRefusalAt", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
     "\nreturn { gcCancelHTML: gcCancelHTML };";
@@ -89,13 +96,15 @@ test("취소 확인(두 번째 누름)은 버튼이 스스로 정한 문구로 �
 function makeCancelTask(status) {
   const calls = { posts: [], toasts: [], live: [], saved: 0, rendered: 0 };
   const source =
-    "var cancelRequested = {};\nvar cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
+    "var cancelRequested = {};\nvar cancelRequestDropped = [];\nvar cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
     "var tasks = [{ Id: \"7\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"0~7~\" },\n" +
     "  { Id: \"8\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"1~8~\" },\n" +
     "  { Id: \"9\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"2~9~\" }];\n" +
+    statusHelpers + "\n" +
     [
       "cellText", "scalarCell", "taskOpenState",
       "findTaskRow", "cancelTargetRow", "taskSendFailureText", "taskIdKey", "cancelRefusalAt", "cancelTask",
+      "rememberCancelRequest",
     ].map(extractFn).join("\n") +
     "\nreturn cancelTask;";
   const fn = new Function(
