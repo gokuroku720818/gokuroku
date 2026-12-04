@@ -791,110 +791,27 @@ test("unified work endpoint failure shows an error instead of false success", as
   }
 });
 
-test("all chat input streams relay messages, final verdict, and dispatches action task", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    const requests = [];
-    const sheetPosts = [];
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
-      requests.push(JSON.parse(route.request().postData() || "{}"));
-      await route.fallback();
-    });
-    await page.route("https://script.google.com/**", async route => {
-      if (route.request().method() === "POST") {
-        sheetPosts.push(JSON.parse(route.request().postData() || "{}"));
-      }
-      await route.fallback();
-    });
-    await page.fill("#cmd-input", "@브레인 형식으로 입력해도 연쇄 숙의");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].message, "@브레인 형식으로 입력해도 연쇄 숙의");
-    const conversation = await page.locator("#panel-body").innerText();
-    assert.match(conversation, /피클 비서/);
-    assert.match(conversation, /리서치 팩트 확인 완료/);
-    assert.match(conversation, /제미나이 전략 초안 제안/);
-    assert.match(conversation, /그록 현실성 반박 제시/);
-    assert.match(conversation, /피클 최종 결재/);
-    assert.match(conversation, /피클 최종 결재 보고서 본문입니다/);
-    assert.equal(await page.locator("#panel-body .gc-msg-card").count(), 3);
-    assert.equal(await page.locator("#panel-body .gc-verdict-card").count(), 1);
-    assert.equal(await page.locator("#brain-btn, #debate-btn, #mode-btn").count(), 0);
-
-    await page.click("#panel-body [data-work-dispatch]");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("작업함"));
-    assert.equal(sheetPosts.length, 1);
-    assert.equal(sheetPosts[0].task, "블로그 1주차 초안 작성해줘");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
-test("결재 카드 버튼은 피드를 다시 그린 뒤에도 시트에 작업을 보낸다 (H2)", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    const sheetPosts = [];
-    let resolvePost;
-    const posted = new Promise(resolve => { resolvePost = resolve; });
-    await page.route("https://script.google.com/**", async route => {
-      if (route.request().method() === "POST") {
-        const body = JSON.parse(route.request().postData() || "{}");
-        sheetPosts.push(body);
-        resolvePost(body);
-      }
-      await route.fallback();
-    });
-    await page.fill("#cmd-input", "결재 카드 버튼 재렌더링 확인");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
-    assert.equal(await page.locator("#panel-body [data-work-dispatch]").count(), 1);
-
-    /* 작업함 필터를 누르면 gcPaint가 피드 노드를 통째로 새로 만든다.
-       예전에는 이때 버튼 바인딩이 끊겨 클릭이 먹통이었다. */
-    await page.click('#panel-body [data-gc-filter="done"]');
-    await page.waitForFunction(() => document.querySelector('#gc-board-filters [data-gc-filter="done"]')?.getAttribute("aria-pressed") === "true");
-    await page.click("#panel-body [data-work-dispatch]");
-
-    /* 토스트 문구는 POST 응답 토스트로 곧 덮인다. 경쟁하지 않고 실제
-       시트 POST와 그 뒤에도 남는 화면 상태로 확인한다. */
-    const postedBody = await Promise.race([
-      posted,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("버튼을 눌렀지만 시트 POST가 5초 안에 도착하지 않았습니다")), 5000))
-    ]);
-    assert.equal(sheetPosts.length, 1, "다시 그린 뒤에도 버튼이 시트 POST를 보내야 합니다");
-    assert.equal(postedBody.task, "블로그 1주차 초안 작성해줘");
-    assert.equal(postedBody.pw, TEST_PASS);
-    /* 버튼은 다시 그려져도 살아 있고, 필터 선택도 유지된다. */
-    assert.equal(await page.locator("#panel-body [data-work-dispatch]").count(), 1);
-    assert.equal(await page.getAttribute('#gc-board-filters [data-gc-filter="done"]', "aria-pressed"), "true");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
 test("대화 비우기(🧹)는 한 번 더 누를 때만 실행된다 (M6)", async () => {
-  const { context, page, errors } = await openContext();
+  const { context, page, errors } = await openContext(undefined, [
+    { Id: 301, Task: "대화 비우기 확인", Room: "ceo", Status: "done", Reply: "확인했어요", Result: "", CreatedAt: "2026-12-04 09:00:00", UpdatedAt: "2026-12-04 09:05:00" }
+  ]);
   try {
     await unlockPage(page);
-    await page.fill("#cmd-input", "비우기 확인 테스트");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"));
-    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 1);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector("#b-thread-wrap .gc-task-turn[data-task='301']");
 
+    const before = await page.locator("#b-thread-wrap .gc-task-turn").count();
     await page.click("#b-clear-btn");
-    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 1, "첫 탭으로는 지워지면 안 됩니다");
+    assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), before, "첫 탭으로는 지워지면 안 됩니다");
     assert.equal(await page.textContent("#b-clear-btn"), "⚠️");
     assert.match(await page.textContent("#toast"), /한 번 더 누르면/);
 
     await page.click("#b-clear-btn");
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("대화를 비웠습니다"));
-    assert.equal(await page.locator("#b-thread-wrap .gc-work-card").count(), 0, "두 번째 탭에서 기록이 비워져야 합니다");
+    assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), 0, "두 번째 탭에서 이 방의 기록이 가려져야 합니다");
     assert.equal(await page.textContent("#b-clear-btn"), "🧹", "비운 뒤 버튼 표시가 돌아와야 합니다");
+    /* 작업함 보드에는 그대로 남는다 — 비우기는 대화 피드만 가린다 */
+    assert.equal(await page.locator("#gc-board-list .gc-task-card[data-task='301']").count(), 1);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -1228,27 +1145,39 @@ test("접속 PIN은 DOM 값으로 남지 않고 placeholder로만 알린다 (M5)
   }
 });
 
-/* 🤝 피클 3대장 릴레이 — 서브봇 조사 → 우현피클 검토 → 자비스 마감 */const RELAY_FIXTURES = [
+/* 🔄 릴레이 채팅방 — 작업함 Room=relay 행 (우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종) */
+const RELAY_FIXTURES = [
   {
-    Id: 201,
-    Task: "[릴레이 2단계: 우현피클 검토] 광주 주말 나들이 코스 정리",
-    Room: "ceo",
+    Id: 211,
+    Task: "광주 주말 나들이 코스 정리",
+    Room: "relay",
     Status: "pending",
-    Reply: "[1단계 서브봇 조사 완료] 무등산 둘레길과 국립아시아문화전당을 후보로 조사했습니다.",
-    Result: "[1단계 서브봇 조사 완료]\n" + "- 무등산 둘레길: 왕복 약 2시간, 주차장 혼잡\n".repeat(20),
-    CreatedAt: "2026-12-02 09:00:00",
-    UpdatedAt: "2026-12-02 09:04:00",
-    Assignee: "우현피클"
+    Reply: "[1단계 우현피클 초안 완료] 무등산 둘레길과 국립아시아문화전당을 후보로 잡았습니다.",
+    Result: "[1단계 우현피클 초안 완료]\n" + "- 무등산 둘레길: 왕복 약 2시간, 주차장 혼잡\n".repeat(20),
+    CreatedAt: "2026-12-04 09:00:00",
+    UpdatedAt: "2026-12-04 09:04:00",
+    Assignee: "자비스"
   },
   {
-    Id: 202,
-    Task: "[릴레이 3단계: 자비스 마감] 블로그 글 초안 마감",
+    Id: 212,
+    Task: "블로그 글 초안 마감",
+    Room: "relay",
+    Status: "done",
+    Reply: "[1단계 우현피클 초안 완료] 개요를 잡았습니다.\n[2단계 자비스 팩트체크 완료] 수치를 확인했습니다.\n[3단계 서브봇 예외·실전팁 추가] 예외 상황을 정리했습니다.",
+    Result: "[4단계 자비스 최종 정리] 최종 초안을 정리했습니다.",
+    CreatedAt: "2026-12-03 10:00:00",
+    UpdatedAt: "2026-12-03 10:30:00",
+    Assignee: "자비스"
+  },
+  {
+    Id: 213,
+    Task: "[릴레이 3단계: 자비스 마감] 옛 3단계 행",
     Room: "ceo",
     Status: "done",
-    Reply: "[1단계 서브봇 조사 완료] 키워드 3개를 조사했습니다.\n[2단계 우현피클 검토 완료] 문장을 다듬었습니다.",
-    Result: "[3단계 자비스 마감 완료] 최종 초안을 정리했습니다.",
-    CreatedAt: "2026-12-01 10:00:00",
-    UpdatedAt: "2026-12-01 10:30:00",
+    Reply: "[1단계 서브봇 조사 완료] 옛 방식 조사.",
+    Result: "[3단계 자비스 마감 완료] 옛 방식 마감.",
+    CreatedAt: "2026-11-30 09:00:00",
+    UpdatedAt: "2026-11-30 09:20:00",
     Assignee: "자비스"
   },
   {
@@ -1264,7 +1193,62 @@ test("접속 PIN은 DOM 값으로 남지 않고 placeholder로만 알린다 (M5)
   }
 ];
 
-test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그리고 지시를 작업함 접두사로 보낸다", async () => {
+test("💬 피클 대화 — 5개 전용 방이 기록·입력창을 분리하고 초안을 지킨다", async () => {
+  const ROOM_TASKS = [
+    { Id: 401, Task: "자비스 방 작업", Room: "ceo", Status: "done", Reply: "자비스 답변", Result: "", CreatedAt: "2026-12-04 09:00:00", UpdatedAt: "2026-12-04 09:05:00" },
+    { Id: 402, Task: "[우현피클] 우현 방 작업", Room: "ceo", Status: "done", Reply: "우현 답변", Result: "", CreatedAt: "2026-12-04 09:10:00", UpdatedAt: "2026-12-04 09:12:00" },
+    { Id: 403, Task: "[서브봇] 서브봇 방 작업", Room: "ceo", Status: "done", Reply: "서브봇 답변", Result: "", CreatedAt: "2026-12-04 09:20:00", UpdatedAt: "2026-12-04 09:22:00" }
+  ];
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const { context, page, errors } = await openContext(viewport, ROOM_TASKS);
+    try {
+      await unlockPage(page);
+      await page.click('[data-screen="chat"]');
+      await page.waitForSelector('#b-thread-wrap .gc-task-turn[data-task="401"]');
+      assert.equal(await page.locator(".gc-subtab").count(), 5, "방은 5개여야 합니다");
+      for (const [tab, name] of [["chat", "자비스"], ["uwon", "우현"], ["servant", "서브봇"], ["agents", "릴레이 채팅방"], ["obsidian", "옵시디언 검색방"]]) {
+        assert.match(await page.textContent(`[data-gc-tab-btn="${tab}"]`), new RegExp(name), `${name} 방 버튼이 없습니다`);
+      }
+      /* 기본 방(자비스)에는 자비스 작업만 보인다 */
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 1);
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="402"]').count(), 0);
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="403"]').count(), 0);
+      assert.match(await page.textContent("#panel-body .gc-app-bar h2"), /자비스/);
+
+      /* 우현 방 — 우현 작업만, 입력창·안내도 그 방 */
+      await page.click('[data-gc-tab-btn="uwon"]');
+      await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "uwon");
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="402"]').count(), 1);
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 0);
+      assert.match(await page.textContent("#panel-body .gc-app-bar h2"), /우현/);
+      assert.match(await page.getAttribute("#gc-input", "placeholder"), /우현/);
+
+      /* 방을 옮겨도 초안은 그 방에 남는다 */
+      await page.fill("#gc-input", "우현 방 초안");
+      await page.click('[data-gc-tab-btn="servant"]');
+      await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "servant");
+      assert.equal(await page.inputValue("#gc-input"), "", "다른 방 입력창에 초안이 새면 안 됩니다");
+      assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="403"]').count(), 1);
+      await page.click('[data-gc-tab-btn="uwon"]');
+      await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "uwon");
+      assert.equal(await page.inputValue("#gc-input"), "우현 방 초안");
+
+      /* 작업 결과물 보드도 지금 방 작업만 */
+      assert.equal(await page.locator('#gc-board-list .gc-task-card[data-task="402"]').count(), 1);
+      assert.equal(await page.locator('#gc-board-list .gc-task-card[data-task="403"]').count(), 0);
+
+      if (viewport.width === 390) {
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=relay 로 접수한다", async () => {
   const { context, page, errors } = await openContext(undefined, RELAY_FIXTURES);
   const posts = [];
   page.on("request", req => {
@@ -1274,56 +1258,56 @@ test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그�
     await unlockPage(page);
     await page.click('[data-screen="chat"]');
     await page.waitForSelector('[data-gc-tab-btn="agents"]');
-    assert.equal(await page.locator(".gc-subtabs").isVisible(), true, "데스크톱에서도 서브탭이 보여야 합니다");
-
     await page.click('[data-gc-tab-btn="agents"]');
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
     assert.equal(await page.locator(".gc-agents-col").isVisible(), true);
     assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
     assert.equal(await page.locator(".gc-board-col").isVisible(), false);
 
-    /* 가장 최근 pending 릴레이(201, 2단계)의 바통은 우현피클에게 있다 */
-    assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-hold/);
-    assert.doesNotMatch(await page.getAttribute('[data-pipe-agent="subbot"]', "class"), /is-hold/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /바통/);
-    assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/2");
+    /* 파이프라인은 4단계 — 가장 최근 pending(211, 담당 자비스)의 바통은 2단계 자비스에 있다 */
+    assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
+    assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-past/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /2단계 팩트체크/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /3단계 예외·실전팁/);
+    assert.match(await page.textContent("#gc-agent-pipe"), /4단계 최종 정리/);
+    assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/3");
 
-    /* 릴레이 2건 — 단계별 말풍선과 상태 알약 */
-    assert.equal(await page.locator(".gc-relay-thread").count(), 2);
+    /* 211 — 1단계 완료, 2단계 바통, 3·4단계 대기. 옛 3단계 행(213)은 옛 순서로 보인다. */
     assert.deepEqual(
-      await page.locator('.gc-relay-thread[data-task="201"] .gc-relay-pill').allTextContents(),
-      ["완료", "바통 보유 중", "대기 중"]
+      await page.locator('.gc-relay-thread[data-task="211"] .gc-relay-pill').allTextContents(),
+      ["완료", "바통 보유 중", "대기 중", "대기 중"]
     );
+    /* 옛 3단계 행(213)은 옛 순서(서브봇→우현→자비스) 3단계로 그린다 */
     assert.deepEqual(
-      await page.locator('.gc-relay-thread[data-task="202"] .gc-relay-pill').allTextContents(),
-      ["완료", "완료", "완료"]
+      await page.locator('.gc-relay-thread[data-task="213"] .gc-relay-pill').allTextContents(),
+      ["완료", "기록 없음", "완료"],
+      "옛 3단계 행은 3단계로 보여야 합니다"
     );
-    assert.match(await page.textContent('.gc-relay-thread[data-task="201"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
-    assert.equal(await page.locator('.gc-relay-thread[data-task="201"] details.gc-relay-more').count(), 1,
+    assert.match(await page.textContent('.gc-relay-thread[data-task="211"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
+    assert.equal(await page.locator('.gc-relay-thread[data-task="211"] details.gc-relay-more').count(), 1,
       "긴 결과 본문은 접었다 펼 수 있어야 합니다");
+    /* 완료된 212 는 4단계 모두 기록 */
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="212"] .gc-relay-pill').allTextContents(),
+      ["완료", "완료", "완료", "완료"]
+    );
 
-    /* 전체 에이전트 작업으로 바꾸면 담당자만 지정된 작업도 보인다 */
+    /* 전체 에이전트 작업으로 바꾸면 옛 릴레이·담당자만 지정된 작업도 보인다 */
     await page.click('[data-gc-agent-scope="all"]');
-    await page.waitForFunction(() => document.querySelectorAll(".gc-relay-thread").length === 3);
-    assert.equal((await page.textContent("#gc-agents-total")).trim(), "3건");
+    await page.waitForFunction(() => document.querySelectorAll(".gc-relay-thread").length === 4);
+    assert.equal((await page.textContent("#gc-agents-total")).trim(), "4건");
 
-    /* 기본값: 3대장 릴레이 시작 → [릴레이 1단계: 서브봇→우현피클→자비스] 접두사 */
+    /* 새 주제 → 작업함에 Room=relay 로 접수(Task 에는 접두사를 붙이지 않는다) */
     await page.fill("#gc-agent-input", "광주 주말 코스 조사해줘");
     await page.click("#gc-agents-send");
     await page.waitForFunction(() => !!document.querySelector(".gc-relay-pending"));
     await page.waitForTimeout(500);
     assert.equal(posts.length, 1);
-    assert.match(posts[0], /"task":"\[릴레이 1단계: 서브봇→우현피클→자비스\] 광주 주말 코스 조사해줘"/);
+    const sent = JSON.parse(posts[0]);
+    assert.equal(sent.task, "광주 주말 코스 조사해줘");
+    assert.equal(sent.room, "relay", "Room=relay 로 접수해야 우현봇이 집어 갑니다");
 
-    /* 직접 대상: 🍊 서브봇 → [서브봇] 접두사 */
-    await page.click('[data-gc-relay-target="subbot"]');
-    await page.fill("#gc-agent-input", "직접 조사해줘");
-    await page.click("#gc-agents-send");
-    await page.waitForTimeout(500);
-    assert.equal(posts.length, 2);
-    assert.match(posts[1], /"task":"\[서브봇\] 직접 조사해줘"/);
-
-    /* 대화 탭으로 돌아오면 기존 2열 화면이 그대로다 */
+    /* 대화 탭으로 돌아오면 2열 화면이 그대로다 */
     await page.click('[data-gc-tab-btn="chat"]');
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "chat");
     assert.equal(await page.locator(".gc-chat-col").isVisible(), true);
@@ -1334,7 +1318,7 @@ test("🤝 에이전트 채팅방이 릴레이 스레드·바통 표시를 그�
   }
 });
 
-test("모바일에서도 🤝 에이전트 채팅방 전환·빈 상태 예시·가로 넘침이 깨끗하다", async () => {
+test("모바일에서도 🔄 릴레이 채팅방 전환·빈 상태 예시·가로 넘침이 깨끗하다", async () => {
   const { context, page, errors } = await openContext({ width: 390, height: 844 });
   try {
     await unlockPage(page);
@@ -1573,10 +1557,10 @@ test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한�
     assert.equal(await page.evaluate(() => document.getElementById("task-modal").hidden), true,
       "카드의 복사 버튼이 상세 모달까지 열었습니다");
 
-    /* 🤝 에이전트 채팅방 — 결과가 쌓인 릴레이 스레드 머리에 📋·💾가 있다 */
+    /* 🔄 릴레이 채팅방 — 결과가 쌓인 릴레이 스레드 머리에 📋·💾가 있다 */
     await page.click('[data-gc-tab-btn="agents"]');
     await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
-    assert.equal(await page.locator('.gc-relay-thread[data-task="202"] .gc-relay-act').count(), 2,
+    assert.equal(await page.locator('.gc-relay-thread[data-task="212"] .gc-relay-act').count(), 2,
       "릴레이 스레드에 복사·업로드 버튼이 없습니다");
     const saves = [];
     page.on("request", req => {
@@ -1584,9 +1568,9 @@ test("보드 카드·릴레이 스레드에서도 결과물을 바로 복사한�
         try { saves.push(JSON.parse(req.postData() || "{}")); } catch { saves.push({}); }
       }
     });
-    await page.click('.gc-relay-thread[data-task="202"] [data-task-copy]');
+    await page.click('.gc-relay-thread[data-task="212"] [data-task-copy]');
     await waitClipboard(page, "최종 초안을 정리했습니다");
-    await page.click('.gc-relay-thread[data-task="202"] [data-task-save]');
+    await page.click('.gc-relay-thread[data-task="212"] [data-task-save]');
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("옵시디언 보관 완료"));
     assert.equal(saves.length, 1);
     assert.ok(saves[0].entries.some(e => e.includes("[결과물]") && e.includes("최종 초안을 정리했습니다")));

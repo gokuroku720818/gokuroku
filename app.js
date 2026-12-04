@@ -45,8 +45,17 @@
      단계가 넘어가면 담당 쪽이 Task 접두사의 단계 숫자를 2·3으로 고쳐 씁니다. */
   var RELAY_PREFIX = "[릴레이 1단계: 서브봇→우현피클→자비스]";
   var RELAY_STAGES = ["서브봇", "우현피클", "자비스"];
-  /* 🤝 에이전트 채팅방 — 🍊 서브봇 조사 → 🩷 우현피클 검토 → 🤖 자비스 마감 */
+  /* 🔄 릴레이 채팅방 (2026-12-04 개편) — 작업함 `Room=relay` 행 한 건이
+     🩷 우현 초안 → 🤖 자비스 팩트체크 → 🕵️ 서브봇 예외·실전팁 → 🤖 자비스 최종 정리 순서로 이어진다. */
+  var RELAY_ROOM = "relay";
   var RELAY_STEPS = [
+    { key: "uwon", stage: 1, emoji: "🩷", name: "우현피클", role: "1단계 초안" },
+    { key: "jarvis", stage: 2, emoji: "🤖", name: "자비스", role: "2단계 팩트체크" },
+    { key: "servant", stage: 3, emoji: "🕵️", name: "서브봇", role: "3단계 예외·실전팁" },
+    { key: "jarvis", stage: 4, emoji: "🤖", name: "자비스", role: "4단계 최종 정리" }
+  ];
+  /* 개편 전(서브봇→우현→자비스) 3단계로 접수된 옛 행 — 그 행은 옛 순서로 보여 준다. */
+  var LEGACY_RELAY_STEPS = [
     { key: "subbot", stage: 1, emoji: "🍊", name: "명왕서브봇", role: "1단계 조사" },
     { key: "uwon", stage: 2, emoji: "🩷", name: "우현피클", role: "2단계 검토" },
     { key: "jarvis", stage: 3, emoji: "🤖", name: "자비스", role: "3단계 마감" }
@@ -58,12 +67,7 @@
     uwon: PARTNER_TAG + " ",
     jarvis: ""
   };
-  var RELAY_TARGET_HINT = {
-    relay: "🤝 3대장 릴레이 · [릴레이 1단계: 서브봇→우현피클→자비스]로 접수되어 서브봇 → 우현피클 → 자비스 순으로 바통이 이어집니다",
-    subbot: "🍊 명왕서브봇에게 바로 맡깁니다 · [서브봇] 접두사로 접수됩니다",
-    uwon: "🩷 우현피클에게 바로 맡깁니다 · [우현피클] 접두사로 접수됩니다",
-    jarvis: "🤖 자비스에게 바로 맡깁니다"
-  };
+  var RELAY_HINT = "작업함에 Room=relay 로 접수됩니다 · 우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종 정리가 이 방에 차례로 쌓입니다";
   var RELAY_EXAMPLES = [
     "광주 주말 나들이 코스 조사해서 일정표로 정리해줘",
     "이번 주 블로그 글감 3개 조사하고 초안까지 마감해줘",
@@ -2381,10 +2385,11 @@
   var seenTaskState = {};
   var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
   var gcFilter = "all";     /* all | jarvis | uwon | done — 피클 대화 화면 작업함 보드 필터 */
-  var gcOwner = "jarvis";   /* jarvis | servant | uwon | relay — 피클 대화 입력 대상 */
-  var gcTab = "chat";       /* chat | board | agents — 피클 대화 서브 탭 */
+  var gcOwner = "jarvis";   /* jarvis | servant | uwon | relay — 지금 방의 담당(입력 접두사) */
+  /* 💬 피클 대화의 5개 전용 방 — ①자비스 ②우현 ③서브봇 ④릴레이 채팅방 ⑤옵시디언 검색방.
+     방마다 피드·입력창이 분리되고, 방을 바꾸면 해당 방 기록만 보인다. */
+  var gcTab = "chat";       /* chat(자비스) | uwon | servant | agents(릴레이) | obsidian */
   var gcAgentScope = "relay";   /* relay | all — 에이전트 채팅방에 보일 작업 범위 */
-  var gcRelayTarget = "relay";  /* relay | subbot | uwon | jarvis — 릴레이 지시 시작 대상 */
   var relayPending = [];        /* 시트에 반영되기 전까지 보여 주는 릴레이 말풍선 */
   var pendingChat = [];     /* 전송 직후 시트 반영 전까지 보여 주는 말풍선 */
   /* 대화 비우기 시각 — 이보다 이전 지시·답변은 피드에서 감춘다(작업함 보드에는 그대로 남는다) */
@@ -2401,7 +2406,12 @@
 
   /* 지시 종류 — 시트 I열(Assignee)은 웹앱 GET에 오지 않으므로 Task 접두사로 담당 방을 가른다.
      jarvis | servant(🕵️ 서브봇) | uwon(🩷 우현피클) | relay(🔄 3대장 릴레이) */
+  /* Room 열이 1차 기준 — `relay`(릴레이 채팅방)·`news-analysis`(뉴스 기간별 분석)는
+     Task 접두사와 무관하게 그 방 작업이다. 나머지는 기존 접두사 규칙을 그대로 쓴다. */
   function taskKind(t) {
+    var room = String((t && t.Room) || "").trim();
+    if (room === RELAY_ROOM) return "relay";
+    if (room === "news-analysis") return "news";
     var s = String((t && t.Task) || "");
     if (s.indexOf("[릴레이") === 0) return "relay";
     if (s.indexOf(SERVANT_TAG) === 0) return "servant";
@@ -2413,30 +2423,67 @@
   function isRelayTask(t) { return taskKind(t) === "relay"; }
 
   /* 릴레이 단계(1 서브봇 → 2 우현피클 → 3 자비스) — 접두사에 적힌 단계, 없으면 1단계 */
+  /* 단계(1~4) — Task 의 `[릴레이 n단계…]`/`[n단계 …]` 표기를 먼저 읽고,
+     표기가 없으면 현재 담당(Assignee)으로 추정한다. Room=relay 기본은 1단계(우현 초안). */
   function relayStage(t) {
-    var m = String((t && t.Task) || "").match(/릴레이\s*([1-3])\s*단계/);
-    return m ? Number(m[1]) : 1;
+    var s = String((t && t.Task) || "");
+    var m = s.match(/릴레이\s*([1-4])\s*단계/) || s.match(/\[\s*([1-4])단계/);
+    if (m) return Number(m[1]);
+    var a = String((t && t.Assignee) || "").trim();
+    if (a === "자비스") return String(t.Status) === "done" ? 4 : 2;
+    if (a === "서브봇") return 3;
+    return 1;
   }
+  /* 개편 전 3단계 행 — Room 이 relay 가 아니면서 릴레이 표기가 있는 행(옛 접두사·Reply 기록). */
+  function isLegacyRelay(t) {
+    if (String((t && t.Room) || "").trim() === RELAY_ROOM) return false;
+    return hasRelayMark(t) || /^\[릴레이/.test(String((t && t.Task) || ""));
+  }
+  function relayStepsFor(t) { return isLegacyRelay(t) ? LEGACY_RELAY_STEPS : RELAY_STEPS; }
+  function relayStepsDone(t) { return relayStepsFor(t).length; }
+
+  /* 방 탭 → 담당·이름·설명. key 는 작업함 Task 접두사/필터에 쓰는 담당 키다. */
+  var GC_ROOM_META = {
+    chat: { key: "jarvis", emoji: "🤖", name: "자비스", desc: "1:1 · 개인 비서에게 맡기고 답변을 받습니다", chipLabel: "🤖 자비스" },
+    uwon: { key: "uwon", emoji: "🩷", name: "우현", desc: "1:1 · 우현피클에게 맡깁니다(자비스는 처리하지 않아요)", chipLabel: "🩷 우현" },
+    servant: { key: "servant", emoji: "🕵️", name: "서브봇", desc: "1:1 · 서브폰 피클이 조사·탐색을 맡습니다", chipLabel: "🕵️ 서브봇" },
+    agents: { key: "relay", emoji: "🔄", name: "릴레이 채팅방", desc: "우현 1단계 → 자비스 2단계 → 서브봇 3단계 → 자비스 4단계", chipLabel: "🔄 릴레이" },
+    obsidian: { key: "", emoji: "📚", name: "옵시디언 검색방", desc: "볼트 노트에서 바로 찾는 초고속 검색", chipLabel: "📚 옵시디언" }
+  };
+  var GC_TAB_ORDER = ["chat", "uwon", "servant", "agents", "obsidian"];
+  /* 마지막으로 보던 방을 기억한다 — 새로고침해도 자던 방으로 돌아온다. */
+  try {
+    var savedGcRoom = localStorage.getItem("jabis-office-gc-room-v1");
+    if (savedGcRoom && GC_TAB_ORDER.indexOf(savedGcRoom) >= 0) {
+      gcTab = savedGcRoom;
+      if (GC_ROOM_META[gcTab].key) gcOwner = GC_ROOM_META[gcTab].key;
+    }
+  } catch (e) {}
 
   var OWNER_META = {
     jarvis: { label: "🤖 자비스", name: "자비스", emoji: "🤖", color: "#7fd4ff" },
     servant: { label: "🕵️ 서브봇", name: "서브봇", emoji: "🕵️", color: "#b8e986" },
     uwon: { label: "🩷 우현피클", name: "우현피클", emoji: "🩷", color: "#e88db7" },
-    relay: { label: "🔄 3대장 릴레이", name: "3대장 릴레이", emoji: "🔄", color: "#f0c674" }
+    relay: { label: "🔄 릴레이", name: "릴레이", emoji: "🔄", color: "#f0c674" },
+    news: { label: "📰 뉴스 분석", name: "뉴스 분석", emoji: "📰", color: "#8fd3c7" }
   };
 
   /* 지금 이 지시를 들고 있는 담당 — 릴레이면 단계에 따라 1→서브봇, 2→우현피클, 3→자비스 */
   function taskOwnerKey(t) {
     var k = taskKind(t);
     if (k !== "relay") return k;
-    var st = relayStage(t);
-    return st === 1 ? "servant" : st === 2 ? "uwon" : "jarvis";
+    var steps = relayStepsFor(t), st = relayStage(t);
+    if (isLegacyRelay(t)) return st === 1 ? "servant" : st === 2 ? "uwon" : "jarvis";
+    if (st === 1) return "uwon";
+    if (st === 3) return "servant";
+    return "jarvis";
   }
   function taskOwnerMeta(t) {
     if (isRelayTask(t)) {
       var st = relayStage(t);
       var stage = OWNER_META[taskOwnerKey(t)];
-      return { label: "🔄 " + st + "단계 " + stage.name, name: "릴레이 " + st + "단계 · " + stage.name, emoji: "🔄", color: "#f0c674" };
+      var steps = relayStepsFor(t);
+      return { label: "🔄 " + st + "단계 " + stage.name, name: "릴레이 " + st + "/" + steps.length + "단계 · " + stage.name, emoji: "🔄", color: "#f0c674" };
     }
     return OWNER_META[taskKind(t)] || OWNER_META.jarvis;
   }
@@ -5044,13 +5091,12 @@
     return isFinite(n) && n > 0 ? n : 0;
   }
 
+  /* 작업 결과물 보드는 지금 방의 작업만 보여 주고, 필터는 그 안의 상태(전체/진행/완료)만 가른다. */
   function gcFilteredTasks() {
-    if (gcFilter === "jarvis") return tasks.filter(function (t) { return taskKind(t) === "jarvis"; });
-    if (gcFilter === "servant") return tasks.filter(isServantTask);
-    if (gcFilter === "uwon") return tasks.filter(isPartnerTask);
-    if (gcFilter === "relay") return tasks.filter(isRelayTask);
-    if (gcFilter === "done") return tasks.filter(function (t) { return t.Status === "done"; });
-    return tasks;
+    var list = roomTasks();
+    if (gcFilter === "done") return list.filter(function (t) { return t.Status === "done"; });
+    if (gcFilter === "open") return list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
+    return list;
   }
 
   /* 🔄 3대장 릴레이 단계 띠 — 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스와 현재 담당자 */
@@ -5059,16 +5105,17 @@
     var stage = relayStage(t);
     var done = t.Status === "done";
     var failed = t.Status === "failed";
+    var steps = relayStepsFor(t);
     var html = '<div class="gc-relay-strip" data-stage="' + stage + '" aria-label="릴레이 ' + stage + '단계 진행 중">';
-    RELAY_STAGES.forEach(function (name, i) {
+    steps.forEach(function (step, i) {
       var n = i + 1;
       var cls = done ? "is-done" : n < stage ? "is-done" : n === stage ? (failed ? "is-fail" : "is-now") : "";
-      html += '<span class="gc-relay-step ' + cls + '"><b>' + n + '</b>' + esc(name) + '</span>';
-      if (n < RELAY_STAGES.length) html += '<i class="gc-relay-arrow" aria-hidden="true">→</i>';
+      html += '<span class="gc-relay-step ' + cls + '"><b>' + n + '</b>' + esc(step.name) + '</span>';
+      if (n < steps.length) html += '<i class="gc-relay-arrow" aria-hidden="true">→</i>';
     });
     var owner = OWNER_META[taskOwnerKey(t)] || OWNER_META.jarvis;
     html += '<span class="gc-relay-owner ' + (done ? "done" : failed ? "failed" : "") + '">' +
-      (done ? "✅ 3단계 완료" : failed ? "⚠️ " + stage + "단계 실패" : "⏳ 현재 담당 " + owner.emoji + " " + esc(owner.name)) + '</span></div>';
+      (done ? "✅ " + steps.length + "단계 완료" : failed ? "⚠️ " + stage + "단계 실패" : "⏳ 현재 담당 " + owner.emoji + " " + esc(owner.name)) + '</span></div>';
     return html;
   }
 
@@ -5183,20 +5230,45 @@
     return html + '</section>';
   }
 
+  /* 방마다 다른 빈 상태 — 지금 방에서 무엇을 할 수 있는지 한 줄로 알려 준다. */
+  var GC_ROOM_EMPTY = {
+    chat: { icon: "🤖", title: "자비스와의 대화가 비어 있습니다.", body: "아래에 일을 적으면 작업함에 등록되고, 자비스가 처리한 답변이 이 방으로 돌아옵니다." },
+    uwon: { icon: "🩷", title: "우현과의 대화가 비어 있습니다.", body: "우현피클에게 맡길 일을 적어 주세요. 작업함에 [우현피클] 접두사로 들어가고 우현피클이 처리합니다." },
+    servant: { icon: "🕵️", title: "서브봇과의 대화가 비어 있습니다.", body: "자료조사·탐색을 적어 주세요. 서브폰의 5분 워커가 [서브봇] 행을 집어 처리합니다." },
+    agents: { icon: "🔄", title: "아직 릴레이가 없습니다.", body: "새 주제를 보내면 작업함에 Room=relay 로 접수되고 우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종 정리 순서로 이어집니다." },
+    obsidian: { icon: "📚", title: "옵시디언 검색방", body: "볼트에 쌓인 노트에서 바로 찾아 답합니다." }
+  };
   function gcEmptyHTML() {
-    return '<div class="gc-empty"><div class="gc-empty-icon">🥒</div><strong>피클 비서실이 대기 중입니다.</strong>' +
-      '<p>아래 입력창에서 <b>🤖 자비스</b>·<b>🩷 우현피클</b>·<b>🕵️ 서브봇</b>을 부르면 작업함에 등록되고, 답변이 이 대화로 돌아옵니다.</p>' +
-      '<p><b>🔄 3대장 릴레이</b>를 고르면 서브봇이 먼저 조사하고 우현피클이 검토한 뒤 자비스가 마무리하는 3단계 바통터치가 시작됩니다.</p>' +
-      '<p><b>🧠 비서실 브레인</b>을 고르면 담당 비서들이 서로 반박·보완한 뒤 🥒 피클이 최종 결론을 냅니다. (<code>@전원</code>으로 전체회의)</p>' +
+    var meta = GC_ROOM_EMPTY[gcTab] || GC_ROOM_EMPTY.chat;
+    return '<div class="gc-empty"><div class="gc-empty-icon">' + esc(meta.icon) + '</div><strong>' + esc(meta.title) + '</strong>' +
+      '<p>' + esc(meta.body) + '</p>' +
       '<div class="gc-quick"><span>오늘 일정</span><span>증시 브리핑</span><span>블로그 조회수</span><span>광주 날씨</span></div></div>';
   }
 
-  /* 대화 피드 — 시트 작업(지시→답변)과 비서실 숙의를 시간순으로 합친다 */
+  /* 지금 방에 해당하는 작업함 행 — 1:1 방은 담당(kind)으로, 릴레이 방은 Room=relay/릴레이 표시로 가른다. */
+  function roomTaskKind() {
+    var meta = GC_ROOM_META[gcTab];
+    return meta ? meta.key : "";
+  }
+  function roomTasks() {
+    var kind = roomTaskKind();
+    if (!kind) return [];
+    if (kind === "relay") return relayTasks();
+    return tasks.filter(function (t) { return taskKind(t) === kind; });
+  }
+
+  /* 대화 피드 — 지금 방의 작업(지시→답변)만 시간순으로 보여 준다.
+     방을 바꿔도 다른 방의 기록은 섞이지 않는다. */
   function gcFeedHTML() {
+    var kind = roomTaskKind();
     var rows = [];
-    tasks.forEach(function (t) { if (taskStampMs(t) > gcClearedAt) rows.push({ ts: taskStampMs(t), seq: 1, html: gcTaskTurnHTML(t) }); });
-    pendingChat.forEach(function (p) { rows.push({ ts: p.at, seq: 2, html: gcPendingTurnHTML(p) }); });
-    workItems.forEach(function (it) { if (workStampMs(it) > gcClearedAt) rows.push({ ts: workStampMs(it), seq: 3, html: gcWorkTurnHTML(it) }); });
+    roomTasks().forEach(function (t) {
+      if (taskStampMs(t) > gcClearedAt) rows.push({ ts: taskStampMs(t), seq: 1, html: gcTaskTurnHTML(t) });
+    });
+    pendingChat.forEach(function (p) {
+      if (p.target !== kind) return;
+      rows.push({ ts: p.at, seq: 2, html: gcPendingTurnHTML(p) });
+    });
     if (!rows.length) return gcEmptyHTML();
     rows.sort(function (a, b) { return (a.ts - b.ts) || (a.seq - b.seq); });
     if (rows.length > 40) rows = rows.slice(-40);
@@ -5225,18 +5297,16 @@
   function gcBoardHTML() {
     var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (Number(b.Id) - Number(a.Id)); });
     if (!list.length) {
-      return emptyStateHTML("gc-board-empty", tasks.length ? "이 필터에 해당하는 작업이 없습니다." : "아직 작업함이 비어 있습니다. 왼쪽 대화창에서 지시를 보내 보세요.");
+      return emptyStateHTML("gc-board-empty", roomTasks().length ? "이 필터에 해당하는 작업이 없습니다." : "이 방에는 아직 작업 결과물이 없습니다. 왼쪽에 일을 적어 보내 보세요.");
     }
     return list.map(gcBoardCardHTML).join("");
   }
 
   function gcBoardFiltersHTML() {
-    var counts = { jarvis: 0, servant: 0, uwon: 0, relay: 0 }, done = 0;
-    tasks.forEach(function (t) {
-      counts[taskKind(t)] = (counts[taskKind(t)] || 0) + 1;
-      if (t.Status === "done") done++;
-    });
-    var defs = [["all", "📋 전체", tasks.length], ["jarvis", "🤖 자비스", counts.jarvis], ["servant", "🕵️ 서브봇", counts.servant], ["uwon", "🩷 우현피클", counts.uwon], ["relay", "🔄 3대장 릴레이", counts.relay], ["done", "✅ 완료", done]];
+    var list = roomTasks();
+    var open = list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; }).length;
+    var done = list.filter(function (t) { return t.Status === "done"; }).length;
+    var defs = [["all", "📋 전체", list.length], ["open", "⏳ 진행", open], ["done", "✅ 완료", done]];
     return defs.map(function (d) {
       var on = gcFilter === d[0];
       return '<button type="button" class="gc-filter' + (on ? " is-on" : "") + '" data-gc-filter="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + ' <b>' + esc(d[2]) + '</b></button>';
@@ -5294,9 +5364,11 @@
 
   /* 단계 표기는 한 곳(relayStage)에서 읽고, 여기서는 [2단계·담당자 같은 변형 표기까지만 넓혀 받는다(L-3). */
   function relayStageOf(t) {
+    /* Room=relay 개편 행은 relayStage 한 곳에서 읽는다(표기 없으면 담당으로 추정). */
+    if (String((t && t.Room) || "") === RELAY_ROOM) return relayStage(t);
     var s = String((t && t.Task) || "");
-    if (/릴레이\s*[1-3]\s*단계/.test(s)) return relayStage(t);
-    var m = s.match(/\[\s*([123])단계/);
+    if (/릴레이\s*[1-4]\s*단계/.test(s)) return relayStage(t);
+    var m = s.match(/\[\s*([1-4])단계/);
     if (m) return Number(m[1]);
     if (s.indexOf(PARTNER_TAG) === 0) return 2;
     if (s.indexOf("[서브봇]") === 0) return 1;
@@ -5306,7 +5378,7 @@
     return 1;
   }
 
-  /* 진행 중이면 지금 바통을 쥔 단계(1~3), 끝났으면 0. */
+  /* 진행 중이면 지금 바통을 쥔 단계(1~4), 끝났으면 0. */
   function relayLiveStage(t) {
     var st = String((t && t.Status) || "pending");
     if (st === "done" || st === "failed") return 0;
@@ -5329,7 +5401,7 @@
     var marks = [], m;
     while ((m = re.exec(raw))) {
       var stage = Number(m[1]);
-      if (stage < 1 || stage > 3) continue;
+      if (stage < 1 || stage > 4) continue;
       marks.push({ stage: stage, start: m.index, bodyStart: re.lastIndex });
     }
     if (!marks.length) {
@@ -5368,8 +5440,9 @@
   function relayPipelineHTML() {
     var latest = relayActiveTask();
     var hold = latest ? relayLiveStage(latest) : 0;
-    var html = '<div class="gc-agent-pipe" id="gc-agent-pipe" role="list" aria-label="피클 3대장 릴레이 진행">';
-    RELAY_STEPS.forEach(function (a, i) {
+    var steps = latest ? relayStepsFor(latest) : RELAY_STEPS;
+    var html = '<div class="gc-agent-pipe" id="gc-agent-pipe" role="list" aria-label="릴레이 진행">';
+    steps.forEach(function (a, i) {
       if (i) html += '<span class="gc-pipe-arrow" aria-hidden="true">→</span>';
       var cls = hold === a.stage ? " is-hold" : (hold > a.stage ? " is-past" : "");
       html += '<div class="gc-pipe-step' + cls + '" role="listitem" data-pipe-agent="' + esc(a.key) + '">' +
@@ -5380,8 +5453,8 @@
     html += '</div>';
     if (latest) {
       html += '<p class="gc-pipe-note">최근 릴레이 · <b>' + esc(relayDisplayTitle(latest)) + '</b> — ' +
-        esc(RELAY_STEPS[hold - 1] ? RELAY_STEPS[hold - 1].name : "명왕서브봇") +
-        esc(subject(RELAY_STEPS[hold - 1] ? RELAY_STEPS[hold - 1].name : "명왕서브봇")) + ' 진행 중</p>';
+        esc(steps[hold - 1] ? steps[hold - 1].name : "우현피클") +
+        esc(subject(steps[hold - 1] ? steps[hold - 1].name : "우현피클")) + ' 진행 중</p>';
     } else {
       html += '<p class="gc-pipe-note muted">진행 중인 릴레이가 없습니다. 아래에서 새 릴레이를 시작해 보세요.</p>';
     }
@@ -5430,7 +5503,7 @@
       '<span class="gc-relay-time">' + esc(fmtTaskTime(t.UpdatedAt || t.CreatedAt, true)) + '</span>' + headActs + '</div>';
     html += '<div class="gc-relay-user"><span class="gc-relay-face" aria-hidden="true">👤</span>' +
       '<div class="gc-relay-user-bubble"><span class="gc-relay-user-tag">지시</span>' + esc(relayDisplayTitle(t)) + '</div></div>';
-    RELAY_STEPS.forEach(function (a) { html += relayTurnHTML(t, a, parts); });
+    relayStepsFor(t).forEach(function (a) { html += relayTurnHTML(t, a, parts); });
     return html + '</section>';
   }
 
@@ -5443,9 +5516,9 @@
   }
 
   function relayEmptyHTML() {
-    return '<div class="gc-agents-empty"><div class="gc-empty-icon">🤝</div>' +
-      '<strong>아직 3대장 릴레이가 없습니다.</strong>' +
-      '<p>🍊 명왕서브봇이 조사하고 → 🩷 우현피클이 검토하고 → 🤖 자비스가 마감합니다. 아래 예시를 눌러 시작해 보세요.</p>' +
+    return '<div class="gc-agents-empty"><div class="gc-empty-icon">🔄</div>' +
+      '<strong>아직 릴레이가 없습니다.</strong>' +
+      '<p>새 주제를 보내면 작업함에 <b>Room=relay</b> 로 접수되어 🩷 우현 초안 → 🤖 자비스 팩트체크 → 🕵️ 서브봇 예외·실전팁 → 🤖 자비스 최종 정리 순서로 이어집니다. 아래 예시를 눌러 시작해 보세요.</p>' +
       '<div class="gc-relay-examples">' + RELAY_EXAMPLES.map(function (ex) {
         return '<button type="button" class="gc-relay-example" data-gc-relay-example="' + esc(ex) + '">💡 ' + esc(ex) + '</button>';
       }).join("") + '</div></div>';
@@ -5470,47 +5543,21 @@
     }).join("");
   }
 
-  function relayTargetsHTML() {
-    var defs = [["relay", "🤝 3대장 릴레이"], ["subbot", "🍊 서브봇"], ["uwon", "🩷 우현피클"], ["jarvis", "🤖 자비스"]];
-    return defs.map(function (d) {
-      var on = gcRelayTarget === d[0];
-      return '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-relay-target="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + '</button>';
-    }).join("");
-  }
-
   function agentsHTML() {
     var html = '<section class="gc-agents-col" aria-label="피클 3대장 에이전트 채팅방">';
-    html += '<div class="gc-agents-head"><div class="gc-agents-title"><h3>🤝 에이전트 채팅방</h3>' +
-      '<p>피클 3대장 릴레이 · 서브봇 조사 → 우현피클 검토 → 자비스 마감</p></div></div>';
+    html += '<div class="gc-agents-head"><div class="gc-agents-title"><h3>🔄 릴레이 채팅방</h3>' +
+      '<p>Room=relay 접수 → 우현 초안 → 자비스 팩트체크 → 서브봇 예외·실전팁 → 자비스 최종 정리</p></div></div>';
     html += '<div class="gc-agents-pipe-wrap" id="gc-agent-pipe-wrap">' + relayPipelineHTML() + '</div>';
     html += '<div class="gc-agents-bar"><div class="gc-agent-scopes" id="gc-agent-scopes" role="group" aria-label="작업 범위">' + agentScopeButtonsHTML() + '</div>' +
       '<span class="gc-agents-total" id="gc-agents-total">' + agentScopedTasks().length + '건</span></div>';
     html += '<div class="gc-agents-feed" id="gc-agents-feed">' + agentsFeedHTML() + '</div>';
-    html += '<div class="gc-agents-composer"><div class="gc-targets" role="group" aria-label="릴레이 시작 대상">' + relayTargetsHTML() + '</div>' +
+    html += '<div class="gc-agents-composer">' +
       '<form class="gc-input-row" id="gc-agents-form" autocomplete="off">' +
-      '<label class="sr" for="gc-agent-input">에이전트에게 보낼 지시</label>' +
-      '<textarea id="gc-agent-input" rows="1" maxlength="1000" placeholder="🤝 3대장에게 맡길 일을 적어 주세요. 예: 광주 주말 코스 조사해서 일정표로 정리해줘"></textarea>' +
-      '<button type="submit" id="gc-agents-send">전달</button></form>' +
-      '<p class="gc-hint" id="gc-agents-hint">' + esc(RELAY_TARGET_HINT[gcRelayTarget] || RELAY_TARGET_HINT.relay) + '</p></div>';
+      '<label class="sr" for="gc-agent-input">릴레이로 맡길 새 주제</label>' +
+      '<textarea id="gc-agent-input" rows="1" maxlength="1000" placeholder="🔄 새 주제를 적어 주세요. 예: 광주 주말 코스 조사해서 일정표로 정리해줘"></textarea>' +
+      '<button type="submit" id="gc-agents-send">릴레이 시작</button></form>' +
+      '<p class="gc-hint" id="gc-agents-hint">' + esc(RELAY_HINT) + '</p></div>';
     return html + '</section>';
-  }
-
-  function paintRelayTargetUI() {
-    var btns = document.querySelectorAll("[data-gc-relay-target]");
-    for (var i = 0; i < btns.length; i++) {
-      var on = btns[i].getAttribute("data-gc-relay-target") === gcRelayTarget;
-      btns[i].classList.toggle("is-on", on);
-      btns[i].setAttribute("aria-pressed", on ? "true" : "false");
-    }
-    var hint = document.getElementById("gc-agents-hint");
-    if (hint) hint.textContent = RELAY_TARGET_HINT[gcRelayTarget] || RELAY_TARGET_HINT.relay;
-    var field = document.getElementById("gc-agent-input");
-    if (field) {
-      field.placeholder = gcRelayTarget === "relay" ? "🤝 3대장에게 맡길 일을 적어 주세요. 예: 광주 주말 코스 조사해서 일정표로 정리해줘"
-        : gcRelayTarget === "subbot" ? "🍊 명왕서브봇에게 맡길 조사·자료 수집을 적어 주세요."
-        : gcRelayTarget === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
-        : "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.";
-    }
   }
 
   function bindAgentFeed(root) {
@@ -5520,8 +5567,6 @@
     for (var i = 0; i < exs.length; i++) {
       (function (b) {
         b.addEventListener("click", function () {
-          gcRelayTarget = "relay";
-          paintRelayTargetUI();
           var field = document.getElementById("gc-agent-input");
           if (field) {
             field.value = b.getAttribute("data-gc-relay-example") || "";
@@ -5538,33 +5583,36 @@
   function reconcileRelayPending() {
     relayPending = relayPending.filter(function (p) {
       if (p.failed) return Date.now() - p.at < 8000;
-      var hit = tasks.some(function (t) { return String(t.Task || "").indexOf(String(p.text).slice(0, 24)) >= 0; });
+      var hit = tasks.some(function (t) {
+        return String(t.Task || "").indexOf(String(p.text).slice(0, 24)) >= 0
+          && (String(t.Room || "") === RELAY_ROOM || isRelayMarked(t));
+      });
       return !hit && Date.now() - p.at < 180000;
     });
   }
 
+  /* 🔄 릴레이 시작 — 작업함에 `Room=relay` 행으로 접수한다.
+     작업함 C열(Room)이 relay 인 pending 행을 우현봇이 집어 1단계 초안을 쓴다.
+     (예전 `[릴레이 1단계: 서브봇→…]` 접두사 행은 옛 순서로 계속 읽는다.) */
   function gcRelaySend(raw) {
     var text = String(raw || "").trim();
     if (!text) return false;
-    var target = AGENT_ROOM_PREFIX.hasOwnProperty(gcRelayTarget) ? gcRelayTarget : "relay";
-    var item = { id: "gcr-" + Date.now() + "-" + Math.floor(Math.random() * 1000), text: text, target: target, at: Date.now(), failed: false };
+    var item = { id: "gcr-" + Date.now() + "-" + Math.floor(Math.random() * 1000), text: text, target: "relay", at: Date.now(), failed: false };
     relayPending.push(item);
     if (relayPending.length > 6) relayPending.shift();
     gcPaint();
     var feed = document.getElementById("gc-agents-feed");
     if (feed) feed.scrollTop = 0;
-    var label = target === "relay" ? "🤝 3대장 릴레이" : target === "subbot" ? "🍊 명왕서브봇" : target === "uwon" ? "🩷 우현피클" : "🤖 자비스";
-    /* 시트의 기존 제출 흐름 그대로 — 접두사가 담당자 배정 역할을 한다. */
-    postTask(AGENT_ROOM_PREFIX[target] + text, matchRule(text).room, function (ok) {
+    postTask(text, RELAY_ROOM, function (ok, payload) {
       if (!ok) {
         item.failed = true;
         addLive("릴레이 작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
-        pushToast("작업함 전송 실패 · 연결을 확인해 주세요");
+        pushToast("작업함 전송 실패 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증 확인)" : ""));
         gcPaint();
         return;
       }
-      addLive(label + " 작업함에 접수됨 (처리 대기 중)", "task");
-      pushToast(label + "에게 전달했어요 · 작업함에 접수되면 이 방에 표시됩니다");
+      addLive("🔄 릴레이 접수 · Room=relay (우현 초안 대기)", "task");
+      pushToast("🔄 릴레이를 시작했어요 · 우현 초안 → 자비스 → 서브봇 → 자비스 최종 순서로 이 방에 쌓입니다");
       loadTasks();
       setTimeout(function () { loadTasks(); }, 6000);
       setTimeout(function () { loadTasks(); }, 20000);
@@ -5721,34 +5769,43 @@
 
   function groupChatHTML() {
     var cfg = loadBrainCfg(), st = brainStatusSummary();
+    var room = GC_ROOM_META[gcTab] || GC_ROOM_META.chat;
     var html = '<div class="gc-shell" data-gc-tab="' + esc(gcTab) + '">';
-    html += '<div class="p-head gc-head gc-app-bar"><span class="p-avatar gc-room-avatar">🥒</span>' +
-      '<div class="p-title"><h2>피클 비서<span class="gc-live" aria-hidden="true"><i></i>LIVE</span></h2>' +
-      '<p>피클에게 직접 지시하고 답변받기 · 작업함 결과물 실시간 관제</p></div>' +
+    html += '<div class="p-head gc-head gc-app-bar"><span class="p-avatar gc-room-avatar">' + esc(room.emoji) + '</span>' +
+      '<div class="p-title"><h2>' + esc(room.name) + '<span class="gc-live" aria-hidden="true"><i></i>LIVE</span></h2>' +
+      '<p>' + esc(room.desc) + '</p></div>' +
       '<div class="gc-app-actions">' +
       '<button type="button" class="b-icon-btn" id="gc-refresh" title="작업함 새로고침" aria-label="작업함 새로고침">⟳</button>' +
       '<button type="button" class="b-icon-btn" id="b-clear-btn" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>' +
       '<button type="button" class="b-icon-btn" id="b-cfg-btn" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>' +
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
-      '<span class="gc-workflow"><span>안건 접수</span><i>→</i><span>비서 릴레이 토론</span><i>→</i><span>🥒 피클 최종 결재</span></span></div>';
+      '<span class="gc-workflow"><span>지시 접수</span><i>→</i><span>작업함 처리</span><i>→</i><span>이 방으로 답변</span></span></div>';
     html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN' + pinFieldHTML(cfg) + '</label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
-    html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 화면 전환">' +
-      '<button type="button" role="tab" class="gc-subtab' + (gcTab === "chat" ? " is-on" : "") + '" data-gc-tab-btn="chat" aria-selected="' + (gcTab === "chat" ? "true" : "false") + '">💬 피클 대화</button>' +
-      '<button type="button" role="tab" class="gc-subtab' + (gcTab === "board" ? " is-on" : "") + '" data-gc-tab-btn="board" aria-selected="' + (gcTab === "board" ? "true" : "false") + '">📋 작업함 결과물 <b id="gc-board-count">' + tasks.length + '</b></button>' +
-      '<button type="button" role="tab" class="gc-subtab' + (gcTab === "agents" ? " is-on" : "") + '" data-gc-tab-btn="agents" aria-selected="' + (gcTab === "agents" ? "true" : "false") + '">🤝 에이전트 채팅방 <b id="gc-agents-count">' + relayBadgeText() + '</b></button>' +
-      '<button type="button" role="tab" class="gc-subtab' + (gcTab === "obsidian" ? " is-on" : "") + '" data-gc-tab-btn="obsidian" aria-selected="' + (gcTab === "obsidian" ? "true" : "false") + '">📚 옵시디언 검색 <b id="gc-obs-tab-count">' + (obsTurns.length ? obsTurns.length : "") + '</b></button></div>';
+    html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 방 전환">';
+    GC_TAB_ORDER.forEach(function (tab) {
+      var meta = GC_ROOM_META[tab];
+      var badge = "";
+      if (tab === "chat" || tab === "uwon" || tab === "servant") {
+        var n = tasks.filter(function (t) { return taskKind(t) === meta.key; }).length;
+        badge = n ? '<b id="gc-' + esc(tab) + '-count">' + n + '</b>' : '';
+      } else if (tab === "agents") {
+        badge = '<b id="gc-agents-count">' + relayBadgeText() + '</b>';
+      } else {
+        badge = '<b id="gc-obs-tab-count">' + (obsTurns.length ? obsTurns.length : "") + '</b>';
+      }
+      var on = gcTab === tab;
+      html += '<button type="button" role="tab" class="gc-subtab' + (on ? " is-on" : "") + '" data-gc-tab-btn="' + esc(tab) +
+        '" aria-selected="' + (on ? "true" : "false") + '">' + esc(meta.emoji) + ' ' + esc(meta.name) + ' ' + badge + '</button>';
+    });
+    html += '</div>';
     html += '<div class="gc-split-layout">';
     html += '<section class="gc-chat-col" aria-label="피클 대화 피드">';
     html += '<div class="gc-feed" id="gc-feed"><div class="gc-thread-list" id="b-thread-wrap">' + gcFeedHTML() + '</div></div>';
     html += '<div class="gc-composer">';
-    html += '<div class="gc-targets" role="group" aria-label="지시 대상 선택">';
-    GC_TARGETS.forEach(function (d) {
-      var on = gcOwner === d[0];
-      html += '<button type="button" class="gc-target' + (on ? " is-on" : "") + '" data-gc-owner="' + esc(d[0]) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(d[1]) + '</button>';
-    });
-    html += '</div><form class="gc-input-row" id="gc-form" autocomplete="off">' +
-      '<label class="sr" for="gc-input">피클에게 보낼 메시지</label>' +
+    html += '<div class="gc-room-pill"><span aria-hidden="true">' + esc(room.emoji) + '</span>' + esc(room.name) + '에게 보내기</div>';
+    html += '<form class="gc-input-row" id="gc-form" autocomplete="off">' +
+      '<label class="sr" for="gc-input">' + esc(room.name) + '에게 보낼 메시지</label>' +
       '<textarea id="gc-input" rows="1" maxlength="1000" placeholder="' + esc(gcPlaceholder(gcOwner)) + '"></textarea>' +
       '<button type="submit" id="gc-send">전송</button></form>' +
       '<p class="gc-hint" id="gc-hint">' + esc(GC_OWNER_HINT[gcOwner] || GC_OWNER_HINT.jarvis) + '</p>' +
@@ -5756,7 +5813,7 @@
       GC_CHIPS.map(function (c) { return '<button type="button" class="gc-chip" data-gc-chip="' + esc(c) + '">' + esc(c) + '</button>'; }).join("") + '</div>';
     html += '</div></section>';
     html += '<section class="gc-board-col" aria-label="작업함 결과물">';
-    html += '<div class="gc-board-head"><h3>📋 작업함 결과물 <span id="gc-board-total">' + tasks.length + '</span></h3>' +
+    html += '<div class="gc-board-head"><h3>📋 ' + esc(room.name) + ' 작업 결과물 <span id="gc-board-total">' + roomTasks().length + '</span></h3>' +
       '<button type="button" class="gc-board-refresh" id="gc-board-refresh">⟳ 새로고침</button></div>';
     html += '<div class="gc-board-filters" id="gc-board-filters">' + gcBoardFiltersHTML() + '</div>';
     html += '<div class="gc-board-list" id="gc-board-list">' + gcBoardHTML() + '</div>';
@@ -5777,21 +5834,28 @@
     var boardBox = document.getElementById("gc-board-list");
     var keepBoardTop = boardBox ? boardBox.scrollTop : 0;
     var thread = document.getElementById("b-thread-wrap");
-    /* 피드에는 작업(숙의) 카드의 📋·🔥·💾 버튼도 함께 그려진다.
-       다시 그린 뒤 bindWorkButtons를 빠뜨리면 버튼이 눌러도 아무 반응이 없다. */
-    if (thread) { setHTML(thread, gcFeedHTML()); bindTaskRows(thread); bindWorkButtons(thread); }
+    if (thread) { setHTML(thread, gcFeedHTML()); bindTaskRows(thread); }
     var board = boardBox;
     if (board) { setHTML(board, gcBoardHTML()); bindTaskRows(board); }
     var filt = document.getElementById("gc-board-filters");
     if (filt) { setHTML(filt, gcBoardFiltersHTML()); bindGcFilterButtons(filt); }
     var st = document.getElementById("gc-status");
     if (st) setHTML(st, '<span class="live-dot"></span>' + esc(gcStatusText()));
-    var tot = document.getElementById("gc-board-total"), cnt = document.getElementById("gc-board-count");
-    if (tot) tot.textContent = tasks.length;
-    if (cnt) cnt.textContent = tasks.length;
+    var tot = document.getElementById("gc-board-total");
+    if (tot) tot.textContent = roomTasks().length;
+    /* 방 탭 배지 — 지금 방과 다른 방의 건수도 함께 갱신한다 */
+    GC_TAB_ORDER.forEach(function (tab) {
+      var el = document.getElementById("gc-" + tab + "-count");
+      if (!el) return;
+      if (tab === "agents") { el.textContent = relayBadgeText(); return; }
+      if (tab === "obsidian") { el.textContent = obsTurns.length ? String(obsTurns.length) : ""; return; }
+      var key = GC_ROOM_META[tab].key;
+      var n = tasks.filter(function (t) { return taskKind(t) === key; }).length;
+      el.textContent = String(n);
+    });
     var foot = document.getElementById("gc-board-foot");
     if (foot) foot.textContent = tasksFootText();
-    /* 🤝 에이전트 채팅방 — 파이프라인·피드·배지도 같은 시점에 갱신한다 */
+    /* 🔄 릴레이 채팅방 — 파이프라인·피드·배지도 같은 시점에 갱신한다 */
     var pipeWrap = document.getElementById("gc-agent-pipe-wrap");
     if (pipeWrap) setHTML(pipeWrap, relayPipelineHTML());
     var agentBox = document.getElementById("gc-agents-feed");
@@ -5810,11 +5874,7 @@
     }
     var agentTotal = document.getElementById("gc-agents-total");
     if (agentTotal) agentTotal.textContent = agentScopedTasks().length + "건";
-    var agentCount = document.getElementById("gc-agents-count");
-    if (agentCount) agentCount.textContent = relayBadgeText();
-    var obsTabCount = document.getElementById("gc-obs-tab-count");
-    if (obsTabCount) obsTabCount.textContent = obsTurns.length ? String(obsTurns.length) : "";
-    paintObsidianFeed();
+    if (gcTab === "obsidian") paintObsidianFeed();
     /* 다시 그리기 전 위치를 되살린다 — 위로 올려 읽는 중이면 그 자리를 지킨다 */
     if (board) board.scrollTop = keepBoardTop;
     if (feedBox) feedBox.scrollTop = near ? feedBox.scrollHeight : keepTop;
@@ -5844,38 +5904,30 @@
     paintGcOwnerUI();
   }
 
+  /* 방 전환 — 방마다 입력창·피드가 다르므로 패널을 다시 그리고, 초안은 방별로 기억한다. */
+  var gcDrafts = {};
+  function gcFieldId() { return gcTab === "agents" ? "gc-agent-input" : gcTab === "obsidian" ? "gc-obs-input" : "gc-input"; }
+  function rememberDraft() {
+    var el = document.getElementById(gcFieldId());
+    if (el) gcDrafts[gcTab] = el.value;
+  }
   function setGcTab(next) {
-    gcTab = next === "board" ? "board" : next === "agents" ? "agents" : next === "obsidian" ? "obsidian" : "chat";
-    var shell = document.querySelector(".gc-shell");
-    if (shell) shell.setAttribute("data-gc-tab", gcTab);
-    var tabs = document.querySelectorAll("[data-gc-tab-btn]");
-    for (var i = 0; i < tabs.length; i++) {
-      var on = tabs[i].getAttribute("data-gc-tab-btn") === gcTab;
-      tabs[i].classList.toggle("is-on", on);
-      tabs[i].setAttribute("aria-selected", on ? "true" : "false");
+    var target = GC_ROOM_META[next] ? next : "chat";
+    if (target === gcTab) return;
+    rememberDraft();
+    gcTab = target;
+    try { localStorage.setItem("jabis-office-gc-room-v1", gcTab); } catch (e) {}
+    var meta = GC_ROOM_META[gcTab];
+    if (meta && meta.key) setGcOwner(meta.key);
+    renderPanel();
+    var field = document.getElementById(gcFieldId());
+    if (field) {
+      field.value = gcDrafts[gcTab] || "";
+      if (!isMobile) field.focus();
+      gcAutoGrow(field);
     }
-    if (gcTab === "chat") {
-      var feedBox = document.getElementById("gc-feed");
-      if (feedBox) setTimeout(function () { feedBox.scrollTop = feedBox.scrollHeight; }, 20);
-      var field = document.getElementById("gc-input");
-      if (field) field.focus();
-      return;
-    }
-    if (gcTab === "agents") {
-      gcPaint();
-      var agentFeed = document.getElementById("gc-agents-feed");
-      if (agentFeed) setTimeout(function () { agentFeed.scrollTop = 0; }, 20);
-      var agentField = document.getElementById("gc-agent-input");
-      if (agentField && !isMobile) agentField.focus();
-      return;
-    }
-    if (gcTab === "obsidian") {
-      paintObsidianFeed();
-      var obsBox = document.getElementById("gc-obs-feed");
-      if (obsBox) setTimeout(function () { obsBox.scrollTop = obsBox.scrollHeight; }, 20);
-      var obsField = document.getElementById("gc-obs-input");
-      if (obsField && !isMobile) obsField.focus();
-    }
+    var feedBox = document.getElementById(gcTab === "agents" ? "gc-agents-feed" : gcTab === "obsidian" ? "gc-obs-feed" : "gc-feed");
+    if (feedBox) setTimeout(function () { feedBox.scrollTop = gcTab === "agents" ? 0 : feedBox.scrollHeight; }, 20);
   }
 
   function bindGcFilterButtons(root) {
@@ -5885,7 +5937,7 @@
       (function (el) {
         el.addEventListener("click", function () {
           var v = el.getAttribute("data-gc-filter");
-          gcFilter = (v === "jarvis" || v === "servant" || v === "uwon" || v === "relay" || v === "done") ? v : "all";
+          gcFilter = (v === "open" || v === "done") ? v : "all";
           gcPaint();
           blip(720, 0.04);
         });
@@ -6038,17 +6090,6 @@
       })(chips[i]);
     }
 
-    var pills = document.querySelectorAll("[data-gc-owner]");
-    for (var j = 0; j < pills.length; j++) {
-      (function (b) {
-        b.addEventListener("click", function () {
-          setGcOwner(b.getAttribute("data-gc-owner"));
-          if (field) field.focus();
-          blip(760, 0.04);
-        });
-      })(pills[j]);
-    }
-
     var tabs = document.querySelectorAll("[data-gc-tab-btn]");
     for (var k = 0; k < tabs.length; k++) {
       (function (b) {
@@ -6057,21 +6098,6 @@
           blip(700, 0.04);
         });
       })(tabs[k]);
-    }
-
-    /* 🤝 에이전트 채팅방 — 시작 대상·작업 범위·릴레이 지시 */
-    var relayTargets = document.querySelectorAll("[data-gc-relay-target]");
-    for (var rt = 0; rt < relayTargets.length; rt++) {
-      (function (b) {
-        b.addEventListener("click", function () {
-          var v = b.getAttribute("data-gc-relay-target");
-          if (AGENT_ROOM_PREFIX.hasOwnProperty(v)) gcRelayTarget = v;
-          paintRelayTargetUI();
-          var af = document.getElementById("gc-agent-input");
-          if (af && !isMobile) af.focus();
-          blip(760, 0.04);
-        });
-      })(relayTargets[rt]);
     }
 
     var relayScopes = document.querySelectorAll("[data-gc-agent-scope]");
@@ -6554,11 +6580,6 @@
       }
     }
     if (cmdOwnerHint) cmdOwnerHint.textContent = OWNER_HINT[taskOwner] || OWNER_HINT.jarvis;
-    /* 피클 대화 입력창의 대상 토글도 같이 맞춘다(브레인을 고른 상태는 건드리지 않는다) */
-    if (gcOwner !== taskOwner) {
-      gcOwner = taskOwner;
-      paintGcOwnerUI();
-    }
     if (input) {
       input.placeholder = taskOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
         : taskOwner === "servant" ? "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요."
