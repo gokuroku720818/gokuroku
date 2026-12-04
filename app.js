@@ -409,11 +409,9 @@
 
   /* ===================== 1. 지도 · 격자 ===================== */
 
+  /* 방은 대표실 하나만 남긴다 — 피클 대화의 5개 방은 별도 화면(gc-shell)이 맡는다. */
   var MAP = {
-    ceo: { name: "① 대표실", cols: [1, 16], rows: [1, 9], floor: "wood", accent: "#8fd3ff" },
-    research: { name: "② 리서치·자료조사실", cols: [18, 34], rows: [1, 9], floor: "cool", accent: "#6fe3c0" },
-    comms: { name: "③ 일정·통신실", cols: [1, 14], rows: [14, 22], floor: "check", accent: "#ffd166" },
-    lounge: { name: "④ 휴게실", cols: [16, 34], rows: [14, 22], floor: "warm", accent: "#ff9ec7" }
+    ceo: { name: "① 대표실", cols: [1, 16], rows: [1, 9], floor: "wood", accent: "#8fd3ff" }
   };
   var CORRIDOR = { cols: [1, 34], rows: [11, 12] };
   var DOORS = [[8, 10], [9, 10], [25, 10], [26, 10], [6, 13], [7, 13], [24, 13], [25, 13]];
@@ -1351,16 +1349,11 @@
   /* ===================== 4. 캐릭터 ===================== */
 
   var PAL = {
-    jarvis: { look: "jarvis", skin: "#ffe2c6", hair: "#8fdcff", hair2: "#4aa8e0", shirt: "#2f6f9e", shirt2: "#22536f", pants: "#26415a", shoe: "#16212e", accent: "#8fdcff", accent2: "#4aa8e0", phase: 0.0 },
-    research: { look: "research", skin: "#f6d9bb", hair: "#333f52", hair2: "#232c3c", shirt: "#2f9d84", shirt2: "#227a66", pants: "#2a3b46", shoe: "#1a252f", accent: "#6fe3c0", accent2: "#2f9d84", phase: 1.3 },
-    comms: { look: "comms", skin: "#f3d3ae", hair: "#5d3c22", hair2: "#432a17", shirt: "#c98b2e", shirt2: "#a06c1f", pants: "#3b3126", shoe: "#241c16", accent: "#ffd166", accent2: "#c98b2e", phase: 2.4 },
-    care: { look: "care", skin: "#fbdcc1", hair: "#e2779f", hair2: "#c75c86", shirt: "#b3607f", shirt2: "#8f4a66", pants: "#3a2a33", shoe: "#2a1d24", accent: "#ffb0c8", accent2: "#e2779f", phase: 3.6 },
-    gemini: { look: "gemini", skin: "#ffe4cc", hair: "#7aa2ff", hair2: "#4f74e8", shirt: "#3b5bdb", shirt2: "#2b44a8", pants: "#23304d", shoe: "#141d30", accent: "#9ad8ff", accent2: "#7aa2ff", phase: 4.5 },
-    groq: { look: "groq", skin: "#f8d8bc", hair: "#ff9248", hair2: "#d96b27", shirt: "#2b3648", shirt2: "#1d2533", pants: "#202836", shoe: "#121822", accent: "#ff9248", accent2: "#e2432b", phase: 5.2 },
-    claude: { look: "claude", skin: "#f7dcc2", hair: "#7a4b33", hair2: "#4f2f20", shirt: "#b8663f", shirt2: "#8f4a2c", pants: "#4a352a", shoe: "#2a1c14", accent: "#f0a273", accent2: "#c46a3a", phase: 6.1 },
-    chatgpt: { look: "chatgpt", skin: "#f3d7b8", hair: "#1f3a32", hair2: "#12241f", shirt: "#0f6b4f", shirt2: "#0a4c38", pants: "#1d2f2a", shoe: "#0f1a17", accent: "#3ddc97", accent2: "#0f8a63", phase: 7.4 }
+    jarvis: { look: "jarvis", skin: "#ffe2c6", hair: "#8fdcff", hair2: "#4aa8e0", shirt: "#2f6f9e", shirt2: "#22536f", pants: "#26415a", shoe: "#16212e", accent: "#8fdcff", accent2: "#4aa8e0", phase: 0.0 }
   };
 
+  /* 픽셀 오피스에는 피클(자비스) 한 명만 둔다. 제미나이·그록·클로드·챗GPT 등
+     외부 모델 캐릭터와 리서치/일정/케어 부서는 2026-12-04 정리로 제거했다. */
   var AGENTS = [
     {
       id: "jarvis", name: "자비스", role: "비서실장 · 총괄", room: "ceo",
@@ -1368,57 +1361,6 @@
       bubbles: ["🫡 보고 대기", "📋 지시 정리", "📊 보고 취합"],
       wander: [{ c: 4, r: 7 }, { c: 12, r: 8 }, { c: 8, r: 11 }, { c: 20, r: 11 }, { c: 24, r: 7 }],
       pal: PAL.jarvis
-    },
-    {
-      id: "research", name: "리서치 비서", role: "자료조사 · 증시/콘텐츠", room: "research",
-      seat: { x: 352, y: 66 }, approach: { c: 22, r: 3 }, spawn: { c: 22, r: 7 },
-      bubbles: ["💻 조사중", "📝 문서작성", "📈 지표 확인"],
-      wander: [{ c: 20, r: 8 }, { c: 28, r: 7 }, { c: 31, r: 11 }, { c: 22, r: 2 }, { c: 31, r: 2 }],
-      pal: PAL.research
-    },
-    {
-      id: "comms", name: "일정 비서", role: "일정·통신 · 행정", room: "comms",
-      seat: { x: 88, y: 290 }, approach: { c: 5, r: 17 }, spawn: { c: 5, r: 20 },
-      bubbles: ["📅 일정정리", "☎ 통신 확인", "🗂 행정 서류"],
-      wander: [{ c: 3, r: 17 }, { c: 11, r: 17 }, { c: 9, r: 21 }, { c: 12, r: 14 }, { c: 12, r: 11 }],
-      pal: PAL.comms
-    },
-    {
-      id: "care", name: "케어 비서", role: "지원·케어 · 백업", room: "lounge",
-      seat: { x: 536, y: 296 }, approach: { c: 33, r: 18 }, spawn: { c: 33, r: 20 },
-      seatType: "rest",
-      bubbles: ["☕ 휴식중", "🎧 충전 중", "🌿 숨 고르기"],
-      wander: [{ c: 21, r: 18 }, { c: 26, r: 21 }, { c: 31, r: 20 }, { c: 33, r: 14 }, { c: 20, r: 11 }],
-      pal: PAL.care
-    },
-    {
-      id: "gemini", name: "제미나이 Pro", role: "수석 전략·구조 고문 (8K 추론)", room: "research",
-      seat: { x: 464, y: 66 }, approach: { c: 29, r: 3 }, spawn: { c: 27, r: 7 },
-      bubbles: ["💎 분석 대기", "🧠 가설 구상", "✨ 질문 환영"],
-      wander: [{ c: 27, r: 7 }, { c: 28, r: 6 }, { c: 20, r: 11 }, { c: 29, r: 2 }],
-      pal: PAL.gemini
-    },
-    {
-      id: "groq", name: "그록 120B", role: "레드팀·실전 검증 고문 (High)", room: "lounge",
-      seat: { x: 428, y: 276 }, approach: { c: 26, r: 17 }, spawn: { c: 25, r: 17 },
-      seatType: "rest",
-      bubbles: ["⚡ 반박 장전", "🔍 팩트 검증", "🎯 Crux 탐색"],
-      wander: [{ c: 26, r: 17 }, { c: 21, r: 18 }, { c: 28, r: 7 }, { c: 24, r: 11 }],
-      pal: PAL.groq
-    },
-    {
-      id: "claude", name: "클로드", role: "전제·윤리·장기 리스크 고문", room: "research",
-      seat: { x: 520, y: 66 }, approach: { c: 32, r: 3 }, spawn: { c: 32, r: 9 },
-      bubbles: ["📐 전제 검토", "🖋 구조 노트", "⚖ 장기 리스크"],
-      wander: [{ c: 32, r: 3 }, { c: 30, r: 9 }, { c: 27, r: 9 }, { c: 24, r: 8 }, { c: 34, r: 2 }],
-      pal: PAL.claude
-    },
-    {
-      id: "chatgpt", name: "챗GPT", role: "균형 비교·실행 정리 고문", room: "lounge",
-      seat: { x: 328, y: 242 }, approach: { c: 20, r: 14 }, spawn: { c: 20, r: 18 },
-      bubbles: ["✅ 장단점 정리", "📋 실행 체크", "⚖ 균형 비교"],
-      wander: [{ c: 21, r: 14 }, { c: 24, r: 18 }, { c: 22, r: 17 }, { c: 20, r: 18 }, { c: 26, r: 16 }],
-      pal: PAL.chatgpt
     }
   ];
 
@@ -2129,7 +2071,7 @@
   /* ===================== 7. 상태 · 데이터 ===================== */
 
   var data = null;
-  var session = { ceo: [], research: [], comms: [], lounge: [] };
+  var session = { ceo: [] };
 
   function roomData(id) {
     if (!data || !data.rooms) return null;
@@ -2572,7 +2514,7 @@
     return tasks;
   }
 
-  var ROOM_LABEL = { ceo: "대표실", research: "리서치", comms: "일정·통신", lounge: "휴게실" };
+  var ROOM_LABEL = { ceo: "대표실" };
 
   function roomName(id) { return ROOM_LABEL[id] || (MAP[id] ? MAP[id].name : id || "대표실"); }
 
@@ -4731,12 +4673,6 @@
   });
 
   /* 모바일 하단 부서 상태 */
-  function shortRoomName(id) {
-    var r = roomData(id);
-    if (r && r.name) return r.name;
-    return MAP[id] ? MAP[id].name.replace(/^[①②③④]\s*/, "") : id;
-  }
-
   function buildMobileStatus() {
     var el = $("mstatus");
     if (!el) return;
@@ -4751,18 +4687,6 @@
       '<span class="ms-bubble">질문·업무 지시·답변</span>');
     el.appendChild(gc);
 
-    chars.forEach(function (ch) {
-      if (ch.id === "gemini" || ch.id === "groq" || ch.id === "claude" || ch.id === "chatgpt") return;
-      var b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("data-ms", "room");
-      b.setAttribute("data-room", ch.room);
-      setHTML(b, '<i style="background:' + esc(ch.pal.hair) + '"></i>' +
-        '<span class="ms-room">' + esc(shortRoomName(ch.room)) + "</span>" +
-        '<span class="ms-bubble" data-b="' + esc(ch.id) + '"></span>');
-      el.appendChild(b);
-    });
-
     /* 행 클릭은 목록 컨테이너에서 한 번만 받는다(4차 회의 A-2 가드).
        다시 그려도 리스너가 쌓이지 않고, 새로 만든 버튼도 그대로 동작한다. */
     if (!el.getAttribute("data-ms-bound")) {
@@ -4770,11 +4694,8 @@
       el.addEventListener("click", function (ev) {
         var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-ms]") : null;
         if (!btn || !el.contains(btn)) return;
-        var kind = btn.getAttribute("data-ms");
-        if (kind === "groupchat") {
+        if (btn.getAttribute("data-ms") === "groupchat") {
           openPanel({ type: "groupchat", id: "groupchat" });
-        } else {
-          openPanel({ type: "room", id: btn.getAttribute("data-room") });
         }
       });
     }
@@ -4970,7 +4891,7 @@
 
   /* ===================== 11.5 업무 서버 연결 상태 ===================== */
 
-  var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, geminiModel: "gemini-3.8-pro", groqModel: "openai/gpt-oss-120b (high)", msg: "연결 확인 중…" };
+  var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, msg: "연결 확인 중…" };
   var brainCfgOpen = false;
   function normalizeBrainApi(url) {
     var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
@@ -5082,8 +5003,6 @@
           ok: !!(j && j.ok),
           pinRequired: !!(j && j.pin_required),
           pinValid: j ? j.pin_valid !== false : true,
-          geminiModel: (j && j.gemini_model) || "gemini-3.8-pro",
-          groqModel: (j && j.groq_model) || "openai/gpt-oss-120b (high)",
           msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "업무 처리 서버 준비 완료") : "응답 이상"
         };
         if (sel && sel.type === "groupchat") gcPaint();
@@ -5134,20 +5053,6 @@
   var NOTICE_HEAD_RE = /^\(?\s*안내\s*[:：]/;
   var NOTICE_FALLBACK_RE = /모델이?\s*대신\s*응답|대신\s*응답했습니다/;
 
-  function noticeEngineName(notice) {
-    var tail = String(notice || "").split(/[→>]/).pop() || notice || "";
-    var m = tail.match(/openrouter|nemotron|cohere|command-a|cerebras|gemini|groq|제미나이|그록|코히어/i);
-    if (!m) return "";
-    var k = m[0].toLowerCase();
-    if (k === "nemotron") return "OpenRouter nemotron";
-    if (k === "openrouter") return "OpenRouter";
-    if (k === "cohere" || k === "command-a" || k === "코히어") return "Cohere";
-    if (k === "cerebras") return "Cerebras";
-    if (k === "gemini" || k === "제미나이") return "Gemini";
-    if (k === "groq" || k === "그록") return "Groq";
-    return m[0];
-  }
-
   function splitModelNotice(raw) {
     var src = String(raw == null ? "" : raw).replace(/\r\n/g, "\n");
     var notice = "";
@@ -5179,22 +5084,14 @@
       .replace(/[)\]]+$/, "")
       .trim();
 
-    return { text: body, notice: notice, model: noticeEngineName(notice) };
-  }
-
-  function modelLabelHTML(raw, fallbackLabel) {
-    var label = fallbackLabel || "";
-    var s = splitModelNotice(raw);
-    if (!s.notice || !s.model) return esc(label);
-    return esc(label) + ' <span class="b-model-alt">→ ' + esc(s.model) + "</span>";
+    return { text: body, notice: notice };
   }
 
   function brainBodyHTML(raw) {
     var s = splitModelNotice(raw);
     var html = s.text ? formatBrainText(s.text) : "";
     if (s.notice) {
-      var label = s.model ? ("대체 엔진 응답 · " + s.model) : "대체 엔진 응답";
-      html += '<div class="b-notice" title="' + esc(s.notice) + '">' + esc(label) + "</div>";
+      html += '<div class="b-notice" title="' + esc(s.notice) + '">대체 응답</div>';
     }
     return html || formatBrainText(raw);
   }
@@ -5205,17 +5102,6 @@
     if (brainStatus.pinRequired && !brainStatus.pinValid) return { dot: "idle", label: "접속 PIN 필요 · ⚙️ 설정에서 입력" };
     return { dot: "", label: "업무 서버 연결됨" };
   }
-
-  var BRAIN_MEMBERS = [
-    { id: "jarvis", name: "자비스", role: "비서실장", emoji: "🫡", color: "#69b9ed" },
-    { id: "research", name: "리서치", role: "자료 검증", emoji: "🔎", color: "#72c9b2" },
-    { id: "comms", name: "일정", role: "우선순위", emoji: "📅", color: "#d7ad68" },
-    { id: "care", name: "케어", role: "생활 지원", emoji: "☕", color: "#d99cbb" },
-    { id: "gemini", name: "제미나이", role: "전략 분석", emoji: "💎", color: "#7aa2ff" },
-    { id: "groq", name: "그록", role: "반론 검증", emoji: "⚡", color: "#ff9248" },
-    { id: "claude", name: "클로드", role: "전제·리스크", emoji: "🟠", color: "#cf987b" },
-    { id: "chatgpt", name: "챗GPT", role: "실행 정리", emoji: "🟢", color: "#54b99b" }
-  ];
 
   /* ── 시간 정렬 키 ──────────────────────────────────────────────
      시트 CreatedAt("2026-12-02 16:07:00", KST)과 로컬 작업 id(wk-<ms>)를

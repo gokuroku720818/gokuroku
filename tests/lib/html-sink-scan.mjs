@@ -40,7 +40,7 @@ const TEXT_HELPERS = new Set([
   "relayBadgeText", "relayStage", "agentScopedTasks", "ktTimeline", "hhmm",
 ]);
 /* 값이 상수 표에서 와도 되는 뿌리 이름 (리터럴로 정의되어 있는지 별도 검사) */
-const CONST_TABLES = ["OWNER_META", "BRAIN_MEMBERS", "ROOM_LABEL", "MAP", "RELAY_STEPS", "KT_TODO_TARGETS"];
+const CONST_TABLES = ["OWNER_META", "ROOM_LABEL", "MAP", "RELAY_STEPS", "KT_TODO_TARGETS"];
 
 /* ---------- DOM 쓰기 규칙표 (Round 6) ----------
    새 종류의 DOM 쓰기는 여기 한 줄만 늘린다. mode 가 검사 방식이다.

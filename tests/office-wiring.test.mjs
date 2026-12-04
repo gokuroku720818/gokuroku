@@ -42,11 +42,10 @@ test("모바일 부서 목록의 행 클릭은 컨테이너에서 한 번만 받
   assert.match(build, /closest\("button\[data-ms\]"\)/);
   assert.doesNotMatch(build, /\.addEventListener\("click", function \(\) \{ openPanel/,
     "행마다 클릭 핸들러를 새로 붙이면 다시 그릴 때마다 리스너가 쌓입니다");
-  assert.match(build, /setAttribute\("data-room", ch\.room\)/);
+  assert.doesNotMatch(build, /data-room/, "정리된 부서 방 버튼이 남아 있습니다");
   assert.match(build, /setAttribute\("data-ms", "groupchat"\)/);
   assert.match(build, /openPanel\(\{ type: "groupchat", id: "groupchat" \}\)/);
   assert.doesNotMatch(build, /data-ms", "brain|data-ms", "debate/);
-  assert.match(build, /openPanel\(\{ type: "room", id: btn\.getAttribute\("data-room"\) \}\)/);
 });
 
 test("작업함 폴링은 숨은 탭에서 요청을 보내지 않는다 (4차 C)", () => {
