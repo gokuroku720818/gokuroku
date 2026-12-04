@@ -44,9 +44,10 @@ test("대시보드 카드와 데이터 계약이 한 곳에 정의되어 있다"
   const load = bodyOf(app, "function loadObsidianInbox(");
   assert.match(load, /"\/api\/office\/dashboard"/);
   assert.match(load, /j\.found === true && j\.obsidianInbox/, "found·블록이 없으면 '기록 없음'으로 떨어진다");
-  assert.match(load, /oiCount\(box\.pendingCount\)/);
-  assert.match(load, /oiTitles\(box\.recentTitles\)/);
-  assert.match(load, /box\.lastCommittedAt/);
+  const apply = bodyOf(app, "function oiApply(");
+  assert.match(apply, /oiCount\(box\.pendingCount\)/);
+  assert.match(apply, /oiTitles\(box\.recentTitles\)/);
+  assert.match(apply, /oiLastAt\(box\.lastCommittedAt\)/);
 
   const titles = bodyOf(app, "function oiTitles(");
   assert.match(titles, /Array\.isArray\(raw\)/, "배열이 아니면 빈 목록");
@@ -68,6 +69,9 @@ test("대시보드 카드와 데이터 계약이 한 곳에 정의되어 있다"
   /* 현황(status.enc.json) 로드 실패 세션에서도 카드가 뜬다 — 잠금 해제 때 바로 부른다. */
   assert.match(bodyOf(app, "function startOffice("), /loadObsidianInbox\(false\)/);
   assert.match(bodyOf(app, "function paintDashboard("), /loadObsidianInbox\(false\)/);
+  /* 본폰이 status.enc.json 의 dashboard 안에 같은 블록을 실어 보내는 길도 읽는다. */
+  assert.match(bodyOf(app, "function applyStatusObsidianInbox("), /dash\.obsidianInbox \|\| dash\.obsidian_inbox/);
+  assert.match(bodyOf(app, "function paintDashboard("), /applyStatusObsidianInbox\(dash\)/);
   assert.match(css, /\.oi-list \.oi-title\{/);
   assert.match(css, /\.oi-list \.oi-empty\{/);
 });
@@ -234,6 +238,101 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+/* ── status.enc.json 경로(본폰이 현황에 함께 실어 보내는 경우) ───────── */
+
+import { pbkdf2Sync, randomBytes, createCipheriv } from "node:crypto";
+
+function encryptStatus(pass, payload) {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = pbkdf2Sync(pass, salt, 150000, 32, "sha256");
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter: 150000,
+    salt: salt.toString("base64"), iv: iv.toString("base64"),
+    ct: Buffer.concat([body, tag]).toString("base64")
+  };
+}
+
+test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬다", async () => {
+  const { server, url } = await startServer();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const envelope = encryptStatus("round32-status-pass", {
+    generatedAt: "2026-12-05T10:05:00+09:00",
+    dashboard: {
+      updatedAt: "2026-12-05 10:04",
+      openTasks: [],
+      obsidianInbox: {
+        pendingCount: 3,
+        lastCommittedAt: "2026-12-05T00:58:00+09:00",
+        recentTitles: ["빈돈이 산책", "약국 발주", "주하 준비물"],
+        totalCount: 3
+      }
+    }
+  });
+  try {
+    await page.route("**/data/status.enc.json*", route => route.fulfill({
+      status: 200, contentType: "application/json; charset=utf-8",
+      body: JSON.stringify(envelope)
+    }));
+    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname.endsWith("/api/office/status")) {
+        await route.fulfill({
+          status: 200, contentType: "application/json; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: "round32-status-pass" })
+        });
+        return;
+      }
+      if (pathname.endsWith("/api/office/dashboard")) {
+        /* 볼트 dashboard.json 은 아직 없다 — status 쪽 값이 덮이면 안 된다. */
+        await route.fulfill({
+          status: 200, contentType: "application/json; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: JSON.stringify({ ok: true, found: false, obsidianInbox: null })
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200, contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: false, error: "not_found" })
+      });
+    });
+    await page.route("https://script.google.com/**", route => route.fulfill({
+      status: 200, contentType: "application/javascript; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ ok: false, error: "unauthorized" })
+    }));
+    await page.route("https://accounts.google.com/**", route => route.fulfill({
+      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
+    }));
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => {
+      sessionStorage.setItem("jabis-office-google-session", "round32-oi-token");
+      sessionStorage.setItem("jabis-office-pass", "google-session");
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
+    await page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent.includes("대기 3건"));
+    assert.equal(await page.textContent("#dash-obsidian-tag"), "대기 3건");
+    assert.match(await page.textContent("#dash-obsidian-list"), /빈돈이 산책/);
+    assert.match(await page.textContent("#dash-obsidian-note"), /최근 커밋 12\/05 00:58/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
     await browser.close();
     await new Promise(resolve => server.close(resolve));
   }
