@@ -384,7 +384,7 @@ test("앱의 모든 데이터 href 는 safeUrl 을 거친다", () => {
 
 test("AI 답장·요약 본문은 mdToHTML/brainBodyHTML 로만 렌더링한다", () => {
   assert.match(app, /<div>' \+ mdToHTML\(s\.text\) \+ "<\/div><\/article>"/);
-  assert.match(app, /brainBodyHTML\(r\.text \|\| ""\)/);
+  assert.match(app, /brainBodyHTML\(t\.reply\.text \|\| ""\)/, "옵시디언 검색 답변" );
   assert.doesNotMatch(app, /setHTML\([^)]*,\s*r\.text\s*\)/, "LLM 답장을 그대로 HTML 로 넣으면 XSS");
   assert.doesNotMatch(app, /setHTML\([^)]*,\s*s\.text\s*\)/, "요약 본문을 그대로 HTML 로 넣으면 XSS");
 });

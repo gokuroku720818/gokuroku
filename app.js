@@ -207,7 +207,6 @@
       localStorage.removeItem(CACHE_KEY);
       localStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
-    if (Array.isArray(brainTurns)) brainTurns.length = 0;
   }
 
   /* 잠금이 풀렸고 이번 탭에 비밀번호가 있을 때만 바깥 요청을 보낸다. */
@@ -2382,7 +2381,7 @@
   var seenTaskState = {};
   var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
   var gcFilter = "all";     /* all | jarvis | uwon | done — 피클 대화 화면 작업함 보드 필터 */
-  var gcOwner = "jarvis";   /* jarvis | uwon | brain — 피클 대화 입력 대상 */
+  var gcOwner = "jarvis";   /* jarvis | servant | uwon | relay — 피클 대화 입력 대상 */
   var gcTab = "chat";       /* chat | board | agents — 피클 대화 서브 탭 */
   var gcAgentScope = "relay";   /* relay | all — 에이전트 채팅방에 보일 작업 범위 */
   var gcRelayTarget = "relay";  /* relay | subbot | uwon | jarvis — 릴레이 지시 시작 대상 */
@@ -4322,9 +4321,6 @@
     } else if (sel.type === "tasks") {
       setHTML(panelBody, tasksHTML());
       bindTaskFilters();
-    } else if (sel.type === "brain") {
-      setHTML(panelBody, brainHTML());
-      bindBrainPanelEvents();
     } else if (sel.type === "groupchat") {
       setHTML(panelBody, groupChatHTML());
       bindGroupChatEvents();
@@ -4335,11 +4331,11 @@
       setHTML(panelBody, roomHTML(sel.id));
     }
     bindTaskRows(panelBody);
-    /* 브레인 자문실만 대화 영역을 스크롤시키고 입력바를 아래에 고정한다(M-4) */
-    panelBody.classList.toggle("b-panel", sel.type === "brain" || sel.type === "kakao");
+    /* 카톡 화면만 대화 영역을 스크롤시키고 입력바를 아래에 고정한다(M-4) */
+    panelBody.classList.toggle("b-panel", sel.type === "kakao");
     var close = document.getElementById("p-close");
     if (close) close.addEventListener("click", function () { closePanel(); });
-    if (isMobile && sel.type !== "brain" && sel.type !== "groupchat" && sel.type !== "kakao") panel.scrollTop = 0;
+    if (isMobile && sel.type !== "groupchat" && sel.type !== "kakao") panel.scrollTop = 0;
   }
 
   var gcRedirecting = false;
@@ -4354,7 +4350,7 @@
     var opener = document.activeElement;
     panelOpener = opener && opener !== document.body && opener !== document.documentElement ? opener : null;
     sel = target;
-    panel.classList.toggle("brain-wide", !!(target && (target.type === "brain" || target.type === "groupchat")));
+    panel.classList.toggle("brain-wide", !!(target && target.type === "groupchat"));
     renderPanel();
     if (isMobile) {
       panel.hidden = false;
@@ -4499,8 +4495,6 @@
   document.querySelectorAll(".office-nav [data-screen]").forEach(function(b){b.addEventListener("click",function(){showScreen(b.getAttribute("data-screen"));blip(700,0.04);});});
     var dashTasksBtn = $("dash-tasks-btn");
   if (dashTasksBtn) dashTasksBtn.addEventListener("click", function () { openPanel({ type: "tasks", id: "tasks" }); loadTasks(); blip(740, 0.05); });
-  var dashBrainBtn = $("dash-brain-btn");
-  if (dashBrainBtn) dashBrainBtn.addEventListener("click", function () { openPanel({ type: "brain", id: "brain" }); pingBrainStatus(); blip(780, 0.05); });
 
   /* 작업함 패널 버튼 */
   var tasksBtn = $("tasks-btn");
@@ -4767,12 +4761,10 @@
     else goReport();
   }
 
-  /* ===================== 11.5 브레인 자문실 (제미나이 Pro × 그록 120B) ===================== */
+  /* ===================== 11.5 업무 서버 연결 상태 ===================== */
 
   var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, geminiModel: "gemini-3.8-pro", groqModel: "openai/gpt-oss-120b (high)", msg: "연결 확인 중…" };
   var brainCfgOpen = false;
-  var brainBusy = false;
-  var brainTurns = loadBrainHistory();
   var WORK_ITEMS_KEY = "pickle-office-work-items-v1";
   function loadWorkItems() {
     try { var rows = JSON.parse(localStorage.getItem(WORK_ITEMS_KEY) || "[]"); return Array.isArray(rows) ? rows.slice(-30) : []; }
@@ -4889,40 +4881,6 @@
     } catch (e) {}
   })();
 
-  function loadBrainHistory() {
-    try {
-      var raw = sessionStorage.getItem(BRAIN_HIST_KEY);
-      if (!raw) {
-        var legacy = localStorage.getItem(BRAIN_HIST_KEY);
-        if (legacy) {
-          sessionStorage.setItem(BRAIN_HIST_KEY, legacy);
-          raw = legacy;
-        }
-      }
-      localStorage.removeItem(BRAIN_HIST_KEY);
-      var arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr.slice(-20) : [];
-    } catch (e) { return []; }
-  }
-
-  function saveBrainHistory() {
-    try {
-      var trimmed = brainTurns.slice(-20).map(function (t) {
-        return {
-          id: t.id, time: t.time, question: t.question, mode: t.mode, round: t.round,
-          searchCount: t.searchCount || 0, obsidianCount: t.obsidianCount || 0,
-          gemini: t.gemini || "", geminiModel: t.geminiModel || "",
-          groq: t.groq || "", groqModel: t.groqModel || "",
-          replies: Array.isArray(t.replies) ? t.replies.slice(-8) : [], memberErrors: Array.isArray(t.memberErrors) ? t.memberErrors.slice(-8) : [],
-          crux: t.crux || "", actionTask: t.actionTask || "",
-          done: !!t.done, error: t.error || ""
-        };
-      });
-      sessionStorage.setItem(BRAIN_HIST_KEY, JSON.stringify(trimmed));
-      localStorage.removeItem(BRAIN_HIST_KEY);
-    } catch (e) {}
-  }
-
   function pingBrainStatus(cb) {
     var cfg = loadBrainCfg();
     var headers = {};
@@ -4939,7 +4897,7 @@
           groqModel: (j && j.groq_model) || "openai/gpt-oss-120b (high)",
           msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "업무 처리 서버 준비 완료") : "응답 이상"
         };
-        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
+        if (sel && sel.type === "groupchat") gcPaint();
         if (cb) cb(true, brainStatus);
       })
       .catch(function (err) {
@@ -4948,7 +4906,7 @@
         brainStatus.msg = (err && err.name === "AbortError")
           ? "서버 응답이 없습니다 · 잠시 뒤 다시 시도해 주세요"
           : "서버 깨우는 중이거나 오프라인";
-        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
+        if (sel && sel.type === "groupchat") gcPaint();
         if (cb) cb(false, brainStatus);
       });
   }
@@ -5054,9 +5012,9 @@
 
   function brainStatusSummary() {
     if (!brainStatus.checked) return { dot: "idle", label: "업무 서버 연결 확인 중…" };
-    if (!brainStatus.ok) return { dot: "idle", label: "브레인 서버 대기 중 (첫 호출 시 자동 기상)" };
+    if (!brainStatus.ok) return { dot: "idle", label: "업무 서버 대기 중 (첫 호출 시 자동 기상)" };
     if (brainStatus.pinRequired && !brainStatus.pinValid) return { dot: "idle", label: "접속 PIN 필요 · ⚙️ 설정에서 입력" };
-    return { dot: "", label: brainStatus.geminiModel + " × " + brainStatus.groqModel };
+    return { dot: "", label: "업무 서버 연결됨" };
   }
 
   var BRAIN_MEMBERS = [
@@ -5069,111 +5027,6 @@
     { id: "claude", name: "클로드", role: "전제·리스크", emoji: "🟠", color: "#cf987b" },
     { id: "chatgpt", name: "챗GPT", role: "실행 정리", emoji: "🟢", color: "#54b99b" }
   ];
-
-  function brainThreadHTML() {
-    var html = "";
-
-    if (!brainTurns.length) {
-      html += '<div class="b-empty-guide">';
-      html += "<strong>비서들이 대기 중입니다. 편하게 메시지를 남겨 주세요.</strong><br/>";
-      html += "자비스·리서치·일정·케어·제미나이·그록·클로드·챗GPT가 각자 담당 관점으로 답합니다.<br/>";
-      html += "답변은 개별 프로필과 말풍선으로 실시간 도착합니다.<br/><br/>";
-      html += "💡 업무를 시킬 때는 <code>@피클</code> 또는 <code>오늘 일정 정리해줘</code>처럼 입력하면 피클 비서실로 자동 연결됩니다.";
-      html += "</div>";
-    } else {
-      html += '<div class="b-thread" id="b-thread">';
-      brainTurns.forEach(function (t) {
-        html += '<div class="b-turn" data-turn="' + esc(t.id) + '">';
-        html += '<div class="b-user"><span class="b-user-meta">' + esc(t.time) + (t.round > 1 ? " · 🔥 심화 라운드 " + esc(t.round) : "") + "</span>" + esc(t.question) + "</div>";
-        if (t.searchCount > 0 || t.obsidianCount > 0) {
-          html += '<div class="b-badges">';
-          if (t.searchCount > 0) html += '<span class="b-badge">📰 실시간 웹·뉴스 ' + esc(t.searchCount) + "건</span>";
-          if (t.obsidianCount > 0) html += '<span class="b-badge">📚 내 옵시디언 노트 ' + esc(t.obsidianCount) + "건 참고</span>";
-          html += "</div>";
-        }
-
-        var replies = Array.isArray(t.replies) ? t.replies.slice() : [];
-        if (!replies.length) {
-          if (t.gemini) replies.push({ speaker: "gemini", name: "제미나이 Pro", role: "전략 분석", emoji: "💎", model: t.geminiModel, text: t.gemini });
-          if (t.groq) replies.push({ speaker: "groq", name: "그록 120B", role: "반론 검증", emoji: "⚡", model: t.groqModel, text: t.groq, crux: t.crux });
-        }
-        replies.forEach(function (r) {
-          var member = BRAIN_MEMBERS.find(function (m) { return m.id === r.speaker; }) || { id: "assistant", emoji: "🤖", color: "#8b9bb4", role: "비서" };
-          html += '<div class="b-card ' + esc(member.id) + '" style="align-self:flex-start;width:fit-content;max-width:94%;padding:9px 12px;border-radius:3px 13px 13px 13px;background:rgba(255,255,255,.055);border-left:3px solid ' + member.color + '"><div class="b-card-head"><span class="b-speaker">' + esc(r.emoji || member.emoji) + ' ' + esc(r.name || member.name || "비서") + '</span><span class="b-model">' + esc(r.model || r.provider || "") + '</span></div>';
-          html += '<div class="b-user-meta">' + esc(r.role || member.role) + '</div><div class="b-body">' + brainBodyHTML(r.text || "") + '</div>';
-          if (r.crux) html += '<div class="b-crux"><strong>🎯 핵심 갈림길</strong>' + esc(r.crux) + '</div>';
-          html += '</div>';
-        });
-        if (!t.done) {
-          BRAIN_MEMBERS.forEach(function (m) {
-            if (replies.some(function (r) { return r.speaker === m.id; })) return;
-            html += '<div class="b-card ' + esc(m.id) + '" style="align-self:flex-start;width:fit-content;max-width:94%;padding:9px 12px;border-radius:3px 13px 13px 13px;background:rgba(255,255,255,.035);border-left:3px solid ' + esc(m.color) + ';opacity:.72"><div class="b-card-head"><span class="b-speaker">' + esc(m.emoji) + ' ' + esc(m.name) + '</span><span class="b-model">' + esc(m.role) + '</span></div><div class="b-loading">메시지를 읽고 답변을 준비하고 있습니다…</div></div>';
-          });
-        }
-        (t.memberErrors || []).forEach(function (e) {
-          html += '<div class="b-card err"><span class="b-speaker">' + esc(e.name || e.speaker || "비서") + '</span><div class="b-body">' + esc(e.message || "응답을 받지 못했습니다.") + '</div></div>';
-        });
-
-        if (t.error) {
-          html += '<div class="b-card err">' + esc(t.error) + "</div>";
-        }
-
-        if (t.done && !t.error) {
-          html += '<div class="b-actions">';
-          html += '<button type="button" class="b-act" data-act="deeper" data-id="' + esc(t.id) + '"' + (brainBusy ? " disabled" : "") + ">🔥 한 라운드 더 설전!</button>";
-          html += '<button type="button" class="b-act pickle" data-act="pickle" data-id="' + esc(t.id) + '">📋 피클에게 지시</button>';
-          html += '<button type="button" class="b-act" data-act="obsidian" data-id="' + esc(t.id) + '">💾 옵시디언 저장</button>';
-          html += "</div>";
-        }
-        html += "</div>";
-      });
-      html += "</div>";
-    }
-    return html;
-  }
-
-  function brainHTML() {
-    var cfg = loadBrainCfg();
-    var st = brainStatusSummary();
-    var html = '<div class="p-head">';
-    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">🧠</span>';
-    html += '<div class="p-title"><h2>비서 단체 채팅방</h2><p>8명의 비서가 각자 답변 · 사용자 메시지에만 응답</p></div>';
-    html += '<div class="b-head-actions">';
-    html += '<button class="b-icon-btn" id="b-clear-btn" type="button" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>';
-    html += '<button class="b-icon-btn" id="b-cfg-btn" type="button" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>';
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += "</div></div>";
-    html += '<div class="p-state ' + (st.dot || "") + '" id="b-state"><span class="live-dot"></span>' + esc(st.label) + "</div>";
-    html += '<div class="b-roster" style="display:flex;gap:7px;overflow-x:auto;padding:9px 2px 5px;white-space:nowrap">';
-    BRAIN_MEMBERS.forEach(function (m) {
-      html += '<span title="' + esc(m.role) + '" style="display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid ' + esc(m.color) + '66;border-radius:999px;font-size:10px;flex:0 0 auto">' + esc(m.emoji) + ' ' + esc(m.name) + '</span>';
-    });
-    html += "</div>";
-
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + ">";
-    html += '<label>Render 브레인 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" placeholder="https://ai-debate-room-us.onrender.com" /></label>';
-    html += '<label>접속 PIN (서버에 OFFICE_ACCESS_PIN 설정 시)' + pinFieldHTML(cfg) + '</label>';
-    html += '<div class="b-cfg-row">';
-    html += '<button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button>';
-    html += '<button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button>';
-    html += "</div></div>";
-    html += '<div id="b-thread-wrap">' + brainThreadHTML() + "</div>";
-    /* M-4 — 이 패널에 입력창이 없어 어떤 질문도 보낼 수 없는 막다른 화면이었다.
-       askBrainDuo와 같은 스트림을 쓰는 입력바를 붙여 브레인 자문실을 완성한다. */
-    html += '<div class="gc-composer b-composer">';
-    html += '<form class="gc-input-row" id="b-form" autocomplete="off">';
-    html += '<label class="sr" for="b-input">비서들에게 물어볼 안건</label>';
-    html += '<textarea id="b-input" rows="1" maxlength="1000" placeholder="비서들에게 물어볼 안건을 적어 주세요. 예: 이번 주 블로그 발행 계획 점검해줘"></textarea>';
-    html += '<button type="submit" id="b-send"' + (brainBusy ? " disabled" : "") + ">질문</button></form>";
-    html += '<div class="gc-chips" role="group" aria-label="예시 질문">';
-    BRAIN_CHIPS.forEach(function (c) {
-      html += '<button type="button" class="gc-chip" data-b-chip="' + esc(c) + '">' + esc(c) + "</button>";
-    });
-    html += "</div>";
-    html += '<p class="gc-hint">검색·볼트 대조까지 포함해 20초 안팎 걸립니다 · 비서들은 먼저 말을 걸지 않습니다</p></div>';
-    html += '<p class="p-foot">일반 대화는 비서 채팅방, 업무 지시는 피클 작업함으로 연결됩니다.</p>';
-    return html;
-  }
 
   /* ── 시간 정렬 키 ──────────────────────────────────────────────
      시트 CreatedAt("2026-12-02 16:07:00", KST)과 로컬 작업 id(wk-<ms>)를
@@ -5402,20 +5255,17 @@
     servant: "🕵️ 서브봇 · 서브폰 피클이 자료조사·탐색을 맡습니다 (5분 워커가 집어 갑니다)",
     uwon: "🩷 우현피클 · 우현피클 작업함으로 전달합니다 (자비스는 처리하지 않아요)",
     relay: "🔄 3대장 릴레이 · 1단계 서브봇 → 2단계 우현피클 → 3단계 자비스가 바통을 이어받습니다",
-    brain: "🧠 비서실 브레인 · 8명 릴레이 토론 후 🥒 피클 최종 결재를 바로 받습니다"
   };
-  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"], ["brain", "🧠 비서실 브레인"]];
+  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"]];
   var GC_PLACEHOLDER = {
     jarvis: "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.",
     servant: "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요.",
     uwon: "🩷 우현피클에게 맡길 일을 적어 주세요.",
     relay: "🔄 3대장에게 맡길 일을 적어 주세요. 서브봇→우현피클→자비스 순서로 이어받습니다.",
-    brain: "🧠 비서실에 물어볼 안건을 적어 주세요."
   };
   function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
   /* 🧠 브레인 자문실 예시 질문 — 입력창을 비워 둔 채 막히지 않게 한다(M-4) */
-  var BRAIN_CHIPS = ["이번 주 블로그 발행 계획 점검해줘", "SK하이닉스 보유 관점 정리해줘", "이번 주 약국 운영에서 놓친 게 있을까?", "주말 가족 일정 우선순위 짜줘"];
 
   /* ── 🤝 피클 3대장 릴레이 채팅방 ───────────────────────────────
      작업함 시트의 한 행을 🍊 서브봇 → 🩷 우현피클 → 🤖 자비스의
@@ -5984,7 +5834,7 @@
   }
 
   function setGcOwner(next) {
-    if (next !== "jarvis" && next !== "servant" && next !== "uwon" && next !== "relay" && next !== "brain") return;
+    if (next !== "jarvis" && next !== "servant" && next !== "uwon" && next !== "relay") return;
     gcOwner = next;
     if (next === "jarvis" || next === "servant" || next === "uwon" || next === "relay") {
       taskOwner = next;
@@ -6055,10 +5905,6 @@
   function gcSendMessage(raw) {
     var text = String(raw || "").trim();
     if (!text) return;
-    if (gcOwner === "brain") {
-      askWork(text);
-      return;
-    }
     var kind = gcOwner;
     var meta = OWNER_META[kind] || OWNER_META.jarvis;
     var rule = matchRule(text);
@@ -6348,17 +6194,11 @@
       if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
     });
 
-    bindBrainActButtons(panelBody);
     bindWorkButtons(panelBody || panel);
     gcAutoGrow(field);
 
     var feedBox = document.getElementById("gc-feed");
     if (feedBox) setTimeout(function () { feedBox.scrollTop = feedBox.scrollHeight; }, 20);
-  }
-
-  function findTurnById(id) {
-    for (var i = 0; i < brainTurns.length; i++) if (brainTurns[i].id === id) return brainTurns[i];
-    return null;
   }
 
   function downloadMarkdownFile(filename, text) {
@@ -6447,45 +6287,6 @@
     setTimeout(function () { location.reload(); }, 1400);
   }
 
-  function saveRoundToObsidian(turn, btn) {
-    if (!turn) { return; }
-    if (btn && btn.getAttribute("data-busy") === "1") return;
-    if (btn) { btn.setAttribute("data-busy", "1"); btn.disabled = true; }
-    var entries = ["[오공 님] " + turn.question];
-    if (Array.isArray(turn.replies) && turn.replies.length) turn.replies.forEach(function (r) { entries.push("[" + (r.name || r.speaker) + "] " + (r.text || "")); });
-    else { if (turn.gemini) entries.push("[제미나이 Pro] " + turn.gemini); if (turn.groq) entries.push("[그록 120B] " + turn.groq + (turn.crux ? "\n핵심 쟁점: " + turn.crux : "")); }
-
-    pushToast("💾 옵시디언 00_Inbox에 보관 중…");
-    postObsidianSave({ topic: turn.question.slice(0, 60), entries: entries })
-      .then(function (j) { afterObsidianSave(j); })
-      .catch(function (err) {
-        pushToast("❌ 옵시디언 보관 실패 · " + String((err && err.message) || "네트워크 오류").slice(0, 120));
-      })
-      .finally(function () { if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; } });
-  }
-
-  function bindBrainActButtons(root) {
-    var acts = (root || panelBody).querySelectorAll("[data-act]");
-    for (var i = 0; i < acts.length; i++) {
-      (function (btn) {
-        btn.addEventListener("click", function () {
-          var act = btn.getAttribute("data-act");
-          var t = findTurnById(btn.getAttribute("data-id"));
-          if (!t) return;
-          if (act === "deeper") {
-            askBrainDuo(t.crux || t.question, { mode: "deeper", round: (t.round || 1) + 1, lastCrux: t.crux || "" });
-          } else if (act === "pickle") {
-            var taskCmd = t.actionTask || t.question;
-            issueCommand(taskCmd);
-            pushToast("📋 피클에게 업무 지시 완료: " + taskCmd.slice(0, 36));
-          } else if (act === "obsidian") {
-            saveRoundToObsidian(t, btn);
-          }
-        });
-      })(acts[i]);
-    }
-  }
-
   function bindWorkButtons(root) {
     var box = root || panelBody || panel;
     var saves = box.querySelectorAll("[data-work-save]");
@@ -6494,162 +6295,6 @@
     for (var j = 0; j < dispatches.length; j++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-dispatch")); if (it) { var cmd = it.actionTask || it.question; issueCommand(cmd); pushToast("📋 작업함 등록 요청: " + cmd.slice(0, 32)); } }); })(dispatches[j]);
     var deepers = box.querySelectorAll("[data-work-deeper]");
     for (var k = 0; k < deepers.length; k++) (function (b) { b.addEventListener("click", function () { var it = findWorkItem(b.getAttribute("data-work-deeper")); if (it) askWork(it.crux ? it.question + " (심화 쟁점: " + it.crux + ")" : it.question, { round: (it.round || 1) + 1 }); }); })(deepers[k]);
-  }
-
-  function refreshBrainPanel() {
-    if (!sel) return;
-    if (sel.type === "groupchat") { gcPaint(); return; }
-    if (sel.type !== "brain") return;
-    var wrap = document.getElementById("b-thread-wrap");
-    if (!wrap) { renderPanel(); return; }
-    var inner = panel.querySelector(".panel-inner") || panel;
-    var nearBottom = !inner || (inner.scrollHeight - inner.scrollTop - inner.clientHeight < 80);
-    var st = brainStatusSummary();
-    var stEl = document.getElementById("b-state");
-    if (stEl) {
-      stEl.className = "p-state " + (st.dot || "");
-      setHTML(stEl, '<span class="live-dot"></span>' + esc(st.label));
-    }
-    var cfgBox = document.getElementById("b-cfg-box");
-    if (cfgBox) cfgBox.hidden = !brainCfgOpen;
-    setHTML(wrap, brainThreadHTML());
-    bindBrainActButtons(wrap);
-    bindWorkButtons(wrap);
-    var brainSend = document.getElementById("b-send");
-    if (brainSend) brainSend.disabled = !!brainBusy;
-    if (nearBottom && inner) inner.scrollTop = inner.scrollHeight;
-  }
-
-  function bindBrainPanelEvents() {
-    /* 🧠 브레인 자문실 입력바 — Enter 전송, Shift+Enter 줄바꿈, 예시 칩 (M-4) */
-    var bForm = document.getElementById("b-form");
-    var bInput = document.getElementById("b-input");
-    if (bForm && bInput) {
-      bForm.addEventListener("submit", function (ev) {
-        ev.preventDefault();
-        var v = bInput.value;
-        if (!v.trim()) { bInput.focus(); return; }
-        bInput.value = "";
-        gcAutoGrow(bInput);
-        askBrainDuo(v);
-        blip(820, 0.05);
-      });
-      bInput.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
-          ev.preventDefault();
-          if (bInput.value.trim()) bForm.dispatchEvent(new Event("submit", { cancelable: true }));
-        }
-      });
-      bInput.addEventListener("input", function () { gcAutoGrow(bInput); });
-    }
-    var bChips = document.querySelectorAll("[data-b-chip]");
-    for (var bc = 0; bc < bChips.length; bc++) {
-      (function (b) {
-        b.addEventListener("click", function () {
-          askBrainDuo(b.getAttribute("data-b-chip"));
-          blip(820, 0.05);
-        });
-      })(bChips[bc]);
-    }
-
-    var cfgBtn = document.getElementById("b-cfg-btn");
-    if (cfgBtn) cfgBtn.addEventListener("click", function () {
-      brainCfgOpen = !brainCfgOpen;
-      var box = document.getElementById("b-cfg-box");
-      if (box) box.hidden = !brainCfgOpen;
-    });
-
-    var clearBtn = document.getElementById("b-clear-btn");
-    if (clearBtn) clearBtn.addEventListener("click", function () {
-      if (sel && sel.type === "groupchat") {
-        if (workBusy) { pushToast("업무 처리 중에는 기록을 비울 수 없습니다"); return; }
-        if (!armClearOrRun(clearBtn, "작업 기록을 비웁니다")) return;
-        workItems = []; saveWorkItems(); refreshBrainPanel(); pushToast("업무 기록을 비웠습니다."); return;
-      }
-      if (brainBusy) { pushToast("답변 작성 중에는 비울 수 없습니다"); return; }
-      if (!armClearOrRun(clearBtn, "브레인 대화 기록을 비웁니다")) return;
-      brainTurns = [];
-      saveBrainHistory();
-      refreshBrainPanel();
-      pushToast("🧹 브레인 대화 기록을 비웠습니다");
-    });
-
-    var saveCfgBtn = document.getElementById("b-cfg-save");
-    if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
-      var urlEl = document.getElementById("b-api-url");
-      var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
-      var nextPin = readPinFromForm();
-      saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
-      pushToast("연결 테스트 중…");
-      pingBrainStatus(function (ok, st) {
-        if (ok && st.pinValid) {
-          brainCfgOpen = false;
-          refreshBrainPanel();
-          pushToast("✅ 브레인 서버 연결 확인!");
-        } else if (ok && !st.pinValid) {
-          pushToast("⚠ PIN이 일치하지 않습니다");
-        } else {
-          pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
-        }
-      });
-    });
-
-    var resetCfgBtn = document.getElementById("b-cfg-reset");
-    if (resetCfgBtn) resetCfgBtn.addEventListener("click", function () {
-      var urlEl = document.getElementById("b-api-url");
-      if (urlEl) urlEl.value = DEFAULT_BRAIN_API;
-    });
-
-    bindBrainActButtons(panelBody);
-    bindWorkButtons(panelBody || panel);
-
-    var inner = panel.querySelector(".panel-inner");
-    if (inner && brainTurns.length) {
-      setTimeout(function () { inner.scrollTop = inner.scrollHeight; }, 20);
-    }
-  }
-
-  function animateBrainCharacters(phase) {
-    var gem = charById("gemini");
-    var groq = charById("groq");
-    if (phase === "start") {
-      if (gem) goSeat(gem, "💎 8K 추론 중…", 35000);
-      if (groq) {
-        var walkNow = function () {
-          var ok = walkToTile(groq, { c: 28, r: 6 }, function () {
-            groq.mode = "idle"; groq.dir = "up";
-            setBubble(groq, "👀 논리 감시 중", 35000);
-            groq.nextThink = nowMs() + 35000;
-          });
-          if (!ok) setBubble(groq, "👀 논리 감시 중", 35000);
-        };
-        if (groq.mode === "sit" || groq.mode === "stand") leaveSeat(groq, walkNow);
-        else walkNow();
-      }
-    } else if (phase === "gemini_done") {
-      if (gem) setBubble(gem, "✨ 가설 제시 완료!", 7000);
-      if (groq) setBubble(groq, "⚡ 숨은 전제 타격 중!", 30000);
-    } else if (phase === "done") {
-      if (groq) {
-        setBubble(groq, "🎯 Crux 도출 완료!", 8000);
-        groq.nextThink = nowMs() + 9000;
-      }
-      if (gem) gem.nextThink = nowMs() + 10000;
-    } else if (phase === "error") {
-      if (gem) setBubble(gem, "⚠ 연결 대기", 4000);
-      if (groq) setBubble(groq, "⚠ 연결 대기", 4000);
-    }
-  }
-
-  function buildHistoryForApi() {
-    var out = [];
-    brainTurns.slice(-4).forEach(function (t) {
-      if (!t.done || t.error) return;
-      out.push({ speaker: "오공 님", text: t.question });
-      if (Array.isArray(t.replies) && t.replies.length) t.replies.forEach(function (r) { out.push({ speaker: r.name || r.speaker, text: r.text || "" }); });
-      else { if (t.gemini) out.push({ speaker: "제미나이 Pro", text: t.gemini }); if (t.groq) out.push({ speaker: "그록 120B", text: t.groq }); }
-    });
-    return out.slice(-12);
   }
 
   function animateCouncil(phase, evt) {
@@ -6687,7 +6332,7 @@
     opts = opts || {};
     var cfg = loadBrainCfg(), item = {id:"wk-"+Date.now()+"-"+Math.floor(Math.random()*1000),time:hhmm(),question:q,round:opts.round||1,status:"running",agent:"피클",worker:"TF 소집 중",emoji:"🥒",role:"비서실 숙의",participants:[],messages:[],thinkingText:"비서실 담당 팀 소집 및 자료 확인 중…",result:"",verdictModel:"",crux:"",actionTask:"",review:"",searchCount:0,obsidianCount:0,error:""};
     workItems.push(item); workItems = workItems.slice(-30); saveWorkItems(); workBusy = true;
-    if (sel && sel.type === "groupchat") refreshBrainPanel(); else openPanel({type:"groupchat",id:"groupchat"});
+    if (sel && sel.type === "groupchat") gcPaint(); else openPanel({type:"groupchat",id:"groupchat"});
     addLive("안건 접수 · " + q.slice(0,32), "user");
     var baseUrl = cfg.apiUrl.replace(/\/+$/,""), headers = {"Content-Type":"application/json"}; officeAuthHeaders(headers);
     var history = workItems.slice(-7,-1).filter(function(x){return x.status==="done";}).map(function(x){return {speaker:"피클",text:x.question+"\n"+x.result.slice(0,1200)};});
@@ -6742,7 +6387,7 @@
       } else if (ev.type === "error") {
         item.status = "failed"; item.error = ev.message || "비서실 숙의 오류";
       }
-      if (sel && sel.type === "groupchat") refreshBrainPanel();
+      if (sel && sel.type === "groupchat") gcPaint();
     }
 
     function readNdjson(resp) {
@@ -6797,7 +6442,7 @@
         else item.error=err&&err.message?err.message:"업무 처리에 실패했습니다.";
         addLive("업무 실패 · "+item.error,"error");
       })
-      .finally(function(){stopWorkGuard();workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")refreshBrainPanel();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":(timedOut?"⏱ "+item.error:"업무 처리에 실패했습니다."));});
+      .finally(function(){stopWorkGuard();workBusy=false;if(item.status==="running")item.status="failed";saveWorkItems();if(sel&&sel.type==="groupchat")gcPaint();pushToast(item.status==="done"?"업무 처리가 완료됐습니다.":(timedOut?"⏱ "+item.error:"업무 처리에 실패했습니다."));});
   }
 
   function saveWorkToObsidian(id, btn) {
@@ -6821,7 +6466,7 @@
             item.obsidianUrl = res.html_url || "";
             item.obsidianAt = Date.now();
             saveWorkItems();
-            if (sel && sel.type === "groupchat") refreshBrainPanel();
+            if (sel && sel.type === "groupchat") gcPaint();
           }
         });
       })
@@ -6883,132 +6528,6 @@
       });
   }
 
-  function askBrainDuo(text, opts) {
-    var q = String(text || "").trim();
-    if (!q) return;
-    if (brainBusy) {
-      pushToast("🧠 브레인 듀오가 아직 답변을 작성 중입니다");
-      return;
-    }
-    opts = opts || {};
-    var roundNum = opts.round || 1;
-    var mode = opts.mode || "chat";
-    var turn = {
-      id: "bt-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
-      time: hhmm(),
-      question: q,
-      mode: mode,
-      round: roundNum,
-      searchCount: 0,
-      obsidianCount: 0,
-      gemini: "",
-      geminiModel: "",
-      replies: [],
-      memberErrors: [],
-      groq: "",
-      groqModel: "",
-      crux: "",
-      actionTask: "",
-      done: false,
-      error: "",
-      loadingText: "제1원리 추론 + 검색·볼트 대조 중…"
-    };
-
-    var historyPayload = buildHistoryForApi();
-    var newsContext=newsContextForQuestion(q), apiQuestion=newsContext?q+newsContext:q;
-    brainTurns.push(turn);
-    if (brainTurns.length > 20) brainTurns = brainTurns.slice(-20);
-    brainBusy = true;
-
-    if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
-    else openPanel({ type: "brain", id: "brain" });
-    addLive("브레인 질문 · " + q.slice(0, 32), "user");
-    animateBrainCharacters("start");
-    blip(840, 0.05);
-
-    var wakeTimer = setTimeout(function () {
-      if (!turn.gemini && !turn.error) {
-        turn.loadingText = "🔌 Render 브레인 서버 깨우는 중… (슬립 복구 시 20~30초 소요)";
-        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
-      }
-    }, 4500);
-
-    function handleEvent(evt) {
-      if (!evt || !evt.type) return;
-      if (evt.type === "context") {
-        turn.searchCount = evt.search_count || 0;
-        turn.obsidianCount = evt.obsidian_count || 0;
-      } else if (evt.type === "reply") {
-        turn.replies = turn.replies || [];
-        turn.replies.push({ speaker: evt.speaker, name: evt.name, role: evt.role, emoji: evt.emoji, provider: evt.provider, model: evt.model, text: evt.text || "", crux: evt.crux || "" });
-        if (evt.speaker === "gemini") { clearTimeout(wakeTimer);
-        turn.gemini = evt.text || "";
-        turn.geminiModel = evt.model || "gemini-3.8-pro";
-        animateBrainCharacters("gemini_done");
-        blip(740, 0.06);
-        }
-        if (evt.speaker === "groq") {
-        turn.groq = evt.text || "";
-        turn.groqModel = evt.model || "openai/gpt-oss-120b (high)";
-        turn.crux = evt.crux || "";
-        turn.actionTask = evt.action_task || "";
-        animateBrainCharacters("done");
-        blip(920, 0.08);
-        }
-      } else if (evt.type === "member_error") {
-        turn.memberErrors = turn.memberErrors || [];
-        turn.memberErrors.push({ speaker: evt.speaker, name: evt.name, message: evt.message });
-      } else if (evt.type === "done") {
-        turn.done = true;
-      } else if (evt.type === "error") {
-        turn.error = evt.message || "브레인 응답 오류가 발생했습니다.";
-        turn.done = true;
-        animateBrainCharacters("error");
-      }
-      if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
-    }
-
-    streamGroupChat({
-      message: apiQuestion,
-      history: historyPayload,
-      mode: mode,
-      round: roundNum,
-      last_crux: opts.lastCrux || "",
-      use_search: true,
-      use_obsidian: true,
-      style: sel && sel.type === "groupchat" ? "messenger" : "analysis",
-      stream: true
-    }, handleEvent)
-      .then(function () {
-        clearTimeout(wakeTimer);
-        turn.done = true;
-        brainBusy = false;
-        if (!turn.error) {
-          brainStatus.checked = true;
-          brainStatus.ok = true;
-          brainStatus.pinValid = true;
-          addLive("브레인 · 제미나이×그록 답변 완료", "done");
-        }
-        saveBrainHistory();
-        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
-      })
-      .catch(function (err) {
-        clearTimeout(wakeTimer);
-        brainBusy = false;
-        turn.done = true;
-        turn.error = (err && err.message) ? err.message : "브레인 서버와 연결하지 못했습니다.";
-        animateBrainCharacters("error");
-        saveBrainHistory();
-        if (sel && (sel.type === "brain" || sel.type === "groupchat")) refreshBrainPanel();
-        if (brainCfgOpen) {
-          setTimeout(function () {
-            var pinEl = document.getElementById("b-pin");
-            if (pinEl) pinEl.focus();
-          }, 50);
-        }
-      });
-  }
-
   /* ===================== 12. 입력 · 칩 · 터치 ===================== */
 
   var form = $("cmd-form");
@@ -7036,7 +6555,7 @@
     }
     if (cmdOwnerHint) cmdOwnerHint.textContent = OWNER_HINT[taskOwner] || OWNER_HINT.jarvis;
     /* 피클 대화 입력창의 대상 토글도 같이 맞춘다(브레인을 고른 상태는 건드리지 않는다) */
-    if (gcOwner !== "brain" && gcOwner !== taskOwner) {
+    if (gcOwner !== taskOwner) {
       gcOwner = taskOwner;
       paintGcOwnerUI();
     }

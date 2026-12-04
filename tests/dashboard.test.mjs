@@ -32,7 +32,7 @@ test("대시보드 KPI·위젯 자리가 index.html에 모두 있다", () => {
     "dash-trend", "dash-top-posts", "dash-rankings", "dash-shorts", "dash-yt-meta",
     "dash-indices", "dash-watchlist", "dash-market-summary",
     "dash-open-tasks", "dash-routine-list",
-    "dash-tasks-btn", "dash-brain-btn", "home-work-btn", "home-news-btn"
+    "dash-tasks-btn", "home-work-btn", "home-news-btn"
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} 가 index.html에 없습니다`);
   }

@@ -267,31 +267,17 @@ test("시작 직후 자동 열림이 사용자가 닫은 패널을 되살리지 
   }
 });
 
-test("브레인 자문실은 입력창으로 질문을 보낸다 (M4·M7)", async () => {
+test("피클 대화 화면은 입력창과 예시 칩을 갖추고 브레인 자문실은 사라졌다", async () => {
   const { context, page, errors } = await openPage({ width: 1280, height: 800 });
   try {
-    await page.click("#dash-brain-btn");
-    await page.waitForSelector("#b-form #b-input");
-    assert.equal(await page.locator("#b-send").count(), 1, "브레인 패널에 전송 버튼이 없습니다");
-    assert.ok(await page.locator("[data-b-chip]").count() >= 1, "예시 질문 칩이 없습니다");
-
-    await page.fill("#b-input", "이번 주 블로그 발행 계획 점검해줘");
-    await page.click("#b-send");
-    await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-turn").length >= 1, null, { timeout: 8000 });
-    /* 스트림 답변이 도착할 때까지 기다렸다가 확인한다 — 첫 턴은 질문 즉시 그려진다 */
-    await page.waitForFunction(() => /발행 리듬을 유지/.test(document.getElementById("b-thread")?.textContent || ""), null, { timeout: 8000 });
-    const thread = await page.textContent("#b-thread");
-    assert.match(thread, /이번 주 블로그 발행 계획 점검해줘/);
-    assert.match(thread, /발행 리듬을 유지/);
-    assert.equal(await page.inputValue("#b-input"), "", "보낸 뒤 입력창이 비워지지 않습니다");
-
-    /* 🧹는 한 번 더 눌러야 실행한다(M7) */
-    await page.click("#b-clear-btn");
-    assert.match(await page.textContent("#toast"), /한 번 더 누르면/);
-    assert.equal(await page.locator("#b-thread .b-turn").count(), 1, "한 번 눌렀는데 기록이 지워졌습니다");
-    await page.click("#b-clear-btn");
-    await page.waitForFunction(() => /비웠습니다/.test(document.getElementById("toast").textContent));
-    await page.waitForFunction(() => document.querySelectorAll("#b-thread .b-turn").length === 0);
+    assert.equal(await page.locator("#dash-brain-btn").count(), 0, "브레인 버튼이 남아 있습니다");
+    await page.click("#home-work-btn");
+    await page.waitForSelector("#gc-form #gc-input");
+    assert.equal(await page.locator("#gc-send").count(), 1, "피클 대화에 전송 버튼이 없습니다");
+    assert.ok(await page.locator("[data-gc-chip]").count() >= 1, "예시 질문 칩이 없습니다");
+    await page.fill("#gc-input", "이번 주 블로그 발행 계획 점검해줘");
+    assert.equal(await page.inputValue("#gc-input"), "이번 주 블로그 발행 계획 점검해줘");
+    assert.equal(await page.locator("#b-form, #b-send").count(), 0, "브레인 입력바가 남아 있습니다");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
