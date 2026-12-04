@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc53" />
+<link rel="stylesheet" href="styles.css?v=20261204gc54" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -196,6 +196,15 @@
         <ul class="dash-todo" id="dash-open-tasks"></ul>
       </section>
 
+      <section class="dash-card" id="dash-pickle-acts" aria-labelledby="dash-pickle-acts-title">
+        <header class="dash-card-head">
+          <h2 id="dash-pickle-acts-title">📱 폰 피클 활동 내역</h2>
+          <div class="dash-market-actions"><span class="dash-tag" id="dash-pickle-acts-tag">—</span><button type="button" class="dash-market-refresh" id="dash-pickle-acts-refresh" aria-label="폰 피클 활동 새로고침">⟳</button></div>
+        </header>
+        <ul class="dash-todo pa-list" id="dash-pickle-acts-list" aria-live="polite"></ul>
+        <p class="dash-foot" id="dash-pickle-acts-note">본폰 피클이 올린 최근 활동 · 비식별 요약만 표시합니다</p>
+      </section>
+
       <section class="dash-card" id="dash-routines" aria-labelledby="dash-routines-title">
         <header class="dash-card-head">
           <h2 id="dash-routines-title">⚙️ 정기 자동화 가동 현황</h2>
@@ -368,7 +377,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc53"></script>
+<script src="app.js?v=20261204gc54"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

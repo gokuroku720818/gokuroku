@@ -7394,6 +7394,80 @@
       list.map(function (row) { return ((row && row.date) || "") + " " + (Number(row && row.views) || 0); }).join(", "));
   }
 
+  /* 📱 폰 피클 활동 내역 — 본폰(@ajiu1) 피클이 작업을 마칠 때마다 status.enc.json 의
+     dashboard.pickleActivities 에 비식별 요약을 쌓는다. 화면은 그 배열만 읽어 시간순(최신 먼저)으로 보여 준다.
+     항목: { time: "YYYY-MM-DD HH:MM", title: "한 줄 제목", summary: "짧은 설명", status: "done|running|failed|skipped|info" } */
+  var PICKLE_ACT_MAX = 20;
+  var PICKLE_ACT_STATUS = {
+    done: { cls: "ok", label: "완료" },
+    ok: { cls: "ok", label: "완료" },
+    running: { cls: "info", label: "진행 중" },
+    progress: { cls: "info", label: "진행 중" },
+    pending: { cls: "todo", label: "대기" },
+    queued: { cls: "todo", label: "대기" },
+    failed: { cls: "warn", label: "실패" },
+    error: { cls: "warn", label: "실패" },
+    skipped: { cls: "", label: "건너뜀" },
+    info: { cls: "info", label: "알림" }
+  };
+
+  function pickleActTimeMs(value) {
+    var s = String(value == null ? "" : value).trim();
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).getTime();
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+    var parsed = Date.parse(s);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+
+  /* 서버가 보낸 배열을 화면용으로 정리한다 — 잘못된 행은 버리고, 시간 내림차순으로 최대 20건. */
+  function pickleActivities(rows) {
+    var list = Array.isArray(rows) ? rows : [];
+    var out = [];
+    list.forEach(function (row) {
+      if (!row || typeof row !== "object") return;
+      var title = String(row.title == null ? "" : row.title).trim();
+      if (!title) return;
+      var status = String(row.status == null ? "" : row.status).trim().toLowerCase();
+      out.push({
+        time: String(row.time == null ? "" : row.time).trim(),
+        title: title,
+        summary: String(row.summary == null ? "" : row.summary).trim(),
+        status: status,
+        at: pickleActTimeMs(row.time)
+      });
+    });
+    out.sort(function (a, b) { return b.at - a.at; });
+    return out.slice(0, PICKLE_ACT_MAX);
+  }
+
+  function paintPickleActivities(rows) {
+    var box = document.getElementById("dash-pickle-acts-list");
+    if (!box) return;
+    var list = pickleActivities(rows);
+    var tag = document.getElementById("dash-pickle-acts-tag");
+    var note = document.getElementById("dash-pickle-acts-note");
+    if (tag) tag.textContent = list.length ? list.length + "건" : "—";
+    if (note) note.textContent = list.length
+      ? "최근 " + list.length + "건 · 최신순 · 비식별 요약만 표시합니다"
+      : "본폰 피클이 활동을 올리면 여기에 표시됩니다";
+    if (!list.length) {
+      setHTML(box, '<li class="dash-empty">아직 올라온 활동이 없습니다</li>');
+      return;
+    }
+    setHTML(box, list.map(function (row) {
+      var tone = PICKLE_ACT_STATUS[row.status] || { cls: "", label: row.status ? row.status.slice(0, 8) : "기록" };
+      var when = shortWhen(row.time);
+      return '<li class="' + esc(tone.cls) + '">' +
+        '<span class="dot" aria-hidden="true"></span>' +
+        '<div class="body"><span class="ttl">' + esc(row.title) + '</span>' +
+        (row.summary ? '<span class="note">' + esc(row.summary) + '</span>' : "") + '</div>' +
+        '<div class="meta"><span class="dash-badge ' + esc(tone.cls) + '">' + esc(tone.label) + '</span>' +
+        (when ? '<span class="dash-due">' + esc(when) + '</span>' : "") + '</div></li>';
+    }).join(""));
+  }
+
   function paintOpenTasks(rows) {
     var box = document.getElementById("dash-open-tasks");
     if (!box) return;
@@ -8008,6 +8082,17 @@
   var marketRefreshButton = $("dash-market-refresh");
   if (marketRefreshButton) marketRefreshButton.addEventListener("click", refreshMarketQuotes);
 
+  /* 📱 폰 피클 활동 내역 — 본폰이 status.enc.json 을 갱신한 뒤 누르면 다시 복호화해 읽는다. */
+  var pickleActsRefresh = $("dash-pickle-acts-refresh");
+  if (pickleActsRefresh) pickleActsRefresh.addEventListener("click", function () {
+    if (!isUnlocked()) { pushToast("로그인 후 새로고침할 수 있습니다."); return; }
+    var endBusy = beginBusyButton(pickleActsRefresh, "…", "⟳");
+    loadStatus(getPass()).then(function (d) {
+      if (d) { paintDashboard(); pushToast("📱 폰 피클 활동을 새로 불러왔습니다"); }
+      else { reportStatusLoad(true); pushToast(statusReasonText(statusLoad.reason)); }
+    }).finally(endBusy);
+  });
+
   var dashRefreshButton = $("dash-refresh-btn");
   if (dashRefreshButton) {
     dashRefreshButton.addEventListener("click", function () {
@@ -8152,6 +8237,7 @@
 
     dashText("dash-tasks-tag", tasks.length ? tasks.length + "건" : "—");
     paintOpenTasks(tasks);
+    paintPickleActivities(dash && dash.pickleActivities);
     dashText("dash-routines-tag", routineRows.length ? "가동 " + onCount + "/" + routineRows.length : "—");
     paintRoutines(routines);
     paintBriefings();
