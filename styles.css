@@ -745,16 +745,16 @@ html[data-theme="light"] .kt-todo-cal { color: #145070; background: #eaf5ff; bor
 }
 html[data-theme="light"] .tm-result { background: #f4f8fd; }
 
-/* ---------------- 브레인 자문실 · 스마트 분기 입력바 ---------------- */
+/* ---------------- 공용 입력바 · 패널 ---------------- */
 
 .panel.brain-wide { flex: 0 0 420px; }
 
-/* 브레인 자문실 — 대화는 스크롤, 입력바는 패널 아래에 고정 (M-4) */
+/* 대화 패널 — 대화는 스크롤, 입력바는 패널 아래에 고정 (M-4) */
 .panel-inner.b-panel { display: flex; flex-direction: column; overflow: hidden; }
 .panel-inner.b-panel > * { flex: 0 0 auto; }
 .panel-inner.b-panel > #b-thread-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .panel-inner.b-panel .b-composer { padding: 8px 0 0; }
-/* 대시보드에서는 패널이 아래쪽 띠로 놓이므로, 입력바가 붙은 브레인 패널만 더 높게 준다(M-4) */
+/* 대시보드에서는 패널이 아래쪽 띠로 놓이므로, 입력바가 붙은 패널만 더 높게 준다(M-4) */
 html[data-view="dash"] .panel.brain-wide { flex: 0 0 min(620px, 72vh); }
 
 .b-head-actions { display: flex; align-items: center; gap: 5px; }
@@ -1157,7 +1157,7 @@ html[data-layout="mobile"] .load-bar { bottom: calc(96px + env(safe-area-inset-b
 .freshness.cached i { background: var(--warn); box-shadow: 0 0 6px rgba(255, 209, 102, .6); }
 html[data-theme="light"] .freshness.cached { background: rgba(255, 238, 200, .9); color: #7a5300; }
 
-/* 카카오톡형 단체방 — 기존 브레인 자문실 스타일과 분리 */
+/* 카카오톡형 단체방 — 공용 패널 스타일과 분리 */
 .gc-head { align-items: center; }
 .gc-room-avatar { font-size: 24px; }
 .gc-turn { display:flex; flex-direction:column; gap:9px; }
