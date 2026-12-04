@@ -133,10 +133,15 @@ test("결과 확인 중이던 기간도 복구 때 다시 읽는다", () => {
 });
 
 test("잠금 해제(startOffice)·탭 복귀·온라인 복구가 재무장을 부른다", () => {
-  assert.match(bodyOf(app, "function startOffice("), /rearmNewsSync\(\)/, "잠금 해제 직후 다시 건다");
+  const startOffice = bodyOf(app, "function startOffice(");
+  assert.match(startOffice, /rearmNewsSync\(\)/, "잠금 해제 직후 다시 건다");
+  /* 대기 여부는 목록이 있어야 알 수 있다 — 작업함을 받은 뒤에 건다. */
+  assert.match(startOffice, /loadTasks\(function \(\) \{ rearmNewsSync\(\); \}\)/);
   const reconnect = bodyOf(app, "function refreshAfterReconnect(");
   assert.match(reconnect, /rearmNewsSync\(\)/, "온라인·탭 복귀에서 다시 건다");
   assert.match(reconnect, /if \(!isUnlocked\(\)\) return;/, "잠금 중에는 요청을 만들지 않는다");
+  /* 새로고침 없이 다시 로그인한 경우(세션이 중간에 지워진 탭)도 목록을 받고 재무장한다. */
+  assert.match(app, /office-google-authenticated[\s\S]{0,2600}loadTasks\(function \(\) \{ rearmNewsSync\(\); \}\)/);
   /* 복구 경로는 visibilitychange(visible) 와 online 둘 다 refreshAfterReconnect 로 모인다. */
   const polling = bodyOf(app, "function startTaskPolling(");
   assert.match(polling, /addEventListener\("visibilitychange"/);
