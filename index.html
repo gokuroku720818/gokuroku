@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261204gc77" />
+<link rel="stylesheet" href="styles.css?v=20261204gc79" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -120,12 +120,6 @@
         <span class="kpi-sub" id="dash-blog-sub">네이버 검색 — · 다음 —</span>
         <span class="kpi-foot" id="dash-blog-foot">어제 —</span>
       </article>
-      <article class="dash-kpi" id="kpi-market">
-        <span class="kpi-label">글로벌 증시</span>
-        <strong class="kpi-value sm" id="dash-market-lead">—</strong>
-        <span class="kpi-sub" id="dash-market-sub">—</span>
-        <span class="kpi-foot" id="dash-market-foot">—</span>
-      </article>
       <article class="dash-kpi" id="kpi-open">
         <span class="kpi-label">열린 일 · 대기건</span>
         <strong class="kpi-value" id="dash-open-count">—</strong>
@@ -141,44 +135,6 @@
     </div>
 
     <div class="dash-grid">
-      <section class="dash-card" id="dash-growth" aria-labelledby="dash-growth-title">
-        <header class="dash-card-head">
-          <h2 id="dash-growth-title">📈 블로그 · 유튜브 성장 추이</h2>
-          <span class="dash-tag" id="dash-growth-tag">최근 8일</span>
-        </header>
-        <div class="dash-trend" id="dash-trend" role="img" aria-label="최근 8일 일별 블로그 조회수"></div>
-        <div class="dash-cols">
-          <div class="dash-col">
-            <h3>오늘 인기 글 Top 5</h3>
-            <ol class="dash-list" id="dash-top-posts"></ol>
-          </div>
-          <div class="dash-col">
-            <h3>키워드 1위</h3>
-            <ul class="dash-badges" id="dash-rankings"></ul>
-            <h3>유튜브 쇼츠 Top 3 <em id="dash-yt-meta"></em></h3>
-            <ol class="dash-list" id="dash-shorts"></ol>
-          </div>
-        </div>
-      </section>
-
-      <section class="dash-card" id="dash-market" aria-labelledby="dash-market-title">
-        <header class="dash-card-head">
-          <h2 id="dash-market-title">📊 오늘의 증시 &amp; 관심종목</h2>
-          <div class="dash-market-actions"><span class="dash-tag" id="dash-market-date">—</span><button type="button" class="dash-market-refresh" id="dash-market-refresh">⟳ 시세 새로고침</button></div>
-        </header>
-        <div class="dash-cols">
-          <div class="dash-col">
-            <h3>지수</h3>
-            <ul class="dash-rows" id="dash-indices"></ul>
-          </div>
-          <div class="dash-col">
-            <h3>관심종목</h3>
-            <ul class="dash-rows" id="dash-watchlist"></ul>
-          </div>
-        </div>
-        <p class="dash-summary" id="dash-market-summary">—</p>
-      </section>
-
       <section class="dash-card" id="dash-calendar" aria-labelledby="dash-calendar-title">
         <header class="dash-card-head">
           <h2 id="dash-calendar-title">📅 네이버 · 구글 캘린더</h2>
@@ -191,9 +147,21 @@
       <section class="dash-card" id="dash-tasks" aria-labelledby="dash-tasks-title">
         <header class="dash-card-head">
           <h2 id="dash-tasks-title">✅ 열린 일 · 대기</h2>
-          <span class="dash-tag" id="dash-tasks-tag">—</span>
+          <div class="dash-market-actions">
+            <span class="dash-tag" id="dash-tasks-tag">—</span>
+            <button type="button" class="dash-market-refresh" id="dash-memo-add" aria-label="메모 추가">➕ 메모</button>
+          </div>
         </header>
+        <form class="dash-memo-form" id="dash-memo-form" hidden>
+          <input id="dash-memo-title" type="text" maxlength="120" placeholder="제목 (비우면 본문 첫 줄)" autocomplete="off" />
+          <textarea id="dash-memo-body" rows="3" maxlength="4000" placeholder="메모를 적어 두세요"></textarea>
+          <div class="dash-memo-actions">
+            <button type="submit" id="dash-memo-save">저장</button>
+            <button type="button" id="dash-memo-cancel">취소</button>
+          </div>
+        </form>
         <ul class="dash-todo" id="dash-open-tasks"></ul>
+        <p class="dash-foot" id="dash-memo-note">메모는 서버에 저장되어 폰·PC가 함께 봅니다</p>
       </section>
 
       <section class="dash-card" id="dash-pickle-acts" aria-labelledby="dash-pickle-acts-title">
@@ -387,7 +355,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261204gc77"></script>
+<script src="app.js?v=20261204gc79"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

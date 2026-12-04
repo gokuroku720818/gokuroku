@@ -512,8 +512,7 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
     const { context, page, errors } = await openContext(viewport);
     try {
       await unlockPage(page);
-      /* 잠금 해제 직후 앱은 실시간 시세(/api/office/market-quotes)로 시장 카드를 덮어쓴다. */
-      await page.waitForFunction(() => /지수 2개/.test(document.getElementById("dash-market-summary").textContent));
+      /* 성장 추이·경제 지표 카드는 제거됐다(작업함 Id 45) — 나머지 카드가 현황 값으로 그려지는지만 본다. */
       const dash = await page.evaluate(() => {
         const text = id => (document.getElementById(id) || {}).textContent || "";
         return {
@@ -521,23 +520,14 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
           homeVisible: !document.getElementById("work-home").hidden,
           blogViews: text("dash-blog-views"),
           blogSub: text("dash-blog-sub"),
-          marketLead: text("dash-market-lead"),
           openCount: text("dash-open-count"),
           openSub: text("dash-open-sub"),
           routineCount: text("dash-routine-count"),
           updated: text("dash-updated"),
-          bars: document.querySelectorAll("#dash-trend .dash-bar").length,
-          todayBar: document.querySelectorAll("#dash-trend .dash-bar.today").length,
-          topPosts: document.querySelectorAll("#dash-top-posts li").length,
-          rankings: document.querySelectorAll("#dash-rankings li").length,
-          shorts: document.querySelectorAll("#dash-shorts li").length,
           tasks: document.querySelectorAll("#dash-open-tasks li").length,
           warnTasks: document.querySelectorAll("#dash-open-tasks li.warn").length,
           routines: document.querySelectorAll("#dash-routine-list li").length,
           paused: document.querySelectorAll("#dash-routine-list .st.paused").length,
-          indices: document.querySelectorAll("#dash-indices li").length,
-          watchlist: document.querySelectorAll("#dash-watchlist li").length,
-          summary: text("dash-market-summary"),
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
         };
       });
@@ -546,23 +536,15 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
       assert.equal(dash.homeVisible, true);
       assert.equal(dash.blogViews, "20회");
       assert.match(dash.blogSub, /90\.0%/);
-      assert.match(dash.marketLead, /7,344\.73/);
       assert.equal(dash.openCount, "2건");
       assert.match(dash.openSub, /1건/);
       assert.equal(dash.routineCount, "가동 1건");
       assert.match(dash.updated, /13:13/);
-      assert.equal(dash.bars, 8, "8일 추이 막대가 모두 그려져야 합니다");
-      assert.equal(dash.todayBar, 1, "오늘 막대는 하나여야 합니다");
-      assert.equal(dash.topPosts, 2);
-      assert.equal(dash.rankings, 2);
-      assert.equal(dash.shorts, 2);
       assert.equal(dash.tasks, 2);
       assert.equal(dash.warnTasks, 1, "기한 임박 항목에 경고 표시가 있어야 합니다");
       assert.equal(dash.routines, 2);
       assert.equal(dash.paused, 1);
-      assert.equal(dash.indices, 2);
-      assert.equal(dash.watchlist, 2);
-      assert.match(dash.summary, /지수 2개 \/ 종목 2개 조회/);
+      assert.equal(await page.locator("#dash-growth, #dash-market").count(), 0, "제거한 카드가 남아 있습니다");
       assert.ok(dash.overflow <= 1, `가로 넘침 ${dash.overflow}px`);
       assert.deepEqual(errors, []);
     } finally {

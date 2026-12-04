@@ -1347,6 +1347,46 @@ html[data-theme="light"] .dash-todo li { background: rgba(20, 40, 70, .03); }
 .dash-todo .ttl { display: block; font-size: 11.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .dash-todo .note { display: block; margin-top: 2px; font-size: 10px; color: var(--muted-2); }
 .dash-todo .meta { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.dash-todo li.memo { border-style: dashed; }
+.dash-todo li.memo .meta { flex-direction: row; align-items: center; }
+.dash-memo-act {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .03);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dash-memo-act:hover { background: rgba(255, 255, 255, .08); }
+.dash-memo-form { display: grid; gap: 6px; margin: 0 0 10px; }
+.dash-memo-form[hidden] { display: none; }
+.dash-memo-form input,
+.dash-memo-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .03);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.dash-memo-form textarea { min-height: 64px; resize: vertical; }
+.dash-memo-actions { display: flex; gap: 6px; }
+.dash-memo-actions button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dash-memo-actions button[type="submit"] { background: var(--accent, #69b9ed); color: #08131f; border-color: transparent; }
 .dash-badge {
   padding: 2px 6px;
   border-radius: 999px;

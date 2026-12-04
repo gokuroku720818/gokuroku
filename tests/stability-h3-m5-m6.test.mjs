@@ -233,24 +233,6 @@ test("작업함 읽기 경로는 새로고침해도 POST 본문을 유지한다 
   }
 });
 
-test("시세 서버가 응답하지 않아도 새로고침 버튼은 한도 안에 풀린다 (M3)", async () => {
-  const { context, page, errors } = await openPage({ width: 1280, height: 800 }, { hangMarket: true });
-  try {
-    /* 잠금 해제 직후 자동 조회가 한도를 넘기면 버튼이 반드시 다시 눌리게 돌아와야 한다 */
-    await page.waitForFunction(() => {
-      const btn = document.getElementById("dash-market-refresh");
-      return btn && !btn.disabled && /시세 새로고침/.test(btn.textContent);
-    }, null, { timeout: 20000 });
-    assert.match(await page.textContent("#dash-market-summary"), /시간 초과|조회/);
-    await page.click("#dash-market-refresh");
-    await page.waitForFunction(() => document.getElementById("dash-market-refresh").disabled, null, { timeout: 4000 });
-    await page.waitForFunction(() => !document.getElementById("dash-market-refresh").disabled, null, { timeout: 20000 });
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
 test("시작 직후 자동 열림이 사용자가 닫은 패널을 되살리지 않는다 (M7)", async () => {
   const { context, page, errors } = await openPage({ width: 1280, height: 800 });
   try {

@@ -25,7 +25,6 @@ function bodyOf(source, marker) {
 test("공용 타임아웃 fetch는 AbortController와 타이머 해제를 함께 다룬다", () => {
   assert.match(app, /var STATUS_TIMEOUT_MS = \d+;/);
   assert.match(app, /var BRAIN_TIMEOUT_MS = \d+;/);
-  assert.match(app, /var MARKET_TIMEOUT_MS = \d+;/);
   const helper = bodyOf(app, "function fetchWithTimeout(");
   assert.match(helper, /new AbortController\(\)/);
   assert.match(helper, /opts\.signal = ctrl\.signal/);
@@ -33,16 +32,11 @@ test("공용 타임아웃 fetch는 AbortController와 타이머 해제를 함께
   assert.match(helper, /ctrl\.abort\(\)/);
 });
 
-test("현황 로드·브레인 상태·시세 조회는 타임아웃 fetch를 쓴다", () => {
+test("현황 로드·브레인 상태는 타임아웃 fetch를 쓴다", () => {
   assert.match(bodyOf(app, "function loadStatus("), /fetchWithTimeout\([\s\S]{0,160}STATUS_TIMEOUT_MS\)/);
   assert.match(bodyOf(app, "function pingBrainStatus("), /fetchWithTimeout\([\s\S]{0,160}BRAIN_TIMEOUT_MS\)/);
-  const market = bodyOf(app, "function refreshMarketQuotes(");
-  assert.match(market, /fetchWithTimeout\([\s\S]{0,200}MARKET_TIMEOUT_MS\)/);
-  /* 시세 버튼은 실패·시간 초과 모두에서 풀려야 한다 — 진행 표시는 공통 헬퍼가 되돌린다 */
-  assert.match(market, /\.finally\(function \(\) \{/);
-  assert.match(market, /marketRefreshBusy = false;/);
-  assert.match(market, /beginBusyButton\(btn, "조회 중…", "⟳ 시세 새로고침"\)/);
-  assert.match(market, /endBusy\(\);/);
+  /* 제거한 증시 조회(작업함 Id 45)가 되살아나면 다시 타임아웃 계약이 필요하다. */
+  assert.equal(/function refreshMarketQuotes\(/.test(app), false);
   const busy = bodyOf(app, "function beginBusyButton(");
   assert.match(busy, /btn\.disabled = true;/);
   assert.match(busy, /btn\.disabled = false;/);

@@ -27,10 +27,7 @@ function bodyOf(source, marker) {
 test("대시보드 KPI·위젯 자리가 index.html에 모두 있다", () => {
   for (const id of [
     "dash-blog-views", "dash-blog-sub", "dash-blog-foot",
-    "dash-market-lead", "dash-market-sub", "dash-market-foot",
     "dash-open-count", "dash-routine-count",
-    "dash-trend", "dash-top-posts", "dash-rankings", "dash-shorts", "dash-yt-meta",
-    "dash-indices", "dash-watchlist", "dash-market-summary",
     "dash-open-tasks", "dash-routine-list",
     "dash-tasks-btn", "home-work-btn", "home-news-btn"
   ]) {
@@ -39,6 +36,17 @@ test("대시보드 KPI·위젯 자리가 index.html에 모두 있다", () => {
   for (const screen of ["dashboard", "chat", "news"]) {
     assert.match(html, new RegExp(`data-screen="${screen}"`), `${screen} 화면 버튼이 없습니다`);
   }
+});
+
+test("성장 추이·경제 지표 카드는 대시보드에서 제거됐다 (작업함 Id 45)", () => {
+  /* 사용자 지시(2026-12-04): 블로그·유튜브 성장 추이와 경제 지표(증시·관심종목)는 보지 않는다. */
+  for (const id of ["dash-growth", "dash-market", "kpi-market", "dash-trend", "dash-top-posts",
+    "dash-rankings", "dash-shorts", "dash-yt-meta", "dash-indices", "dash-watchlist",
+    "dash-market-summary", "dash-market-refresh", "dash-market-lead"]) {
+    assert.equal(html.includes(`id="${id}"`), false, `${id} 가 아직 index.html에 있습니다`);
+  }
+  assert.doesNotMatch(app, /market-quotes/, "제거한 증시 조회를 아직 부릅니다");
+  assert.doesNotMatch(app, /function (?:paintTrend|dashRankedList|refreshMarketQuotes)\b/);
 });
 
 test("홍보 문구형 업무 홈(접수·배정·실행·검증)은 남아 있지 않다", () => {
@@ -67,14 +75,11 @@ test("대시보드에 넣는 값은 모두 esc로 이스케이프한다", () => 
   const paint = bodyOf(app, "function paintDashboard(");
   assert.doesNotMatch(paint, /innerHTML\s*=\s*[^;]*\+\s*(row|blog|mk|yt)\./,
     "현황 값으로 innerHTML을 직접 만들면 공개 페이지에서 마크업이 주입될 수 있습니다");
-  for (const fn of ["function dashRows(", "function dashRankedList(", "function paintTrend(", "function paintOpenTasks("]) {
-    assert.match(bodyOf(app, fn), /esc\(/);
-  }
+  assert.match(bodyOf(app, "function paintOpenTasks("), /esc\(/);
 });
 
 test("대시보드 스타일은 styles.css가 담당하고 인라인 중복 규칙을 두지 않는다", () => {
   assert.match(css, /\.dash-kpis\s*\{/);
-  assert.match(css, /\.dash-trend\s*\{/);
   assert.match(css, /\.dash-todo\s*\{/);
   assert.match(css, /html\[data-view="dash"\] \.stage\s*\{/);
   assert.doesNotMatch(html, /\.work-home-flow\{/);

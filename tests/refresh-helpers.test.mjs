@@ -37,9 +37,9 @@ test("진행 표시 헬퍼는 잠그고, 문구를 바꾸고, 끝나면 원래 �
   assert.match(busy, /btn\.textContent = idle;/);
 });
 
-test("수동 새로고침 다섯 곳이 모두 같은 헬퍼를 쓴다", () => {
+test("수동 새로고침 네 곳이 모두 같은 헬퍼를 쓴다", () => {
+  /* 증시 카드는 작업함 Id 45 로 제거됐다 — 남은 새로고침(현황·결과물·카톡·다시 시도)만 본다. */
   const sites = [
-    ["function refreshMarketQuotes(", /beginBusyButton\(btn, "조회 중…", "⟳ 시세 새로고침"\)/],
     ["function loadRetry-bind", /beginBusyButton\(loadRetry, "다시 받는 중…", "다시 시도"\)/],
   ];
   for (const [marker, pattern] of sites) {
