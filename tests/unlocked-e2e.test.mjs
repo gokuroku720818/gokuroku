@@ -650,6 +650,7 @@ test("상단 내비게이션이 대시보드·피클 대화·뉴스를 독립 �
   }
 });
 
+
 test("📱 폰 피클 활동 내역 카드가 최신순·상태 배지로 그리고 값을 이스케이프한다", async () => {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const { context, page, errors } = await openContext(viewport);
@@ -683,15 +684,17 @@ test("📱 폰 피클 활동 내역 카드가 최신순·상태 배지로 그리
   }
 });
 
-test("대시보드 빠른 실행 버튼이 작업함·브레인 패널을 연다", async () => {  const { context, page, errors } = await openContext();
+test("대시보드 빠른 실행 버튼이 작업함 패널과 피클 대화 화면을 연다", async () => {
+  const { context, page, errors } = await openContext();
   try {
     await unlockPage(page);
     await page.click("#dash-tasks-btn");
     await page.waitForSelector("#panel-body [data-task='101']");
     await page.keyboard.press("Escape");
-    await page.click("#dash-brain-btn");
-    await page.waitForSelector("#panel-body #b-thread-wrap");
-    await page.waitForSelector("#b-cfg-btn");
+    await page.click("#home-work-btn");
+    await page.waitForSelector("#panel-body #gc-form #gc-input");
+    assert.equal(await page.locator("#panel-body #b-thread-wrap").count(), 1);
+    assert.equal(await page.locator("#dash-brain-btn, #b-form, #b-send").count(), 0, "브레인 자문실 UI가 남아 있습니다");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -874,49 +877,6 @@ test("결재 카드 버튼은 피드를 다시 그린 뒤에도 시트에 작업
   }
 });
 
-test("끊긴 업무 스트림은 실패로 정리되고 다음 지시를 막지 않는다 (M4)", async () => {
-  const { context, page, errors } = await openContext();
-  try {
-    await unlockPage(page);
-    let councilCalls = 0;
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
-      councilCalls += 1;
-      /* 첫 요청은 verdict/done 없이 스트림이 끝난다 — 예전에는 workBusy가
-         running에 잠긴 채 남아 다음 지시가 "업무 처리 중"으로 막혔다. */
-      const events = councilCalls === 1
-        ? [
-            JSON.stringify({ type: "context", participants: [], search_count: 0, obsidian_count: 0 }),
-            JSON.stringify({ type: "reply", speaker: "research", name: "리서치", role: "조사", emoji: "🔎", text: "끊긴 응답" })
-          ]
-        : [
-            JSON.stringify({ type: "verdict", speaker: "pickle", name: "피클", role: "결재", emoji: "🥒", text: "두 번째 요청 결재", crux: "", action_task: "" }),
-            JSON.stringify({ type: "done", participants: 1 })
-          ];
-      await route.fulfill({
-        status: 200,
-        contentType: "application/x-ndjson; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: events.join("\n") + "\n"
-      });
-    });
-
-    await page.fill("#cmd-input", "끊긴 스트림 첫 지시");
-    await page.click("#cmd-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리에 실패했습니다"), null, { timeout: 5000 });
-
-    /* 첫 지시가 피클 대화 화면을 열었으므로 두 번째는 '비서실 브레인' 대상으로 보낸다. */
-    await page.waitForSelector("#gc-input");
-    await page.click('[data-gc-owner="brain"]');
-    await page.fill("#gc-input", "끊긴 뒤 두 번째 지시");
-    await page.click("#gc-send");
-    await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("업무 처리가 완료됐습니다"), null, { timeout: 5000 });
-    assert.equal(councilCalls, 2, "끊긴 뒤에도 다음 업무 요청이 서버에 도착해야 합니다 (workBusy 해제)");
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
-});
-
 test("대화 비우기(🧹)는 한 번 더 누를 때만 실행된다 (M6)", async () => {
   const { context, page, errors } = await openContext();
   try {
@@ -972,7 +932,7 @@ test("창 크기를 바꿔도 사용자가 닫은 패널은 다시 열리지 않
   }
 });
 
-test("brain PIN and history migrate to sessionStorage and the lock screen still gates a new session", async () => {
+test("PIN migrates to sessionStorage and the lock screen still gates a new session", async () => {
   const { context, page, errors } = await openContext();
   try {
     await context.addInitScript(() => {
@@ -996,10 +956,10 @@ test("brain PIN and history migrate to sessionStorage and the lock screen still 
       sessionPin: sessionStorage.getItem("jabis-office-brain-pin-v1"),
       sessionHist: sessionStorage.getItem("jabis-office-brain-hist-v1")
     }));
-    assert.equal("pin" in afterUnlock.localCfg, false);
-    assert.equal(afterUnlock.localHist, null);
+    assert.equal("pin" in afterUnlock.localCfg, false, "PIN은 localStorage에 남지 않습니다");
     assert.equal(afterUnlock.sessionPin, "secret-pin");
-    assert.ok(afterUnlock.sessionHist && afterUnlock.sessionHist.includes("t1"));
+    /* 브레인 대화 기록 기능은 삭제했다 — 옛 기록을 새 세션으로 옮기지 않는다. */
+    assert.equal(afterUnlock.sessionHist, null);
 
     /* 수동 잠금 버튼은 제거됐다(실수 방지). 잠금 자체는 세션이 없는 새 접속에서 그대로 남는다. */
     assert.equal(await page.locator("#lock-btn").count(), 0, "화면 잠금 버튼은 없어진다");

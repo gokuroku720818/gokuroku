@@ -105,9 +105,10 @@ test("render는 매 프레임 getBoundingClientRect를 호출하지 않고 잠�
   assert.match(app, /function ensureLoop\(/);
 });
 
-test("브레인 패널은 부분 갱신 함수로 설정 입력 포커스를 유지한다", () => {
-  assert.match(app, /function refreshBrainPanel\(/);
-  assert.match(bodyOf(app, "function brainHTML("), /id="b-thread-wrap"/);
+test("피클 대화 패널은 부분 갱신(gcPaint)으로 입력 중 초안을 지킨다", () => {
+  assert.match(app, /function gcPaint\(/);
+  assert.match(bodyOf(app, "function groupChatHTML("), /id="b-thread-wrap"/);
+  assert.doesNotMatch(app, /function refreshBrainPanel\(/, "삭제한 브레인 패널 갱신 함수가 남아 있습니다");
 });
 
 test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 실제 응답을 검증한다", () => {
@@ -129,15 +130,13 @@ test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 
   assert.match(verify, /AbortController/);
 });
 
-test("브레인 PIN과 대화 기록은 sessionStorage에만 보관되고 잠금 시 함께 지워진다", () => {
+test("접속 PIN은 sessionStorage에만 보관되고 잠금 시 함께 지워진다", () => {
   assert.match(html, /dataset\.reauth/);
   assert.match(app, /var BRAIN_PIN_KEY = "jabis-office-brain-pin-v1";/);
   assert.match(bodyOf(app, "function dropPass("), /BRAIN_PIN_KEY/);
-  assert.match(bodyOf(app, "function dropPass("), /BRAIN_HIST_KEY/);
-  assert.match(bodyOf(app, "function loadBrainHistory("), /sessionStorage\.getItem\(BRAIN_HIST_KEY\)/);
-  assert.match(bodyOf(app, "function loadBrainHistory("), /localStorage\.removeItem\(BRAIN_HIST_KEY\)/);
-  assert.doesNotMatch(bodyOf(app, "function saveBrainHistory("), /localStorage\.setItem/);
-  assert.match(bodyOf(app, "function saveBrainHistory("), /sessionStorage\.setItem/);
+  assert.doesNotMatch(bodyOf(app, "function saveBrainCfg("), /localStorage\.setItem\(BRAIN_PIN_KEY/,
+    "PIN을 localStorage에 남기면 탭을 닫아도 남습니다");
+  assert.match(bodyOf(app, "function saveBrainCfg("), /sessionStorage\.setItem\(BRAIN_PIN_KEY/);
 });
 
 test("작업함 갱신 문구는 실제 성공 시각을 쓰고 연속 실패를 알린다 (5차 B)", () => {
@@ -203,12 +202,7 @@ test("앱 이름은 app.js의 APP_NAME 한 곳에서 정하고 탭 제목이 잠
   assert.equal(manifest.short_name, "피클 비서실");
 });
 
-test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시한다", () => {
-  const ask = bodyOf(app, "function askWork(");
-  assert.match(ask, /speaker:"피클"/);
-  assert.match(ask, /\/api\/office\/council/);
-  assert.match(ask, /\/api\/office\/work/);
-  assert.match(ask, /data\.speaker\|\|"피클"/);
+test("피클 대화 화면은 대화 피드·작업함 보드·방 전환을 한 화면에 묶는다", () => {
   const thread = bodyOf(app, "function gcWorkTurnHTML(");
   assert.match(thread, /피클/);
   assert.match(thread, /t\.worker/);
@@ -227,7 +221,6 @@ test("통합 업무 대화는 피클을 단일 사용자 응대 창구로 표시
   assert.match(panel, /data-gc-owner/);
   assert.match(panel, /data-gc-tab-btn/);
   assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(/);
-  assert.match(bodyOf(app, "function gcSendMessage("), /askWork\(/);
 });
 
 test("피드 다시 그리기는 작업 카드의 📋·🔥·💾 버튼 핸들러를 다시 붙인다", () => {
@@ -261,7 +254,7 @@ test("대화 비우기(🧹)는 한 번 더 눌러야만 실행한다 (M6)", () 
   assert.match(bodyOf(app, "function armClearOrRun("), /data-armed-at/);
   assert.match(bodyOf(app, "function armClearOrRun("), /CLEAR_CONFIRM_MS/);
   const calls = (app.match(/armClearOrRun\(/g) || []).length;
-  assert.ok(calls >= 3, `비우기 확인 절차가 두 핸들러(피드·브레인)에 연결되지 않았습니다 (호출 ${calls}곳)`);
+  assert.ok(calls >= 2, `비우기 확인 절차가 핸들러에 연결되지 않았습니다 (호출 ${calls}곳)`);
   assert.doesNotMatch(app, /window\.confirm\(/, "window.confirm은 모바일에서 흐름을 끊습니다");
 });
 
@@ -285,14 +278,13 @@ test("옵시디언 보관은 HTTP 오류·세션 만료·커밋 실패를 숨기
   const save = bodyOf(app, "function saveWorkToObsidian(");
   assert.match(save, /postObsidianSave\(/);
   assert.match(save, /obsidianPath/, "저장 위치를 업무 카드에 남기지 않습니다");
-  assert.match(bodyOf(app, "function saveRoundToObsidian("), /postObsidianSave\(/);
 });
 
 test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 접두사로 작업함에 등록된다", () => {
   /* 방 목록·안내문이 실제로 그려지는지, 전송할 때 각 방의 접두사가 붙는지 고정한다. */
   const targets = app.match(/var GC_TARGETS = \[[\s\S]*?\];/);
   assert.ok(targets, "GC_TARGETS 정의를 찾지 못했습니다");
-  for (const key of ["jarvis", "servant", "uwon", "relay", "brain"]) {
+  for (const key of ["jarvis", "servant", "uwon", "relay"]) {
     assert.ok(targets[0].includes(`["${key}"`), `GC_TARGETS 에 ${key} 방이 없습니다`);
   }
   assert.match(app, /var SERVANT_TAG = "\[서브봇\]";/);
@@ -414,7 +406,7 @@ test("작업함 읽기는 비밀번호를 URL에 싣지 않는 POST 본문 경�
 });
 
 test("접속 PIN은 DOM 값으로 그려지지 않고 placeholder로만 알린다 (M5)", () => {
-  for (const fn of ["function brainHTML(", "function groupChatHTML("]) {
+  for (const fn of ["function groupChatHTML("]) {
     assert.doesNotMatch(bodyOf(app, fn), /esc\(cfg\.pin\)/, `${fn}이 PIN을 DOM 값으로 그립니다`);
   }
   const field = bodyOf(app, "function pinFieldHTML(");
@@ -427,5 +419,5 @@ test("접속 PIN은 DOM 값으로 그려지지 않고 placeholder로만 알린�
   assert.match(readPin, /loadBrainCfg\(\)\.pin/, "빈 입력란일 때 저장된 PIN을 유지하지 않습니다");
   assert.match(readPin, /pinEl\.value = ""/, "저장 뒤 입력란을 비우지 않습니다");
   const saves = (app.match(/var nextPin = readPinFromForm\(\);/g) || []).length;
-  assert.ok(saves >= 2, `설정 저장 두 곳이 공통 PIN 처리를 쓰지 않습니다 (${saves}곳)`);
+  assert.ok(saves >= 1, `연결 설정이 공통 PIN 처리를 쓰지 않습니다 (${saves}곳)`);
 });
