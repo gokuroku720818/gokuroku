@@ -432,6 +432,8 @@ test("저장·완료 연타에도 요청이 중복되지 않고 메모가 하나
     const adds = server.state.ops.filter(op => op.op === "add");
     assert.equal(adds.length, 1, "연타로 add 요청이 중복됐습니다");
     assert.equal(server.state.items.filter(item => item.title === "연타 메모").length, 1);
+    /* add 저장이 끝나기 전에 완료를 누르면 '저장 중' 가드에 걸린다 — 서버 저장 완료를 기다린다. */
+    await page.waitForFunction(() => /서버에 저장되어/.test(document.getElementById("dash-memo-note").textContent));
 
     await page.evaluate(() => {
       const first = document.querySelector('[data-memo-done="m-1"]');
