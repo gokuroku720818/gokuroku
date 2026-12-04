@@ -96,7 +96,7 @@ test("취소 확인(두 번째 누름)은 버튼이 스스로 정한 문구로 �
 function makeCancelTask(status) {
   const calls = { posts: [], toasts: [], live: [], saved: 0, rendered: 0 };
   const source =
-    "var cancelRequested = {};\nvar cancelRequestDropped = [];\nvar cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
+    "var cancelRequested = {};\nvar cancelRequestDropped = [];\nvar cancelRefused = {};\nvar CANCEL_KEY = \"jabis-office-task-cancel-v1\";\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
     "var tasks = [{ Id: \"7\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"0~7~\" },\n" +
     "  { Id: \"8\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"1~8~\" },\n" +
     "  { Id: \"9\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"2~9~\" }];\n" +
@@ -110,6 +110,7 @@ function makeCancelTask(status) {
   const fn = new Function(
     "taskIdOk", "beginBusyButton", "postTask", "pushToast", "addLive",
     "renderPanel", "refreshTasksSoon", "saveCancelRequested", "taskTitle",
+    "stampPastTombstones",
     source
   )(
     () => true,
@@ -120,7 +121,8 @@ function makeCancelTask(status) {
     () => { calls.rendered += 1; },
     () => {},
     () => { calls.saved += 1; },
-    (t) => String(t.Task)
+    (t) => String(t.Task),
+    (key, id) => Date.now()   /* Round 37 — tombstone 보다 늦은 시각(여기서는 tombstone 없음) */
   );
   return { fn, calls };
 }

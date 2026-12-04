@@ -91,15 +91,17 @@ test("목록 정리·취소 판정·카드 렌더가 모두 상태 정본을 쓴
 function makeTab(localStorage) {
   const store = {};
   const api = new Function(
-    "localStorage", "taskIdKey",
-    extractFn("readPersisted") + "\n" + extractFn("mergePersisted") +
-    "\nreturn { merge: mergePersisted, read: readPersisted };"
+    "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
+    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") +
+    "\nreturn { merge: mergePersisted, read: readPersisted };",
   )(
     localStorage,
     (value) => {
       const s = String(value == null ? "" : value).replace(/[\u200b-\u200d\ufeff]/g, "").trim();
       return /^[0-9]+$/.test(s) ? String(Number(s)) : s;
-    }
+    },
+    24 * 60 * 60 * 1000,
+    200
   );
   api.store = store;   /* 탭의 메모리 — generated 함수 밖에서 붙인다 */
   return api;
@@ -172,18 +174,19 @@ test("깨진 저장 값(배열·문자열·NaN)이 병합을 죽이지 않는다
 function loadAwaiting(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 영속화 블록을 찾지 못했습니다");
+  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n");
   const api = new Function(
-    "localStorage", "Date", "taskIdKey", "mergePersisted", "readPersisted", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta",
-    "var newsAwaiting = {};\n" + block[0] + "\n" + extractFn("newsAwaitingResult") +
+    "localStorage", "Date", "taskIdKey", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
+    helpers + "\nvar newsAwaiting = {};\n" + block[0] + "\n" + extractFn("newsAwaitingResult") +
     "\nreturn { save: saveNewsAwaiting, load: loadNewsAwaiting, result: newsAwaitingResult, store: function () { return newsAwaiting; } };"
   )(
     ls,
     { now: () => now.value },
     (value) => String(value == null ? "" : value).trim(),
-    (key, store, drop) => makeTab(ls).merge(key, store, drop),
-    makeTab(ls).read,
     10 * 60 * 1000,
-    (key) => (/^(1w|1m|3m)$/.test(String(key)) ? { key } : null)
+    (key) => (/^(1w|1m|3m)$/.test(String(key)) ? { key } : null),
+    24 * 60 * 60 * 1000,
+    200
   );
   return api;
 }
@@ -223,7 +226,7 @@ test("기간 분석 요청은 그 기간의 결과 대기 기억을 지우고 �
   const request = bodyOf(app, "function requestNewsAnalysis(");
   assert.match(request, /delete newsAwaiting\[p\.key\][\s\S]{0,80}saveNewsAwaiting\(\[p\.key\]\)/);
   const schedule = bodyOf(app, "function scheduleNewsResultSync(");
-  assert.match(schedule, /newsAwaiting\[key\] = Date\.now\(\)/);
+  assert.match(schedule, /newsAwaiting\[key\] = stampPastTombstones\(NEWS_AWAITING_KEY, key\)/);
   assert.match(schedule, /saveNewsAwaiting\(\)/);
   assert.match(app, /\n  loadNewsAwaiting\(\);/);
 });
@@ -251,18 +254,19 @@ function loadScheduler(initial) {
   const DateStub = { now: () => state.now };
   const api = new Function(
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked",
-    "newsHasWaitingCancel", "newsAwaitingResult",
-    vars[0] + "var newsAwaiting = {};\n" +
-      [extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")].join("\n") +
+    "newsHasWaitingCancel", "newsAwaitingResult", "addLive",
+    vars[0] + "var newsAwaiting = {};\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      [extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")].join("\n") +
       "\nreturn { schedule: newsScheduleSync, rearm: rearmNewsSync, jobs: function () { return newsSyncJobs; }, timers: function () { return newsSyncTimer; } };"
   )(
     window, DateStub,
-    () => { state.tasks += 1; },
+    (done) => { state.tasks += 1; if (done) done(true, {}); },
     () => { state.results += 1; },
     () => { state.paints += 1; },
     () => state.unlocked,
     () => state.waiting,
-    () => 0
+    () => 0,
+    () => {}
   );
   function advance(ms) {
     const target = state.now + ms;
@@ -315,16 +319,19 @@ test("잠금 중에는 watch 도 작업함을 읽지 않는다", () => {
 
 /* ── 5. 디버그 표면 축소 ────────────────────────────────────────── */
 
-test("실환경 표면은 읽기 전용 진단만 남기고 제어 훅은 자동화에만 연다", () => {
+test("실환경 표면은 읽기 전용 진단만 남기고 제어 훅은 `?e2e=1` 에만 연다", () => {
   const block = app.slice(app.indexOf("var dbgSurface = {"), app.indexOf("window.__office = Object.freeze(dbgSurface);"));
   assert.ok(block.length > 0);
   assert.match(block, /news: function \(\) \{[\s\S]{0,160}Object\.freeze\(/);
+  /* Round 37 — loadState 는 읽기 전용 진단이라 게이트 밖에 둔다. */
+  assert.match(block, /loadState: function \(\) \{[\s\S]{0,120}Object\.freeze\(/);
   const gate = block.indexOf("if (dbgControls)");
   assert.ok(gate > 0, "제어 훅은 게이트 안에 있어야 합니다");
-  for (const hook of ["chars", "subject", "map", "dispatchCommand", "select", "state", "notice", "loadState", "stats"]) {
+  for (const hook of ["chars", "subject", "map", "dispatchCommand", "select", "state", "notice", "stats"]) {
     assert.ok(block.indexOf("dbgSurface." + hook) > gate, `${hook} 는 게이트 안에 있어야 합니다`);
   }
-  assert.match(app, /dbgControls = !!navigator\.webdriver/);
+  assert.match(app, /dbgControls = new URLSearchParams\(location\.search\)\.get\("e2e"\) === "1"/);
+  assert.doesNotMatch(app, /dbgControls = !!navigator\.webdriver/);
   assert.match(app, /window\.__office = Object\.freeze\(dbgSurface\)/);
 });
 

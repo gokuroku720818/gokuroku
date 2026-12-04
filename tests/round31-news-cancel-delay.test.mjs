@@ -81,7 +81,7 @@ test("취소를 접수하면 단계적으로 다시 읽어 시트 전이를 따�
   assert.match(sched, /NEWS_SYNC_STEPS\[kind\]/);
   assert.match(app, /tasks: \[1500, 5000, 30000, 90000, 180000, 300000\]/, "취소 단계표는 하나");
   const run = bodyOf(app, "function runNewsSync(");
-  assert.match(run, /loadTasks\(function \(\) \{ paintNewsAnalyses\(\); \}\)/);
+  assert.match(run, /loadTasks\(function \(ok, payload\) \{ noteNewsPoll\(ok, payload\); paintNewsAnalyses\(\); \}\)/);
   assert.match(run, /newsHasWaitingCancel\(\)/);
   /* Round 36 — 단계표가 끝난 뒤에는 tick 대신 30초 watch 가 작업함도 다시 읽는다. */
   assert.match(run, /kind: stepsLeft \? "tick" : "watch"/, "경과·전이 감시는 별도 interval 이 아니라 같은 일정표에 들어간다");

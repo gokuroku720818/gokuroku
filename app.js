@@ -291,9 +291,19 @@
     }
     try {
       fetch(url, opts)
-        .then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); })
+        .then(function (r) {
+          if (!r.ok) {
+            /* 429(쿼터 초과)는 네트워크 끊김과 다르다 — 화면이 폴링 간격을 늘릴 수 있게 구분한다. */
+            var error = new Error("http");
+            error.status = r.status;
+            throw error;
+          }
+          return r.json();
+        })
         .then(function (j) { finish(true, j); })
-        .catch(function () { finish(false, timedOut ? "timeout" : "network"); });
+        .catch(function (err) {
+          finish(false, timedOut ? "timeout" : err && err.status === 429 ? "throttled" : "network");
+        });
     } catch (e) {
       finish(false, "network");
     }
@@ -1415,6 +1425,46 @@
       return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
     } catch (e) { return {}; }
   }
+  /* ── 삭제 기억(tombstone) 영속화 (Round 37) ─────────────────────────
+     `drop` 목록이 세션 메모리에만 있으면, 삭제가 일어나기 **전에** 저장소를 읽어 둔 다른 탭이
+     나중에 자기 옛 값을 저장할 때 병합이 그 값을 다시 살린다(지운 탭의 목록은 그 탭 메모리에만
+     있으므로). 지운 키를 저장소(`<key>-drop-v1`)에 시각과 함께 남기고, 병합할 때 그 시각
+     이하의 값은 버린다 — 지운 탭이 닫혀도 부활하지 않는다. 같은 키를 다시 넣을 때는
+     `stampPastTombstones()` 가 tombstone 보다 늦은 시각을 쓰므로 다시 살아난다. */
+  var MERGE_TOMBSTONE_TTL_MS = 24 * 60 * 60 * 1000;
+  var MERGE_TOMBSTONE_MAX = 200;
+  function tombstoneKey(key) { return key + "-drop-v1"; }
+  function readTombstones(key) { return readPersisted(tombstoneKey(key)); }
+  function writeTombstones(key, tombs) {
+    /* 오래된 tombstone 은 버리고, 개수 상한 밖의 오래된 것부터 버린다 — 저장소가 무한히 늘지 않게. */
+    var cut = Date.now() - MERGE_TOMBSTONE_TTL_MS;
+    var keys = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
+    var out = {};
+    for (var i = 0; i < keys.length && i < MERGE_TOMBSTONE_MAX; i++) {
+      var at = Number(tombs[keys[i]]) || 0;
+      if (at > cut) out[keys[i]] = at;
+    }
+    try { localStorage.setItem(tombstoneKey(key), JSON.stringify(out)); } catch (e) {}
+    return out;
+  }
+  function applyTombstones(key, store) {
+    var tombs = readTombstones(key);
+    Object.keys(tombs).forEach(function (id) {
+      var k = taskIdKey(id), at = Number(tombs[id]) || 0;
+      if (at > 0 && store[k] && store[k] <= at) delete store[k];
+    });
+    return store;
+  }
+  /* 다시 넣는 값의 시각 — tombstone 과 같은 밀리초에 지웠다 다시 넣어도 살아나게 늦춘다. */
+  function stampPastTombstones(key, id, at) {
+    var tombs = readTombstones(key), k = taskIdKey(id), stamp = Number(at) || Date.now();
+    if (tombs[k] && Number(tombs[k]) >= stamp) {
+      stamp = Number(tombs[k]) + 1;
+      delete tombs[k];
+      writeTombstones(key, tombs);
+    }
+    return stamp;
+  }
   function mergePersisted(key, store, drop) {
     var merged = {};
     var saved = readPersisted(key);
@@ -1426,7 +1476,20 @@
       var at = Number(store[id]) || 0, k = taskIdKey(id);
       if (at > 0 && at > (merged[k] || 0)) merged[k] = at;
     });
-    (drop || []).forEach(function (id) { delete merged[taskIdKey(id)]; });
+    /* 저장소에 남은 삭제 기억을 먼저 적용한다 — 다른 탭이 옛 값을 다시 써도 되살아나지 않는다. */
+    var tombs = readTombstones(key);
+    Object.keys(tombs).forEach(function (id) {
+      var k = taskIdKey(id), at = Number(tombs[id]) || 0;
+      if (at > 0 && merged[k] && merged[k] <= at) delete merged[k];
+    });
+    var now = Date.now();
+    (drop || []).forEach(function (id) {
+      var k = taskIdKey(id);
+      delete merged[k];
+      /* 이미 남은 삭제 시각은 미루지 않는다 — 같은 drop 목록을 반복해 넘겨도 기억이 연장되지 않게. */
+      if (!(Number(tombs[k]) > 0)) tombs[k] = now;
+    });
+    writeTombstones(key, tombs);
     /* 합친 결과를 메모리에도 반영 — 다른 탭이 남긴 최신 값을 이 탭도 알게 된다. */
     Object.keys(store).forEach(function (id) { delete store[id]; });
     Object.keys(merged).forEach(function (id) { store[id] = merged[id]; });
@@ -1441,13 +1504,14 @@
       var at = Number(savedCancel[id]) || 0;
       if (at > cut) cancelRequested[taskIdKey(id)] = at;
     });
+    applyTombstones(CANCEL_KEY, cancelRequested);
   } catch (e) { cancelRequested = {}; }
   /* 이 세션에서 지운 취소 요청 키 — 병합이 다른 탭의 옛 값으로 되살리지 않게 한다.
      같은 행을 다시 요청하면 기억을 새로 넣으면서 이 목록에서도 뺀다(rememberCancelRequest). */
   var cancelRequestDropped = [];
   function rememberCancelRequest(id) {
     var key = taskIdKey(id);
-    cancelRequested[key] = Date.now();
+    cancelRequested[key] = stampPastTombstones(CANCEL_KEY, key);
     var at = cancelRequestDropped.indexOf(key);
     if (at >= 0) cancelRequestDropped.splice(at, 1);
   }
@@ -2014,9 +2078,9 @@
         applyTasksPayload(payload, done, seq);
         return;
       }
-      /* 네트워크 끊김·시간 초과는 'POST 미지원'의 증거가 아니다. 이때 GET ?pw= 로 내려가면
+      /* 네트워크 끊김·시간 초과·쿼터(429)는 'POST 미지원'의 증거가 아니다. 이때 GET ?pw= 로 내려가면
          잠깐 끊긴 것 때문에 비밀번호가 URL·Referer·액세스 로그에 남는다. 다시 POST 로 시도한다. */
-      if (payload === "network" || payload === "timeout") {
+      if (payload === "network" || payload === "timeout" || payload === "throttled") {
         tasksFailed(done, payload, seq);
         return;
       }
@@ -2555,6 +2619,7 @@
     var reason = String(payload == null ? "" : payload);
     if (reason === "duplicate") return "방금 같은 요청을 보냈어요 · 잠시 뒤 다시 시도해 주세요";
     if (reason === "timeout") return what + " 응답이 늦어지고 있어요 · 잠시 뒤 ⟳ 새로고침으로 확인해 주세요";
+    if (reason === "throttled") return what + " 요청이 잠시 몰렸어요 · 1~2분 뒤 다시 시도해 주세요";
     return what + " 연결을 확인해 주세요";
   }
 
@@ -7730,6 +7795,30 @@
   var newsSyncTimer = 0;           /* 다음 일정 **하나**만 든다 */
   var newsSyncJobs = [];           /* { kind: "tasks"|"result"|"tick", at: epoch ms } */
 
+  /* ── watch 폴링 백오프 (Round 37) ─────────────────────────────────
+     300초 단계표가 끝난 뒤의 `watch` 는 기다리는 일이 끝날 때까지 30초마다 작업함을 읽는다.
+     그 사이 429(Apps Script 쿼터)나 네트워크 오류가 나면 30초 고정 간격으로 계속 두드려
+     쿼터를 더 오래 잡아먹었다. 실패가 이어지면 간격을 2배씩 늘리고(최대 10분), 성공하면
+     30초로 돌아간다. 429 는 한 번에 8배(240초)로 물러난다. 이미 걸어 둔 watch 도 뒤로
+     미뤄 실패 직후 곧바로 재시도하지 않는다. */
+  var NEWS_WATCH_BASE_MS = 30000;
+  var NEWS_WATCH_MAX_MS = 10 * 60 * 1000;
+  var newsWatchFails = 0;
+  function newsWatchDelay() {
+    return Math.min(NEWS_WATCH_MAX_MS, NEWS_WATCH_BASE_MS * Math.pow(2, Math.min(newsWatchFails, 5)));
+  }
+  function noteNewsPoll(ok, reason) {
+    if (ok) { newsWatchFails = 0; return; }
+    newsWatchFails = Math.min(newsWatchFails + 1, 5);
+    if (reason === "throttled") newsWatchFails = Math.max(newsWatchFails, 3);
+    var delay = newsWatchDelay(), now = Date.now();
+    newsSyncJobs.forEach(function (job) {
+      if (job.kind === "watch" && job.at < now + delay) job.at = now + delay;
+    });
+    armNewsSync();
+    if (newsWatchFails === 3) addLive("뉴스 동기화 지연 · 폴링 간격을 늘려 다시 시도합니다", "warn");
+  }
+
   /* 분석이 끝난 기간 — 결과 파일이 아직 안 올라왔을 수 있어 잠시 '결과 확인 중'으로 보여 주고,
      몇 차례 더 읽는다. 예전에는 ⟳ 새로고침을 직접 눌러야만 결과가 보였고, 그 전에는
      '아직 이 기간 분석이 없습니다'라는 잘못된 안내가 떴다. */
@@ -7755,8 +7844,11 @@
     var saved = readPersisted(NEWS_AWAITING_KEY);
     Object.keys(saved).forEach(function (key) {
       var at = Number(saved[key]) || 0;
-      if (at > cut && newsPeriodMeta(key)) newsAwaiting[key] = at;
+      /* 기간 목록(`NEWS_PERIODS`)을 보지 않는다 — 선언 위치가 바뀌어도 조용히 0건이 되지 않게.
+         모르는 키는 화면 버튼이 조회하지 않고 TTL 로 스스로 사라진다(Round 37). */
+      if (at > cut) newsAwaiting[key] = at;
     });
+    applyTombstones(NEWS_AWAITING_KEY, newsAwaiting);
   }
   loadNewsAwaiting();
 
@@ -7801,16 +7893,17 @@
     });
     var waitingCancel = newsHasWaitingCancel();   /* 한 번만 센다 — 두 번 세면 화면 상태가 갈릴 수 있다 */
     if (wantResult) loadNewsAnalyses(true);
-    if (wantTasks && (forceTasks || waitingCancel)) loadTasks(function () { paintNewsAnalyses(); });
+    if (wantTasks && (forceTasks || waitingCancel)) loadTasks(function (ok, payload) { noteNewsPoll(ok, payload); paintNewsAnalyses(); });
     else paintNewsAnalyses();
     /* 경과(분)를 계속 다시 그려야 하는 동안만 다음 일정을 **하나만** 넣는다 —
        예전 tasks 단계와 tick 이 겹쳐 두 벌이 쌓이면 같은 30초에 두 번 그렸다.
        단계표(마지막 300초)가 다 돈 뒤에는 tick 대신 `watch` 를 걸어 30초마다 작업함도 다시
-       읽는다 — 5분 주기 워커의 전이가 300초 단계 직후에 와도 다음 30초 안에 반영된다. */
+       읽는다 — 5분 주기 워커의 전이가 300초 단계 직후에 와도 다음 30초 안에 반영된다.
+       watch 간격은 폴링 실패(429·네트워크)에 따라 늘어난다(`newsWatchDelay`). */
     newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick" && job.kind !== "watch"; });
     if (waitingCancel) {
       var stepsLeft = newsSyncJobs.some(function (job) { return job.kind === "tasks" || job.kind === "request"; });
-      newsSyncJobs.push({ kind: stepsLeft ? "tick" : "watch", at: now + NEWS_SYNC_TICK_MS });
+      newsSyncJobs.push({ kind: stepsLeft ? "tick" : "watch", at: now + (stepsLeft ? NEWS_SYNC_TICK_MS : newsWatchDelay()) });
     }
     armNewsSync();
   }
@@ -7821,6 +7914,8 @@
      시각 기준으로 일정을 다시 만든다 — 기다리는 일이 없으면 아무 요청도 만들지 않는다. */
   function rearmNewsSync() {
     if (!isUnlocked()) return;
+    /* 네트워크 복구·잠금 해제·탭 복귀는 폴링 실패를 씻을 기회다 — 기본 30초 간격으로 돌아간다. */
+    newsWatchFails = 0;
     var awaiting = false;
     Object.keys(newsAwaiting).forEach(function (key) { if (newsAwaitingResult(key)) awaiting = true; });
     var waitingCancel = newsHasWaitingCancel();
@@ -7836,7 +7931,7 @@
   function scheduleNewsResultSync(periods) {
     (periods || []).forEach(function (key) {
       if (key && newsPeriodMeta(key)) {
-        newsAwaiting[key] = Date.now();
+        newsAwaiting[key] = stampPastTombstones(NEWS_AWAITING_KEY, key);
         var dropped = newsAwaitDropped.indexOf(key);
         if (dropped >= 0) newsAwaitDropped.splice(dropped, 1);   /* 다시 기다리는 기간 — 지운 기록을 푼다 */
       }
@@ -8301,20 +8396,25 @@
   paintDashboard();
   measureStage();
   ensureLoop();
-  /* ── 디버그 표면 (Round 36 레드팀 표면 축소) ─────────────────────────
-     실사용 화면에는 읽기 전용 진단(ready·news)만 남긴다. 내부 제어(명령·패널 열기·캐릭터
-     상태 변경)는 자동화 테스트(navigator.webdriver)에서만 연다 — 콘솔이나 주입 스크립트가
-     앱 내부를 조작하는 통로를 실환경에서 없애고, e2e 는 그대로 쓴다. 돌려주는 값도 얼려
-     호출자가 내부 배열·객체를 바꾸지 못하게 한다. */
+  /* ── 디버그 표면 (Round 36 표면 축소 → Round 37 게이트 정밀화) ─────────
+     실사용 화면에는 읽기 전용 진단(ready·news·loadState)만 남긴다. 내부 제어(명령·패널 열기·
+     캐릭터 상태 변경)는 `?e2e=1` 로 연 테스트에서만 연다 — 예전에는 `navigator.webdriver`
+     만 보아, 자동화 브라우저로 열린 실사용 화면(확장·주입 스크립트)에서도 제어 훅이 열렸다.
+     e2e 테스트는 주소에 `e2e=1` 을 붙여 같은 훅을 쓴다. 돌려주는 값은 얼려 호출자가 내부
+     배열·객체를 바꾸지 못하게 한다. */
   var dbgSurface = {
     ready: true,
     /* 뉴스 동기화 일정표 — 테스트가 "지금 몇 개의 일정이 걸렸나"를 직접 본다(브라우저 순서까지 확인). */
     news: function () {
       return Object.freeze({ jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length });
-    }
+    },
+    /* 현황 로드 상태 — 읽기 전용 진단이라 실사용에도 남긴다(내부를 바꾸지 않는다). */
+    loadState: function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); }
   };
   var dbgControls = false;
-  try { dbgControls = !!navigator.webdriver; } catch (e) { dbgControls = false; }
+  try {
+    dbgControls = new URLSearchParams(location.search).get("e2e") === "1";
+  } catch (e) { dbgControls = false; }
   if (dbgControls) {
     dbgSurface.chars = chars;
     dbgSurface.subject = subject;
@@ -8327,7 +8427,6 @@
       }));
     };
     dbgSurface.notice = splitModelNotice;
-    dbgSurface.loadState = function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); };
     dbgSurface.stats = function () {
       return Object.freeze({
         fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, pokes: dbgSpawn.poke,

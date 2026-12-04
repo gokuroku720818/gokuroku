@@ -121,7 +121,7 @@ test("분석 완료를 감지하면 결과 파일을 스스로 다시 읽는다"
   assert.match(apply, /scheduleNewsResultSync\(finishedNews\)/);
 
   const sync = bodyOf(app, "function scheduleNewsResultSync(");
-  assert.match(sync, /newsAwaiting\[key\] = Date.now\(\)/, "결과 도착 전까지 '결과 확인 중'으로 보여 준다");
+  assert.match(sync, /newsAwaiting\[key\] = stampPastTombstones\(NEWS_AWAITING_KEY, key\)/, "결과 도착 전까지 '결과 확인 중'으로 보여 준다");
   assert.match(sync, /newsScheduleSync\("result"\)/, "결과 확인도 같은 동기화 일정표를 쓴다");
   /* 실제 결과 읽기는 그 일정표를 처리하는 runNewsSync 가 한다(캐시 5분 무시). */
   const run = bodyOf(app, "function runNewsSync(");
