@@ -2304,3 +2304,68 @@ test("접두사에 단계가 없어도 Reply/Result 머리말로 바통 담당�
     await context.close();
   }
 });
+
+/* Round 21 — 📚 옵시디언 검색방: 코드 안 [[...]] 는 칩이 아니고, 같은 질문의 옛 답이
+   새 접수 말풍선을 지우지 않는다(모바일 390×844). */
+const OBS_NOTE_TASKS = [
+  {
+    Id: 303,
+    Task: "[자비스] [옵시디언 검색] 코드 예시가 있는 노트 찾아줘",
+    Room: "obsidian",
+    Status: "done",
+    Reply: "노트를 찾았습니다",
+    Result: "실제 노트: [[진짜 노트]] 와 [[광주 코스#일정]]\n```md\n예시: [[코드 안 노트]]\n```\n인라인 `[[인라인 노트]]` 도 예시입니다.",
+    CreatedAt: "2026-12-04 09:00:00",
+    UpdatedAt: "2026-12-04 09:05:00"
+  },
+  {
+    Id: 304,
+    Task: "[자비스] [옵시디언 검색] 지난 회의에서 정한 것 찾아줘",
+    Room: "obsidian",
+    Status: "done",
+    Reply: "지난 회의 정리입니다",
+    Result: "[[회의록 11월]]",
+    CreatedAt: "2026-12-04 08:00:00",
+    UpdatedAt: "2026-12-04 08:04:00"
+  }
+];
+
+test("옵시디언 답변 칩은 코드 안 링크를 빼고, 같은 질문의 옛 답이 새 접수를 지우지 않는다 (모바일 390×844)", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, OBS_NOTE_TASKS);
+  const posts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("script.google.com")) {
+      try { posts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    }
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="obsidian"]');
+    await page.click('[data-gc-tab-btn="obsidian"]');
+    await page.waitForSelector('[data-obs-task="303"]');
+
+    /* 코드블록·인라인 코드 안의 링크는 칩이 되지 않는다. */
+    assert.deepEqual(
+      await page.locator('[data-obs-task="303"] [data-obs-copy]').allTextContents(),
+      ["📄 [[진짜 노트]]", "📄 [[광주 코스]]"]
+    );
+
+    /* 이미 끝난 같은 질문(#304)이 있어도 새 질문은 접수 말풍선으로 보여야 한다. */
+    await page.click('[data-obs-chip="지난 회의에서 정한 것 찾아줘"]');
+    await page.waitForSelector(".gc-obs-pending");
+    assert.equal(await page.locator(".gc-obs-pending").count(), 1, "옛 답이 새 접수 말풍선을 지웠습니다");
+    assert.match(await page.textContent(".gc-obs-pending"), /지난 회의에서 정한 것 찾아줘/);
+    assert.equal((await page.textContent("#gc-obs-count")).trim(), "3", "접수 중인 질문도 세야 합니다");
+    const sent = posts.filter(p => String(p.task || "").includes("[옵시디언 검색]")).pop();
+    assert.ok(sent, "작업함 POST 가 없습니다");
+    assert.equal(sent.room, "obsidian");
+    assert.equal(sent.task, "[자비스] [옵시디언 검색] 지난 회의에서 정한 것 찾아줘");
+
+    const docW = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(docW <= 1, `문서 가로 넘침 ${docW}px`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

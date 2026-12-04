@@ -5661,11 +5661,17 @@
     return '<button type="button" class="gc-obs-note" data-obs-copy="' + esc(ref) + '" title="' + esc((n && n.path) || ref) + '">📄 ' + esc(ref) + "</button>";
   }
 
-  /* 답변 본문(Result/Reply)에서 [[위키링크]]만 뽑아 복사 칩으로 — 서버가 따로 주지 않아도 된다. */
+  /* 답변 본문(Result/Reply)에서 [[위키링크]]만 뽑아 복사 칩으로 — 서버가 따로 주지 않아도 된다.
+     · 별칭 `[[노트|별칭]]`·헤딩 `[[노트#제목]]`·경로 `[[폴더/노트]]` 는 노트 이름만 남긴다.
+     · 같은 노트가 여러 번 나와도 칩은 하나(최대 6개).
+     · 코드블록·인라인 코드 안의 `[[...]]` 는 링크가 아니라 예시/코드이므로 칩으로 만들지 않는다.
+     · 노트 이름은 한 줄·120자까지만 인정한다(줄바꿈을 건너뛰어 문장을 삼키지 않게). */
   function obsLinksFrom(text) {
-    var out = [], seen = {};
-    var re = /\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, m;
     var s = String(text || "");
+    s = s.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/~~~[\s\S]*?(?:~~~|$)/g, " ");
+    s = s.replace(/`[^`\n]*`/g, " ");
+    var out = [], seen = {};
+    var re = /\[\[([^\[\]|#\n]{1,120})(?:[|#][^\]\n]*)?\]\]/g, m;
     while ((m = re.exec(s))) {
       var name = m[1].trim();
       if (!name || seen[name]) continue;
@@ -5693,14 +5699,16 @@
   function obsTaskHTML(t) {
     var id = esc(t.Id);
     var q = taskTitle(t);
-    var reply = taskReplyText(t), result = taskResultText(t);
+    var reply = taskReplyText(t).trim(), result = taskResultText(t).trim();
     var body = result || reply;
     var status = String(t.Status || "pending");
     var open = taskOpenState(t);
+    var cancelled = open && isCancelRequested(t);
+    var stateText = cancelled ? "취소 요청됨 · 워커가 곧 취소합니다" : (OBS_STATE_TEXT[status] || status);
     var links = obsLinksFrom(body);
     var html = '<div class="gc-obs-turn" data-obs-task="' + id + '">';
     html += '<div class="gc-obs-q"><span class="gc-obs-time">' + esc(fmtTaskTime(t.CreatedAt)) + " · #" + id + " · " +
-      esc(OBS_STATE_TEXT[status] || status) + "</span>" + esc(q) + "</div>";
+      esc(stateText) + "</span>" + esc(q) + "</div>";
     if (links.length) html += '<div class="gc-obs-notes">' + links.map(obsNoteChipHTML).join("") + "</div>";
     if (body) {
       var summary = reply && result && reply.replace(/\s+/g, " ").trim() !== result.replace(/\s+/g, " ").trim()
@@ -5776,6 +5784,9 @@
     return html;
   }
 
+  /* 시트에 새 행이 나타나면 낙관적 질문 말풍선을 걷어 낸다.
+     같은 질문을 전에 했어도 그 옛 답(이미 보던 행)은 새 접수의 증거가 아니다 —
+     보낼 때 이미 있던 Id 는 `known` 에 담아 두고 건너뛴다. */
   function reconcileObsPending() {
     if (!obsPending.length) return;
     var now = Date.now();
@@ -5783,8 +5794,10 @@
       if (p.failed) return now - p.at < 45000;
       var want = String(p.question).replace(/\s+/g, " ").trim();
       for (var i = 0; i < tasks.length; i++) {
-        if (taskKind(tasks[i]) !== OBSIDIAN_ROOM) continue;
-        if (taskTitle(tasks[i]).replace(/\s+/g, " ").trim() === want) return false;
+        var t = tasks[i];
+        if (taskKind(t) !== OBSIDIAN_ROOM) continue;
+        if (p.known && p.known[String(t.Id)]) continue;
+        if (taskTitle(t).replace(/\s+/g, " ").trim() === want) return false;
       }
       return now - p.at < 180000;
     });
@@ -5833,14 +5846,17 @@
 
   /* 질문 → 작업함 `Room=obsidian` 행. 백엔드 검색 호출은 하지 않는다. */
   function askObsidian(raw) {
-    var q = String(raw || "").trim();
-    if (!q) return;
+    /* 입력창 maxlength 와 같은 500자 상한 — 붙여넣기·칩·프로그램 호출도 같은 규격을 지킨다. */
+    var q = String(raw || "").trim().slice(0, 500);
+    if (!q) { pushToast("📚 볼트에 물어볼 내용을 적어 주세요"); return; }
     var payload = OBSIDIAN_PREFIX + " " + q;
     if (taskSendBlocked(payload, OBSIDIAN_ROOM)) {
       pushToast("방금 같은 질문을 보냈어요 · 중복 접수를 막았습니다");
       return;
     }
-    var item = { time: hhmm(), question: q, at: Date.now(), failed: false };
+    var known = {};
+    tasks.forEach(function (t) { known[String(t.Id)] = 1; });
+    var item = { time: hhmm(), question: q, at: Date.now(), failed: false, known: known };
     obsPending.push(item);
     if (obsPending.length > 6) obsPending.shift();
     paintObsidianFeed();
@@ -6070,6 +6086,9 @@
      우현봇(1단계)이 집지 않는다. 나머지 담당은 기존 방 규칙 그대로. */
   function taskPostRoom(kind, roomId) {
     if (kind === "relay") return RELAY_ROOM;
+    /* 방이 고정된 작업은 호출부가 roomId 를 빼먹어도 잘못된 방(ceo)으로 새지 않는다. */
+    if (kind === "obsidian") return OBSIDIAN_ROOM;
+    if (kind === "news") return "news-analysis";
     return roomId || "ceo";
   }
 
