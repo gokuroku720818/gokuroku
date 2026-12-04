@@ -6825,6 +6825,110 @@
     bindEventsControls();
   }
 
+  /* 📓 옵시디언 퀵 메모 인박스 — 본폰이 볼트 `state` 브랜치 `06_Archive/_system/dashboard.json`
+     에 올린 현황을 백엔드(`/api/office/dashboard`)가 정리해 준다(볼트 토큰은 브라우저로 오지 않는다).
+     응답 계약: { ok, found, updated_at,
+                  obsidianInbox: { pendingCount, lastCommittedAt, recentTitles, totalCount?, ... } }
+     낯선 모양(배열 아님·문자열 숫자·음수·긴 제목)도 화면을 깨뜨리지 않게 여기서 한 번 더 다듬는다. */
+  var oiState = {
+    loaded: false, loading: false, at: 0, found: false, pending: 0, total: 0,
+    last: "", titles: [], updated: "", error: "", fromStatus: false
+  };
+  var OI_TITLES_MAX = 5;
+  function oiCount(v) {
+    var n = Number(v);
+    if (!isFinite(n) || n < 0) return 0;
+    return Math.min(99999, Math.floor(n));
+  }
+  function oiTitles(raw) {
+    var out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (v) {
+      if (out.length >= OI_TITLES_MAX || v == null) return;
+      var text = String(typeof v === "object" ? "" : v).replace(/\s+/g, " ").trim().slice(0, 80);
+      if (text && out.indexOf(text) < 0) out.push(text);
+    });
+    return out;
+  }
+  /* 최근 커밋 시각 — 화면이 읽을 수 있는 표기만 받는다(서버가 정리하지만 응답이 낯설어도
+     '어제쯤' 같은 문장을 '최근 커밋'으로 보여 주지 않는다). */
+  function oiLastAt(v) {
+    var m = String(v == null ? "" : v).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    return m ? m[1] + " " + m[2] + ":00" : "";
+  }
+  function paintObsidianInbox() {
+    var list = document.getElementById("dash-obsidian-list");
+    if (!list) return;
+    if (oiState.error) {
+      setHTML(list, '<li class="oi-empty">현황을 불러오지 못했어요 · ⟳ 새로고침으로 다시 시도해 주세요</li>');
+    } else if (oiState.loading && !oiState.loaded) {
+      setHTML(list, '<li class="oi-empty">퀵 메모 현황을 확인하고 있습니다…</li>');
+    } else if (!oiState.found) {
+      setHTML(list, '<li class="oi-empty">아직 퀵 메모 동기화 기록이 없습니다</li>');
+    } else if (!oiState.titles.length) {
+      setHTML(list, '<li class="oi-empty">대기 중인 퀵 메모가 없습니다</li>');
+    } else {
+      setHTML(list, oiState.titles.map(function (t) { return '<li class="oi-title">' + esc(t) + '</li>'; }).join(""));
+    }
+    dashText("dash-obsidian-tag", oiState.error ? "—" : oiState.found ? "대기 " + oiState.pending + "건" : "기록 없음");
+    dashText("dash-obsidian-note", oiState.error
+      ? "state 브랜치 dashboard.json · 마지막으로 받은 값이 없습니다"
+      : oiState.found
+        ? (oiState.last ? "최근 커밋 " + shortWhen(oiState.last) + " · " : "") +
+          (oiState.total ? "누적 " + oiState.total + "건 · " : "") + "state 브랜치 dashboard.json"
+        : "state 브랜치 dashboard.json · 본폰이 올리면 자동으로 표시됩니다");
+  }
+  /* 블록을 화면 상태로 옮긴다 — status.enc.json(본폰)과 볼트 dashboard.json(백엔드) 두 길이
+     같은 모양을 쓰므로 적용은 한 곳에서 한다. */
+  function oiApply(box, updated) {
+    oiState.found = !!box;
+    oiState.pending = box ? oiCount(box.pendingCount) : 0;
+    oiState.total = box ? oiCount(box.totalCount) : 0;
+    oiState.last = box ? oiLastAt(box.lastCommittedAt) : "";
+    oiState.titles = box ? oiTitles(box.recentTitles) : [];
+    oiState.updated = String(updated || "");
+    oiState.loaded = true;
+    oiState.error = "";
+    paintObsidianInbox();
+  }
+  /* 본폰이 status.enc.json 의 dashboard 안에 obsidianInbox 를 함께 실어 보내면 그 값을 쓴다 —
+     볼트 `dashboard.json`(state)을 아직 올리지 않았어도 카드가 바로 뜬다. */
+  function applyStatusObsidianInbox(dash) {
+    var box = dash && (dash.obsidianInbox || dash.obsidian_inbox);
+    var has = !!box && typeof box === "object" && !Array.isArray(box);
+    oiState.fromStatus = has;
+    if (!has) return;
+    oiApply(box, dash.obsidianInboxUpdatedAt || dash.updatedAt || "");
+  }
+  function loadObsidianInbox(force) {
+    if (!dashViewStart(oiState, force)) return;
+    fetchDashJson("/api/office/dashboard", function (j) {
+      oiState.loading = false;
+      if (j && j.ok === true) {
+        oiState.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
+        var box = j.found === true && j.obsidianInbox && typeof j.obsidianInbox === "object" ? j.obsidianInbox : null;
+        /* status.enc.json 에 이미 값이 있는데 볼트 파일이 아직 없으면 '기록 없음'으로 덮지 않는다. */
+        if (!box && oiState.fromStatus) { paintObsidianInbox(); return; }
+        if (box && oiState.fromStatus) return;   /* 본폰 값이 더 최신 — 덮지 않는다 */
+        oiApply(box, j.updated_at || "");
+      } else {
+        oiState.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
+        oiState.error = "load";
+      }
+      paintObsidianInbox();
+    });
+  }
+  (function bindObsidianInbox() {
+    var btn = document.getElementById("dash-obsidian-refresh");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var end = beginBusyButton(btn, "…", "⟳");
+      oiState.error = "";
+      paintObsidianInbox();
+      loadObsidianInbox(true);
+      setTimeout(end, 400);
+    });
+  })();
+
   /* 자동화 수동 실행 — 허용 목록(safe_run)이 있는 액션만 버튼이 그려진다.
      버튼은 5초 뒤 다시 눌리므로, 같은 키는 30초 안에 한 번만 접수해 중복 실행 행을 막는다. */
   var runAcceptedAt = {};
@@ -7534,6 +7638,9 @@
       ? "현황 자료를 기다리는 중입니다"
       : (dashUpdated ? "현황 기준 " + dashUpdated : "현황 기준 시각 없음"));
 
+    /* 📓 옵시디언 퀵 메모 — 본폰이 status.enc.json 에 함께 실어 보낸 값이 있으면 바로 쓴다. */
+    applyStatusObsidianInbox(dash);
+
     /* KPI 1 — 열린 일 (사용자 메모 + 숨기지 않은 상태 항목) */
     openTaskRows = tasks;
     paintOpenCount();
@@ -7579,6 +7686,7 @@
     loadAutomations(false);
     loadBriefings(false);
     loadEvents(false);
+    loadObsidianInbox(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
   }
 
@@ -7697,6 +7805,7 @@
       addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
       loadTasks();
+      loadObsidianInbox(false);
       pingBrainStatus();
       startTaskPolling();
       startStatusTicker();
