@@ -2358,7 +2358,7 @@
   /* 취소 가능 작업 판정 — 작업함 행·대화 피드·취소 요청이 같은 조건을 쓰게 한 곳에 둔다.
      pending 이면 "pending", running 이면 "running", 끝난 작업은 빈 값을 돌려준다. */
   function taskOpenState(t) {
-    var status = String((t && t.Status) || "");
+    var status = cellText(t && t.Status).toLowerCase();
     return status === "pending" || status === "running" ? status : "";
   }
 
@@ -2410,12 +2410,18 @@
      jarvis | servant(🕵️ 서브봇) | uwon(🩷 우현피클) | relay(🔄 3대장 릴레이) */
   /* Room 열이 1차 기준 — `relay`(릴레이 채팅방)·`news-analysis`(뉴스 기간별 분석)는
      Task 접두사와 무관하게 그 방 작업이다. 나머지는 기존 접두사 규칙을 그대로 쓴다. */
+  /* 시트 칸 값 정리 — 복사·붙여넣기로 섞이는 폭 없는 문자(U+200B~U+200D·U+FEFF)와 앞뒤
+     공백을 지운다. `서브봇\u200b`·` relay ` 을 다른 담당/방으로 읽어 바통을 놓치지 않게. */
+  function cellText(v) {
+    return scalarCell(v).replace(/[\u200b-\u200d\ufeff]/g, "").trim();
+  }
+
   function taskKind(t) {
-    var room = String((t && t.Room) || "").trim();
+    var room = cellText(t && t.Room);
     if (room === RELAY_ROOM) return "relay";
     if (room === OBSIDIAN_ROOM) return "obsidian";
     if (room === "news-analysis") return "news";
-    var s = String((t && t.Task) || "");
+    var s = cellText(t && t.Task);
     if (s.indexOf("[릴레이") === 0) return "relay";
     if (s.indexOf(SERVANT_TAG) === 0) return "servant";
     if (s.indexOf(PARTNER_TAG) === 0) return "uwon";
@@ -2423,7 +2429,7 @@
        지금 Apps Script 목록은 아직 A~H 만 돌려주므로(값이 없으면) 아래는 그대로 자비스다.
        값을 읽는 워커(pickup_logic)와 화면이 같은 담당을 보게 하는 보완 — 우현·서브봇 행을
        '자비스 작업'으로 잘못 분류해 필터에서 숨기지 않는다. */
-    var a = String((t && t.Assignee) || "").trim();
+    var a = cellText(t && t.Assignee);
     if (a === "서브봇") return "servant";
     if (a === "우현피클") return "uwon";
     return "jarvis";
@@ -2461,17 +2467,17 @@
      예전에는 개편 행(relayStage)과 옛 행(relayStageOf)이 서로 다른 함수로 판정해,
      같은 행이 부르는 곳에 따라 다른 단계로 보일 수 있었다. */
   function relayStage(t) {
-    var s = String((t && t.Task) || "").trim();
+    var s = cellText(t && t.Task);
     var close = s.indexOf("]");
     var head = s.slice(0, close >= 0 ? Math.min(close + 1, 80) : 80);
     var m = head.match(/^\[\s*(?:릴레이\s*)?([1-4])\s*단계/);
     if (m) return Number(m[1]);
     var last = relayStepsFor(t).length; /* 4단계 개편 / 옛 3단계 */
-    var done = String((t && t.Status) || "").trim() === "done";
-    var a = String((t && t.Assignee) || "").trim();
+    var done = cellText(t && t.Status).toLowerCase() === "done";
+    var a = cellText(t && t.Assignee);
     /* ② 옛 3단계 행 — 방이 relay 로 정해져 있지 않은(그러나 방 값은 있는) 행.
        방 값이 아예 없는 옛 행은 지금처럼 개편 번호로 읽는다(화면 계약 유지). */
-    var room = String((t && t.Room) || "").trim();
+    var room = cellText(t && t.Room);
     if (room && room !== RELAY_ROOM) {
       var legacyMark = s.match(/\[\s*([1-4])\s*단계/);
       if (legacyMark) return Number(legacyMark[1]);
@@ -2490,8 +2496,8 @@
   }
   /* 개편 전 3단계 행 — Room 이 relay 가 아니면서 릴레이 표기가 있는 행(옛 접두사·Reply 기록). */
   function isLegacyRelay(t) {
-    if (String((t && t.Room) || "").trim() === RELAY_ROOM) return false;
-    return hasRelayMark(t) || /^\[릴레이/.test(String((t && t.Task) || ""));
+    if (cellText(t && t.Room) === RELAY_ROOM) return false;
+    return hasRelayMark(t) || /^\[릴레이/.test(cellText(t && t.Task));
   }
   function relayStepsFor(t) { return isLegacyRelay(t) ? LEGACY_RELAY_STEPS : RELAY_STEPS; }
   function relayStepsDone(t) { return relayStepsFor(t).length; }
@@ -2621,11 +2627,38 @@
     return !!key && key !== "google-session";
   }
 
+  /* 목록 응답의 행을 화면이 믿을 수 있는 모양으로 세운다 — 객체가 아닌 행( null·문자열·배열 )이나
+     Id 가 빈 행은 버린다(누르면 어느 행인지 알 수 없어 남의 행이 열린다). 칸 값은 cellText 로
+     폭 없는 문자·앞뒤 공백을 지우고, Status 는 소문자로 맞춘다. */
+  function scalarCell(v) {
+    if (typeof v === "string") return v;
+    if (typeof v === "number" && isFinite(v)) return String(v);
+    return ""; /* 객체·배열·불리언은 빈 값 — `[object Object]` 가 화면에 새지 않게 */
+  }
+
+  function cleanTaskRow(t) {
+    if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+    var id = scalarCell(t.Id).trim();
+    if (!id) return null;
+    return {
+      Id: id,
+      Task: scalarCell(t.Task),
+      Room: cellText(t.Room),
+      Status: cellText(t.Status).toLowerCase(),
+      Reply: scalarCell(t.Reply),
+      Result: scalarCell(t.Result),
+      CreatedAt: scalarCell(t.CreatedAt),
+      UpdatedAt: scalarCell(t.UpdatedAt),
+      Assignee: cellText(t.Assignee)
+    };
+  }
+
   /* 목록 응답을 화면 상태에 반영한다 — GET·POST 어느 경로로 받아도 같은 처리를 쓴다. */
   function applyTasksPayload(payload, done, seq) {
     if (seq != null && seq !== tasksSeq) { if (done) done(false, "stale"); return; }
     tasksLoading = false;
-    tasks = payload.tasks;
+    var incoming = Array.isArray(payload.tasks) ? payload.tasks : [];
+    tasks = incoming.map(cleanTaskRow).filter(Boolean);
     tasksLoaded = true;
     tasksFail = 0;
     tasksAt = Date.now();
@@ -2839,7 +2872,7 @@
 
   /* 🩷 우현피클 전용 채팅 뷰 — 시트에 쌓인 같은 행을 지시·답변 말풍선으로 보여 준다 */
   function uwonThreadHTML(list) {
-    var items = list.slice().sort(function (a, b) { return (Number(a.Id) || 0) - (Number(b.Id) || 0); });
+    var items = list.slice().sort(function (a, b) { return (idNum(a.Id) - idNum(b.Id)) || (taskStampMs(a) - taskStampMs(b)); });
     if (!items.length) {
       return '<div class="uwon-empty"><div class="uwon-empty-icon">🩷</div><strong>아직 우현피클에게 보낸 지시가 없습니다.</strong>' +
         '<p>아래 입력창에서 <b>🩷 우현피클</b>을 고르고 일을 맡기면 이 자리에 채팅처럼 쌓입니다.</p></div>';
@@ -2879,7 +2912,7 @@
     /* 최근 결과물 — 시트는 오래된 행부터 오므로 그대로 slice 하면 옛 작업만 보인다.
        만든 시각(없으면 Id) 내림차순으로 세워 진짜 최근 12건을 보여 준다. */
     var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed" || t.Status === "canceled" || t.Status === "cancelled"; })
-      .slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || ((Number(b.Id) || 0) - (Number(a.Id) || 0)); });
+      .slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
     /* 담당 필터 때문에 비었는지, 정말 작업이 없는지 구분한다 —
        "완료된 작업이 아직 없습니다"라고 하면 다른 담당의 작업은 있는데 없다고 알리는 셈이다. */
     var filterEmpty = taskFilter !== "all" && !list.length && tasks.length > 0;
@@ -2938,14 +2971,14 @@
         el.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          openTaskDetail(Number(el.getAttribute("data-task-open")));
+          openTaskDetail(el.getAttribute("data-task-open"));
         });
       })(openers[o]);
     }
     var rows = root.querySelectorAll("[data-task]");
     for (var i = 0; i < rows.length; i++) {
       (function (el) {
-        var id = Number(el.getAttribute("data-task"));
+        var id = el.getAttribute("data-task");
         /* 카드 전체를 눌러 상세를 여는 핸들러 — 카드 안의 버튼·접기/펼치기·링크는
            그 요소의 일이다(예: 릴레이 스레드의 '결과 전문 보기'). 여기서 같이 받으면
            details 가 열리면서 그 위에 작업 상세 모달이 떠 화면을 가린다. */
@@ -5168,11 +5201,34 @@
      시트 CreatedAt("2026-12-02 16:07:00", KST)과 로컬 작업 id(wk-<ms>)를
      같은 축으로 세워 대화 피드에 시간순으로 섞는다. */
   function taskStampMs(t) {
-    var s = String((t && t.CreatedAt) || "");
-    var m = s.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
-    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5], +(m[6] || 0));
+    /* CreatedAt → epoch(ms). 오프셋(Z · +09:00 · -0500)이 있으면 그대로 읽고, 없으면 시트
+       관례대로 KST 로 본다. 달력에 없는 날짜(2026-02-31)는 0 — Date.UTC 가 3월 3일로 굴려
+       '최근 결과물' 맨 앞에 앉히면 안 된다. */
+    var s = String((t && t.CreatedAt) || "").trim();
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?(Z|[+-]\d{2}:?\d{2})?$/);
+    if (m) {
+      var y = +m[1], mo = +m[2], da = +m[3], hh = +(m[4] || 0), mi = +(m[5] || 0), ss = +(m[6] || 0);
+      if (mo < 1 || mo > 12 || da < 1 || hh > 23 || mi > 59 || ss > 59) return 0;
+      var probe = new Date(Date.UTC(y, mo - 1, da));
+      if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== da) return 0;
+      var offsetMinutes = 540; /* 오프셋 없는 값 = KST */
+      if (m[7] === "Z") offsetMinutes = 0;
+      else if (m[7]) {
+        var digits = m[7].slice(1).replace(":", "");
+        var oh = +digits.slice(0, 2), om = +digits.slice(2);
+        if (oh > 23 || om > 59) return 0;
+        offsetMinutes = (m[7].charAt(0) === "-" ? -1 : 1) * (oh * 60 + om);
+      }
+      return Date.UTC(y, mo - 1, da, hh, mi, ss) - offsetMinutes * 60000;
+    }
     var d = Date.parse(s);
     return isNaN(d) ? 0 : d;
+  }
+
+  /* Id 정렬 키 — 숫자가 아니면 0. comparator 가 NaN 을 돌려주면 정렬이 멈춘 것처럼 보인다. */
+  function idNum(v) {
+    var n = Number(String(v == null ? "" : v).trim());
+    return isFinite(n) ? n : 0;
   }
 
   /* 작업 결과물 보드는 지금 방의 작업만 보여 주고, 필터는 그 안의 상태(전체/진행/완료)만 가른다. */
@@ -5333,7 +5389,7 @@
   }
 
   function gcBoardHTML() {
-    var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (Number(b.Id) - Number(a.Id)); });
+    var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
     if (!list.length) {
       return emptyStateHTML("gc-board-empty", roomTasks().length ? "이 필터에 해당하는 작업이 없습니다." : "이 방에는 아직 작업 결과물이 없습니다. 왼쪽에 일을 적어 보내 보세요.");
     }
@@ -5394,7 +5450,7 @@
   /* 담당자(Assignee)나 [서브봇]·[우현피클] 접두사만 있는 작업 — '전체 에이전트 작업'에서 보여 준다. */
   function isAgentOwnedTask(t) {
     if (isRelayTask(t) || hasRelayMark(t)) return true;
-    var a = String((t && t.Assignee) || "").trim();
+    var a = cellText(t && t.Assignee);
     if (a === "서브봇" || a === "우현피클" || a === "자비스") return true;
     return taskKind(t) !== "jarvis";
   }
@@ -5441,7 +5497,7 @@
 
   function relayActiveTask() {
     var live = relayTasks().filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
-    live.sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || ((Number(b.Id) || 0) - (Number(a.Id) || 0)); });
+    live.sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
     return live[0] || null;
   }
 
@@ -5547,7 +5603,7 @@
 
   function agentsFeedHTML() {
     var list = agentScopedTasks().slice().sort(function (a, b) {
-      return (taskStampMs(b) - taskStampMs(a)) || ((Number(b.Id) || 0) - (Number(a.Id) || 0));
+      return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id));
     });
     if (!list.length && !relayPending.length) return relayEmptyHTML();
     var html = "";
@@ -5823,7 +5879,7 @@
         el.addEventListener("click", function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
-          openTaskDetail(Number(el.getAttribute("data-task-open")));
+          openTaskDetail(el.getAttribute("data-task-open"));
         });
       })(openers[o]);
     }

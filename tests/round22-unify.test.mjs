@@ -52,6 +52,8 @@ const consts = [
 ].join("\n");
 
 const names = [
+  "cellText",
+  "scalarCell",
   "relayMarkedStage",
   "relayStage",
   "relayStepsFor",

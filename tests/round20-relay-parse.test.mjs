@@ -60,7 +60,7 @@ const consts = [
 /* relayStage 는 Round 21 부터 Reply/Result 머리말 보정(relayMarkedStage)과
    옛 3단계 판별(relayStepsFor→isLegacyRelay→hasRelayMark→relayTextBlob)을 함께 쓴다. */
 const names = [
-  "relayStage", "taskTitle", "taskKind", "taskPostRoom", "gcTaskPrefix",
+  "cellText", "scalarCell", "relayStage", "taskTitle", "taskKind", "taskPostRoom", "gcTaskPrefix",
   "taskSendKey", "taskSendBlocked", "taskSendMark", "obsLinksFrom",
   "relayMarkedStage", "relayStepsFor", "isLegacyRelay", "hasRelayMark", "relayTextBlob",
   "taskFieldText", "taskReplyText", "taskResultText",
