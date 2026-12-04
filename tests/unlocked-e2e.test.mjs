@@ -2369,3 +2369,36 @@ test("옵시디언 답변 칩은 코드 안 링크를 빼고, 같은 질문의 �
     await context.close();
   }
 });
+
+/* Round 21 — 📰 뉴스 분석 응답이 실패했을 때 '분석 없음'으로 단정하지 않는다( 모바일 390×844). */
+test("📰 뉴스 분석을 불러오지 못하면 결과 없음이 아니라 확인 실패로 보인다", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 });
+  let calls = 0;
+  await page.route("https://ai-debate-room-us.onrender.com/api/office/news-analyses", route => {
+    calls += 1;
+    return route.fulfill({
+      status: 500,
+      contentType: "application/json; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ ok: false, error: "boom" })
+    });
+  });
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="news"]');
+    await page.waitForFunction(() => document.documentElement.dataset.view === "news");
+    await page.waitForFunction(() => /불러오지 못했어요/.test(document.getElementById("news-period-list").textContent));
+    const badges = await page.locator("#news-period-list .news-acc-state").allTextContents();
+    assert.equal(badges.length, 5);
+    assert.ok(badges.every(b => b.trim() === "확인 실패"), `배지가 '결과 없음'으로 단정했습니다: ${badges.join(",")}`);
+    assert.equal(await page.locator("#news-period-list .news-acc-request").count(), 0,
+      "결과 유무를 모르는 상태에서 재요청 버튼을 권하지 않습니다");
+    assert.ok(calls >= 1);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    /* 500 응답은 브라우저가 콘솔에 남긴다 — 의도한 실패이므로 그 줄만 빼고 JS 오류가 없어야 한다. */
+    assert.deepEqual(errors.filter(e => !/status of 500/.test(e)), []);
+  } finally {
+    await context.close();
+  }
+});

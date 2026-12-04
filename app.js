@@ -7536,6 +7536,8 @@
   ];
   var newsAnalyses = { loaded: false, loading: false, at: 0, items: [], error: "" };
   var NEWS_ANALYSIS_TTL_MS = 5 * 60 * 1000;
+  /* 접수 직후 시트 목록이 도착하기 전의 기억 — 같은 기간을 연달아 눌러도 행이 두 개 생기지 않는다. */
+  var newsRequested = {};
 
   function newsPeriodMeta(key) {
     for (var i = 0; i < NEWS_PERIODS.length; i++) if (NEWS_PERIODS[i].key === key) return NEWS_PERIODS[i];
@@ -7557,19 +7559,29 @@
     var r = newsPeriodRange(key);
     return "[뉴스분석] period=" + p.key + " 기간=" + p.label + " " + r.from + "~" + r.to;
   }
+  /* 기간 키는 **토큰으로** 비교한다 — `period=1m` 이 `period=1m…` 같은 다른 문자열에 걸리지 않게. */
+  function newsTaskPeriod(t) {
+    var m = String((t && t.Task) || "").match(/(?:^|\s)period=([0-9a-z]+)(?:\s|$)/i);
+    if (!m) return "";
+    var key = m[1].toLowerCase();
+    return newsPeriodMeta(key) ? key : "";
+  }
   function pendingNewsRequest(key) {
     for (var i = 0; i < tasks.length; i++) {
       var t = tasks[i];
       if (taskKind(t) !== "news") continue;
       if (t.Status !== "pending" && t.Status !== "running") continue;
-      if (String(t.Task || "").indexOf("period=" + key) >= 0) return t;
+      if (newsTaskPeriod(t) === key) return t;
     }
+    var at = Number(newsRequested[key]) || 0;
+    if (at && Date.now() - at < 180000) return { Id: "접수 중", Task: "", Status: "pending", local: true };
     return null;
   }
   function newsAnalysisFor(key) {
     var best = null;
     newsAnalyses.items.forEach(function (row) {
-      if (!row || row.period !== key || !row.markdown) return;
+      if (!row || row.period !== key) return;
+      if (typeof row.markdown !== "string" || !row.markdown.trim()) return;
       if (!best || String(row.created_at || "") > String(best.created_at || "")) best = row;
     });
     return best;
@@ -7591,6 +7603,7 @@
       var badge = report ? '<span class="news-acc-state ready">분석 완료</span>' +
             (report.created_at ? '<span class="news-acc-time">' + esc(shortWhen(report.created_at)) + "</span>" : "")
         : pending ? '<span class="news-acc-state wait">요청 접수 · 분석 대기</span>'
+        : newsAnalyses.error ? '<span class="news-acc-state wait">확인 실패</span>'
         : '<span class="news-acc-state">결과 없음</span>';
       var title = report ? String(report.title || "").trim() : "";
       var titleHTML = report && title && title !== p.label + " 뉴스 분석"
@@ -7602,7 +7615,12 @@
           (report.model ? esc(report.model) + " · " : "") + "자비스 분석</div>" +
           '<div class="news-acc-body">' + mdToHTML(report.markdown) + "</div>";
       } else if (pending) {
-        body = '<p class="news-acc-empty">작업함에 접수했어요(#' + esc(pending.Id) + "). 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>";
+        body = pending.local
+          ? '<p class="news-acc-empty">작업함에 접수하는 중입니다. 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>'
+          : '<p class="news-acc-empty">작업함에 접수했어요(#' + esc(pending.Id) + "). 자비스가 분석을 마치면 결과가 이 칸에 표시됩니다.</p>";
+      } else if (newsAnalyses.error) {
+        /* 읽기 실패를 "분석 없음"으로 단정하지 않는다 — 결과가 있는데 못 불러온 것일 수 있다. */
+        body = '<p class="news-acc-empty">결과를 확인하지 못했어요 · ⟳ 새로고침으로 다시 시도해 주세요.</p>';
       } else {
         body = '<p class="news-acc-empty">아직 이 기간 분석이 없습니다. 위 기간 버튼을 누르면 분석을 요청합니다.</p>' +
           '<button type="button" class="news-acc-request" data-news-period="' + esc(p.key) + '">' + esc(p.label) + " 분석 요청</button>";
@@ -7628,7 +7646,8 @@
     var foot = document.getElementById("news-period-foot");
     if (foot) {
       foot.textContent = newsAnalyses.loaded
-        ? (newsAnalyses.updated_at ? "결과 기준 " + newsAnalyses.updated_at + " · " : "") + "기간을 고르면 작업함에 분석을 접수합니다 · 비식별 요약만 표시합니다"
+        ? (newsAnalyses.error ? "⚠️ 갱신 실패 · 마지막으로 받은 결과입니다 · " : "") +
+          (newsAnalyses.updated_at ? "결과 기준 " + newsAnalyses.updated_at + " · " : "") + "기간을 고르면 작업함에 분석을 접수합니다 · 비식별 요약만 표시합니다"
         : "결과는 분석이 끝나면 자동으로 표시됩니다 · 비식별 요약만 표시합니다";
     }
   }
@@ -7645,20 +7664,21 @@
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (j) {
         newsAnalyses.loading = false;
-        newsAnalyses.at = Date.now();
         if (j && j.ok === true && Array.isArray(j.items)) {
+          newsAnalyses.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
           newsAnalyses.items = j.items;
           newsAnalyses.updated_at = String(j.updated_at || "");
           newsAnalyses.loaded = true;
           newsAnalyses.error = "";
         } else {
+          newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + 30000;  /* 30초 뒤 재시도 */
           newsAnalyses.error = "load";
         }
         paintNewsAnalyses();
       })
       .catch(function () {
         newsAnalyses.loading = false;
-        newsAnalyses.at = Date.now();
+        newsAnalyses.at = Date.now() - NEWS_ANALYSIS_TTL_MS + 30000;
         newsAnalyses.error = "load";
         paintNewsAnalyses();
       });
@@ -7675,6 +7695,7 @@
         pushToast("뉴스 분석 요청을 넣지 못했어요 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증)" : ""));
         return;
       }
+      newsRequested[p.key] = Date.now();
       pushToast("📰 " + p.label + " 뉴스 분석을 접수했어요 · 자비스가 분석을 마치면 이 화면에 표시됩니다");
       addLive("뉴스 기간 분석 접수 · " + p.label, "task");
       loadTasks();
