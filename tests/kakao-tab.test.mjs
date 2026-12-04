@@ -188,7 +188,7 @@ test("📌 할 일 추출은 담당 4종(자비스/명왕서브봇/우현피클/
   assert.match(prefixes, /uwon: PARTNER_TAG \+ " "/, "[우현피클] 접두사");
   assert.match(prefixes, /jarvis: ""/, "자비스는 접두사 없음");
   const add = app.slice(app.indexOf("function ktAddTodo"), app.indexOf("function bindKakaoEvents"));
-  assert.match(add, /postTask\(text, "ceo"/, "Apps Script 작업함 등록 경로를 그대로 재사용합니다");
+  assert.match(add, /postTask\(text, taskPostRoom\(pick\.key, "ceo"\)/, "Apps Script 작업함 등록 경로를 그대로 재사용합니다");
   assert.match(add, /AGENT_ROOM_PREFIX\[pick\.key\] \+ t\.task/, "담당별 접두사를 붙입니다");
   assert.match(add, /pick\.toast/, "토스트 문구도 고른 담당에 맞게");
   assert.match(add, /pick\.live \+ " 작업함 접수/, "실시간 로그도 고른 담당 이름으로");

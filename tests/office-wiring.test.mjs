@@ -418,3 +418,10 @@ test("릴레이 4단계 이름은 모바일에서도 2×2로 모두 보인다", 
   assert.match(ownerKey, /st === 1\) return "uwon"/);
   assert.match(ownerKey, /st === 3\) return "servant"/);
 });
+
+test("릴레이 지시는 어느 입구에서 보내도 Room=relay 로 간다", () => {
+  const fn = bodyOf(app, "function taskPostRoom(");
+  assert.match(fn, /kind === "relay"\) return RELAY_ROOM/, "릴레이는 Room=relay 로 보내야 우현봇이 집습니다");
+  assert.match(bodyOf(app, "function issueCommand("), /postTask\(payload, taskPostRoom\(kind, rule\.room\)/);
+  assert.match(bodyOf(app, "function ktAddTodo("), /postTask\(text, taskPostRoom\(pick\.key, "ceo"\)/);
+});
