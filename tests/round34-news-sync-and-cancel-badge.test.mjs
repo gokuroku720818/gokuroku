@@ -61,16 +61,17 @@ function loadScheduler(waitingCancel) {
   const DateStub = { now: () => state.now };
   const api = new Function(
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked", "newsHasWaitingCancel",
-    vars[0] +
-      [extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync")].join("\n") +
+    vars[0] + "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      [extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync")].join("\n") +
       "\nreturn { schedule: newsScheduleSync, jobs: function () { return newsSyncJobs; }, timers: function () { return newsSyncTimer; } };"
   )(
     window, DateStub,
-    () => { state.tasks += 1; },
+    (done) => { state.tasks += 1; if (done) done(true, {}); },
     () => { state.results += 1; },
     () => { state.paints += 1; },
     () => true,
-    () => state.waiting
+    () => state.waiting,
+    () => {}
   );
   /* 시간을 흘리며 예정된 타이머를 하나씩 실행한다. */
   function advance(ms) {

@@ -463,7 +463,8 @@ let sharedBrowser = null;
 before(async () => {
   const started = await startFixtureServer();
   sharedServer = started.server;
-  sharedUrl = started.url;
+  /* Round 37 — 내부 제어 훅은 `?e2e=1` 로 열린 테스트 화면에서만 쓴다(navigator.webdriver 아님). */
+  sharedUrl = started.url + "?e2e=1";
   sharedBrowser = await chromium.launch({ headless: true });
 });
 

@@ -65,17 +65,19 @@ function loadScheduler(initial) {
   const api = new Function(
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked",
     "newsHasWaitingCancel", "newsAwaitingResult",
-    vars[0] + "var newsAwaiting = {};" + (initial.awaiting ? 'newsAwaiting["1w"] = 1;' : "") + "\n" +
-      [extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")].join("\n") +
+    vars[0] + "var newsAwaiting = {};" + (initial.awaiting ? 'newsAwaiting["1w"] = 1;' : "") +
+      "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      [extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")].join("\n") +
       "\nreturn { schedule: newsScheduleSync, rearm: rearmNewsSync, jobs: function () { return newsSyncJobs; }, timers: function () { return newsSyncTimer; } };"
   )(
     window, DateStub,
-    () => { state.tasks += 1; },
+    (done) => { state.tasks += 1; if (done) done(true, {}); },
     () => { state.results += 1; },
     () => { state.paints += 1; },
     () => state.unlocked,
     () => state.waiting,
-    () => (state.awaiting ? state.now : 0)
+    () => (state.awaiting ? state.now : 0),
+    () => {}
   );
   function advance(ms) {
     const target = state.now + ms;
@@ -166,15 +168,17 @@ function loadRefusalStore(store, now) {
   const setItem = localStorage.setItem.bind(localStorage);
   localStorage.setItem = (key, value) => { localStorage.writes += 1; setItem(key, value); };
   const api = new Function(
-    "Date", "localStorage", "taskIdKey",
-    extractFn("readPersisted") + "\n" + extractFn("mergePersisted") + "\n" +
+    "Date", "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
+    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") + "\n" +
       vars[0] + persist[0].trim() + "\n" +
       [extractFn("cancelRefusalAt")].join("\n") +
       "\nreturn { at: cancelRefusalAt, store: function () { return cancelRefused; }, load: loadCancelRefused, prune: pruneCancelRefused, keys: function () { return Object.keys(cancelRefused); } };"
   )(
     { now: () => state.now },
     localStorage,
-    (value) => { const s = String(value == null ? "" : value).trim(); return /^[0-9]+$/.test(s) ? String(Number(s)) : s; }
+    (value) => { const s = String(value == null ? "" : value).trim(); return /^[0-9]+$/.test(s) ? String(Number(s)) : s; },
+    24 * 60 * 60 * 1000,
+    200
   );
   return { api, state, localStorage };
 }
