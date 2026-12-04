@@ -440,7 +440,15 @@ test("저장·완료 연타에도 요청이 중복되지 않고 메모가 하나
       second.click();
     });
     await page.waitForFunction(() => !document.getElementById("dash-open-tasks").textContent.includes("장보기"));
-    const dones = server.state.ops.filter(op => op.op === "done");
+    /* 화면은 기기 저장으로 먼저 바뀌고 요청은 비동기로 도착한다 — 서버에 닿을 때까지 잠깐 기다린다. */
+    let dones = [];
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      dones = server.state.ops.filter(op => op.op === "done");
+      if (dones.length) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+    dones = server.state.ops.filter(op => op.op === "done");
     assert.equal(dones.length, 1, "연타로 done 요청이 중복됐거나 둘 다 나갔습니다");
     assert.equal(dones[0].id, "m-1");
     assert.ok(server.state.items.some(item => item.id === "m-2"), "연타 중 두 번째 변경이 사라지면 안 됩니다(다시 누를 수 있음)");
