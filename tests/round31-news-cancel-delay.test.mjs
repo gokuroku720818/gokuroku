@@ -52,6 +52,8 @@ test("취소 접수 뒤 경과(분)·지연 안내·⟳ 확인을 보여 준다"
   assert.match(acc, /data-news-check=/);
   assert.match(acc, /⟳ 확인/);
   assert.match(acc, /newsCancelLate\(pending\)/, "오래 걸린 취소는 지연을 알려야 합니다");
+  /* 대기 배지도 '분석 대기'가 아니라 '취소 접수 · 반영 대기' — 무엇을 기다리는지 화면에서 바로 읽힌다 */
+  assert.match(acc, /취소 접수 · 반영 대기/);
   assert.match(acc, /워커 응답이 늦어지고 있어요/);
   /* 경과·지연 계산은 한 곳에서 */
   const wait = bodyOf(app, "function newsCancelWait(");

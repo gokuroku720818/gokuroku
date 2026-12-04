@@ -7163,7 +7163,7 @@
       var cancelled = newsCancelledNotice(p.key);
       var badge = report ? '<span class="news-acc-state ready">분석 완료</span>' +
             (report.created_at ? '<span class="news-acc-time">' + esc(shortWhen(report.created_at)) + "</span>" : "")
-        : pending ? '<span class="news-acc-state wait">요청 접수 · 분석 대기</span>'
+        : pending ? '<span class="news-acc-state wait">' + (cancelling ? "취소 접수 · 반영 대기" : "요청 접수 · 분석 대기") + '</span>'
         : cancelled ? '<span class="news-acc-state">취소됨</span>'
         : newsAnalyses.error ? '<span class="news-acc-state wait">확인 실패</span>'
         : '<span class="news-acc-state">결과 없음</span>';
