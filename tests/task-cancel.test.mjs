@@ -27,9 +27,11 @@ function bodyOf(source, marker) {
 test("대기·처리 중 행에 취소(중단) 버튼이 붙고, 끝난 행에는 붙지 않는다", () => {
   const item = bodyOf(app, "function taskItemHTML");
   assert.match(item, /openState && !cancelling/, "대기·처리 중 공통 조건");
-  assert.match(item, /var openState = t\.Status === "pending" \|\| t\.Status === "running"/, "running 도 포함");
+  assert.match(item, /var openState = taskOpenState\(t\)/, "판정은 공통 헬퍼(taskOpenState)로");
   assert.match(item, /data-task-cancel=/, "취소 버튼");
   assert.match(item, /취소 요청/, "요청 후 표시");
+  assert.match(app, /function taskOpenState/, "pending·running 공통 판정");
+  assert.match(bodyOf(app, "function taskOpenState"), /status === "pending" \|\| status === "running"/);
   assert.match(app, /function statusLabel/, "상태 문구");
   assert.match(bodyOf(app, "function statusLabel"), /canceled/, "canceled → 취소됨");
   assert.match(css, /\.tr-cancel \{/);

@@ -35,7 +35,7 @@ function makeEvents(initial) {
     'var EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];\n' +
     'var EV_OWNER_CHOICES = [{ key: "all", label: "전체" }, { key: "오공", label: "오공" }, { key: "우현", label: "우현" }];\n' +
     ["esc", "safeUrl", "shortWhen", "emptyStateHTML", "evOwnerOf", "evStatusOf", "evRows", "evSort",
-      "evOwnerCount", "evStatusCount", "evRowHTML", "eventsHTML", "evFiltersHTML", "evSummaryHTML"].map(extractFn).join("\n") +
+      "evCount", "evOwnerCount", "evStatusCount", "evRowHTML", "eventsHTML", "evFiltersHTML", "evSummaryHTML"].map(extractFn).join("\n") +
     "\nreturn { state: evState, eventsHTML: eventsHTML, evRowHTML: evRowHTML, evOwnerOf: evOwnerOf, evStatusOf: evStatusOf," +
     " evRows: evRows, evSort: evSort, evFiltersHTML: evFiltersHTML, evSummaryHTML: evSummaryHTML };";
   return new Function(source)();
@@ -145,4 +145,30 @@ test("상태별 건수·담당별 건수와 빈·오류·로딩 문구", () => {
 test("상태 상수는 한 곳에서만 정의한다(시트 값과 맞춘 순서)", () => {
   assert.match(app, /var EV_STATUS_ORDER = \["당첨", "발표대기", "응모완료", "미당첨", "기타"\];/);
   assert.match(app, /var EV_OWNER_CHOICES = \[\{ key: "all", label: "전체" \}, \{ key: "오공", label: "오공" \}, \{ key: "우현", label: "우현" \}\];/);
+});
+
+test("카드 ⟳ 는 카드 다시 읽기와 시트 동기화 접수를 함께 한다", () => {
+  const bind = extractFn("bindEventsControls");
+  assert.match(bind, /loadEvents\(true\)/, "카드는 /api/office/events 를 바로 다시 읽는다");
+  assert.match(bind, /requestEventsSync\(\)/, "시트 동기화 접수도 함께");
+});
+
+test("시트 동기화는 safe_run 키 events 를 작업함 RUN 행으로 접수한다", () => {
+  const calls = [];
+  const toast = [];
+  const api = new Function(
+    "pushToast", "postTask", "addLive",
+    'var runAcceptedAt = {};\n' +
+    ["safeRunKey", "requestEventsSync"].map(extractFn).join("\n") +
+    "\nreturn { requestEventsSync: requestEventsSync };"
+  )(
+    (m) => toast.push(m),
+    (text, room, done) => { calls.push(text); done(true); },
+    () => {}
+  );
+  api.requestEventsSync();
+  assert.deepEqual(calls, ["[서브봇] RUN events"], "허용 키 events 로 접수");
+  assert.match(toast.join("\\n"), /시트 동기화도 접수/);
+  api.requestEventsSync();
+  assert.equal(calls.length, 1, "자동화 버튼과 같은 30초 쿨다운 — 두 번 접수하지 않는다");
 });
