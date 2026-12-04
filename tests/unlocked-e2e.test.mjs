@@ -592,6 +592,30 @@ test("🎁 경품 이벤트 카드 — 필터·상태 칩·⟳ 시트 동기화 
   }
 });
 
+test("✕ 취소 버튼은 모바일 작업함에서도 확인 단계를 밟는다(미발송)", async () => {
+  const { context, page, errors, seen } = await openContext({ width: 390, height: 844 }, [
+    { Id: 201, Task: "모의 대기 작업", Room: "research", Status: "pending", CreatedAt: "2026-12-04 09:00:00", UpdatedAt: "2026-12-04 09:00:00" }
+  ]);
+  try {
+    await unlockPage(page);
+    await page.click("#dash-tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='201']");
+    const btn = page.locator("[data-task-cancel='201']");
+    assert.equal(await btn.count(), 1, "대기 행에 취소 버튼이 보인다");
+    await btn.click();
+    await page.waitForFunction(() => {
+      const b = document.querySelector("[data-task-cancel='201']");
+      return b && /정말 취소\?/.test(b.textContent || "");
+    });
+    /* 첫 클릭은 확인만 한다 — TASK_CANCEL 행을 만들지 않았는지 Node 쪽 기록으로 고정. */
+    const posted = await until(() => seen.post.some(post => /TASK_CANCEL/.test(JSON.stringify(post.body))));
+    assert.equal(posted, false, "확인 단계에서는 아무것도 보내지 않는다");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("상단 내비게이션이 대시보드·피클 대화·뉴스를 독립 전환한다", async () => {
   const { context, page, errors } = await openContext();
   try {
