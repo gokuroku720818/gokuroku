@@ -5,9 +5,10 @@ import { readFile } from "node:fs/promises";
 /* Round 17 — 잘못 보낸 메시지 취소(대화 피드)와 현황 숫자 표시 경계.
 
    R16 의 TASK_CANCEL 은 작업함 패널 안의 pending 행에만 작은 '취소' 글자로 있었다.
-   대화 화면(메시지를 보낸 자리)에는 아무 취소 버튼이 없었고, running 으로 넘어가면
-   사라졌다. 이 파일은 (1) 대화 피드에서 바로 누르는 취소 버튼, (2) running 의 중단 요청,
-   (3) "1,234" 같은 꾸민 숫자도 조회수 카드에 그대로 보이는지를 고정한다. */
+   대화 화면(메시지를 보낸 자리)에는 아무 취소 버튼이 없었다. 이 파일은 (1) 대화 피드에서
+   바로 누르는 취소 버튼, (2) running 행은 워커가 되돌리지 않으므로 '중단 불가'로 남기는
+   정책(Round 35 에서 중단 요청 버튼을 없앸다), (3) "1,234" 같은 꾸민 숫자도 조회수 카드에
+   그대로 보이는지를 고정한다. */
 
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
@@ -31,7 +32,7 @@ function makeCancel(desired) {
   const source =
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
     /* Round 34 — 취소 거절('중단 불가') 판정은 모든 카드가 같은 헬퍼를 쓴다. */
-    "var cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\n" +
+    "var cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
     ["cellText", "scalarCell", "esc", "taskOpenState", "rowKeyHTML", "taskIdKey", "cancelRefusalAt", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
     "\nreturn { gcCancelHTML: gcCancelHTML };";
@@ -44,12 +45,13 @@ test("대화 피드의 대기 카드에 '메시지 취소' 버튼이 붙는다",
   const fn = extractFn("gcCancelHTML");
   assert.match(fn, /data-task-cancel="' \+ esc\(t\.Id\)/);
   assert.match(fn, /메시지 취소/);
-  assert.match(fn, /메시지 중단 요청/);
+  /* Round 35 — running 은 워커가 되돌리지 않으므로 중단 요청 버튼 대신 '중단 불가' 안내를 둔다. */
+  assert.match(fn, /중단하지 못했어요/);
   assert.match(css, /\.gc-cancel-btn \{/);
   assert.match(css, /min-height: 32px/, "손가락으로 누를 수 있는 크기");
 });
 
-test("pending 은 취소, running 은 중단 요청, 끝난 작업은 버튼 없음", () => {
+test("pending 은 취소, running 은 '중단 불가', 끝난 작업은 버튼 없음", () => {
   const api = makeCancel();
   const pending = api.gcCancelHTML({ Id: 7, Status: "pending" });
   assert.match(pending, /data-task-cancel="7"/);
@@ -57,10 +59,12 @@ test("pending 은 취소, running 은 중단 요청, 끝난 작업은 버튼 없
   assert.match(pending, /data-cancel-arm="정말 취소\?"/);
   assert.match(pending, /잘못 보냈을 때 바로 취소/);
 
+  /* 워커(`cancel_reply`)는 pending 이 아닌 행의 취소를 거절한다 — 이미 시작된 행에 버튼을 두면
+     누를 때마다 TASK_CANCEL 행만 늘고 또 거절된다(Round 35 정책). */
   const running = api.gcCancelHTML({ Id: 8, Status: "running" });
-  assert.match(running, /메시지 중단 요청/);
-  assert.match(running, /되돌리지 못할 수 있어요/);
-  assert.match(running, /data-cancel-arm="정말 중단\?"/);
+  assert.match(running, /중단하지 못했어요/);
+  assert.doesNotMatch(running, /data-task-cancel/);
+  assert.doesNotMatch(running, /data-cancel-arm/);
 
   for (const status of ["done", "failed", "canceled", "cancelled", ""]) {
     assert.equal(api.gcCancelHTML({ Id: 9, Status: status }), "", status);
@@ -73,7 +77,8 @@ test("이미 요청한 작업은 버튼 대신 '요청 접수됨'을 보여 준�
   const html = api.gcCancelHTML({ Id: 7, Status: "pending" });
   assert.doesNotMatch(html, /data-task-cancel/, "두 번 접수하지 않게 버튼을 숨깁니다");
   assert.match(html, /취소 요청 접수됨/);
-  assert.match(makeCancel({ 8: 1 }).gcCancelHTML({ Id: 8, Status: "running" }), /중단 요청 접수됨/);
+  /* running 은 요청을 접수할 수 있는 상태가 아니다 — 접수됨이 아니라 '중단 불가'로 남는다. */
+  assert.match(makeCancel({ 8: 1 }).gcCancelHTML({ Id: 8, Status: "running" }), /중단하지 못했어요/);
 });
 
 test("취소 확인(두 번째 누름)은 버튼이 스스로 정한 문구로 바뀐다", () => {
@@ -84,7 +89,7 @@ test("취소 확인(두 번째 누름)은 버튼이 스스로 정한 문구로 �
 function makeCancelTask(status) {
   const calls = { posts: [], toasts: [], live: [], saved: 0, rendered: 0 };
   const source =
-    "var cancelRequested = {};\nvar cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\n" +
+    "var cancelRequested = {};\nvar cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\nvar CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;\n" +
     "var tasks = [{ Id: \"7\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"0~7~\" },\n" +
     "  { Id: \"8\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"1~8~\" },\n" +
     "  { Id: \"9\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"2~9~\" }];\n" +
@@ -111,17 +116,17 @@ function makeCancelTask(status) {
   return { fn, calls };
 }
 
-test("pending·running 모두 TASK_CANCEL 행을 만들고, 끝난 작업은 보내지 않는다", () => {
+test("pending 은 TASK_CANCEL 행을 만들고, running·끝난 작업은 보내지 않는다", () => {
   const pending = makeCancelTask("pending");
   pending.fn(7, "0~7~", {});
   assert.deepEqual(pending.calls.posts, [{ text: "[서브봇] TASK_CANCEL #7", room: "ceo" }]);
   assert.match(pending.calls.toasts[0], /취소 요청을 접수/);
 
+  /* 워커가 되돌리지 않는 running 은 요청 자체를 만들지 않는다 — 옛 화면·연타의 마지막 방어선. */
   const running = makeCancelTask("running");
   running.fn(8, "1~8~", {});
-  assert.deepEqual(running.calls.posts, [{ text: "[서브봇] TASK_CANCEL #8", room: "ceo" }]);
-  assert.match(running.calls.toasts[0], /중단 요청을 접수/);
-  assert.match(running.calls.toasts[0], /되돌리지 못할 수/);
+  assert.equal(running.calls.posts.length, 0, "running 에는 TASK_CANCEL 행을 만들지 않는다");
+  assert.match(running.calls.toasts[0], /중단할 수 없어요/);
 
   for (const status of ["done", "failed", "canceled"]) {
     const finished = makeCancelTask(status);
@@ -131,10 +136,12 @@ test("pending·running 모두 TASK_CANCEL 행을 만들고, 끝난 작업은 보
   }
 });
 
-test("작업함 목록의 취소 버튼도 running 에서 보인다", () => {
+test("작업함 목록의 취소 버튼은 pending 에만 붙는다 (running 은 '중단 불가')", () => {
   const item = extractFn("taskItemHTML");
   assert.match(item, /openState/, "pending·running 을 같은 조건으로");
   assert.match(item, /taskOpenState\(t\)/, "판정은 공통 헬퍼로");
+  assert.match(item, /var blocked = refused \|\| \(openState === "running"\)/);
+  assert.match(item, /중단 불가/);
   assert.match(item, /data-cancel-arm/);
 });
 

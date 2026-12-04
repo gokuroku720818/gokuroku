@@ -1442,8 +1442,45 @@
   /* 거절 기억과 '취소됨' 안내가 화면에 남는 시간 — 둘 다 워커 회신 한 번을 기억하는 값이라
      한 상수에서 나눠 쓴다(한쪽만 고쳐 두 기억의 수명이 갈리는 일을 막는다). */
   var CANCEL_STATE_TTL_MS = 10 * 60 * 1000;
+  /* 거절 기억의 수명 — 거절은 '그 행은 이미 시작됐다'는 뜻이라 다시 취소될 수 없다. 취소 회신
+     행(`TASK_CANCEL #<Id>`)이 5일 아카이브·목록 상한 밖으로 밀려나면 화면은 거절을 다시 배울
+     기회가 없으므로, 목록 창보다 오래(24시간) 기억하고 저장소에도 남긴다(새로고침·재접속 뒤에도
+     '중단 불가'가 유지된다). 무한히 쌓이지 않게 개수 상한을 둔다. */
+  var CANCEL_REFUSED_TTL_MS = 24 * 60 * 60 * 1000;
+  var CANCEL_REFUSED_MAX = 200;
   /* 워커가 '이미 시작된 작업'으로 거절한 행 — 취소 버튼이 영원히 돌아오지 않게 기억한다. */
   var cancelRefused = {};
+  /* 거절 기억 저장 — 메모리 전용이던 Round 34 까지는 새로고침 한 번이면 사라졌다. */
+  var CANCEL_REFUSED_KEY = "jabis-office-cancel-refused-v1";
+  function saveCancelRefused() {
+    try { localStorage.setItem(CANCEL_REFUSED_KEY, JSON.stringify(cancelRefused)); } catch (e) {}
+  }
+  /* 만료·과다 항목 정리 — 지웠으면 true(저장이 필요한 순간에만 쓴다). */
+  function pruneCancelRefused() {
+    var cut = Date.now() - CANCEL_REFUSED_TTL_MS;
+    var changed = false;
+    Object.keys(cancelRefused).forEach(function (id) {
+      if (Number(cancelRefused[id]) <= cut) { delete cancelRefused[id]; changed = true; }
+    });
+    var keys = Object.keys(cancelRefused);
+    if (keys.length > CANCEL_REFUSED_MAX) {
+      keys.sort(function (a, b) { return Number(cancelRefused[a]) - Number(cancelRefused[b]); });
+      keys.slice(0, keys.length - CANCEL_REFUSED_MAX).forEach(function (id) { delete cancelRefused[id]; changed = true; });
+    }
+    return changed;
+  }
+  function loadCancelRefused() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(CANCEL_REFUSED_KEY) || "{}");
+      var cut = Date.now() - CANCEL_REFUSED_TTL_MS;
+      Object.keys(saved || {}).forEach(function (id) {
+        var at = Number(saved[id]) || 0;
+        if (at > cut) cancelRefused[taskIdKey(id)] = at;
+      });
+    } catch (e) { cancelRefused = {}; }
+    if (pruneCancelRefused()) saveCancelRefused();
+  }
+  loadCancelRefused();
 
   /* 취소 회신이 '거절'인가 — 구조적 표식을 먼저 보고, 없으면 옛 문구를 읽는다. */
   function cancelRefusedText(text) {
@@ -1455,7 +1492,7 @@
     var key = taskIdKey(t && t.Id);
     var at = key ? Number(cancelRefused[key]) || 0 : 0;
     if (!at) return 0;
-    if (Date.now() - at >= CANCEL_STATE_TTL_MS) { delete cancelRefused[key]; return 0; }
+    if (Date.now() - at >= CANCEL_REFUSED_TTL_MS) { delete cancelRefused[key]; return 0; }
     return at;
   }
   /* 이 행에는 취소를 다시 보내지 않는다 — 이미 시작(running)했거나 워커가 거절했다.
@@ -1478,15 +1515,13 @@
       var id = taskIdKey(m[1]);
       if (cancelRefusedText(text)) {
         if (cancelRequested[id]) { delete cancelRequested[id]; saveCancelRequested(); }
-        if (!cancelRefused[id]) cancelRefused[id] = Date.now();
+        if (!cancelRefused[id]) { cancelRefused[id] = Date.now(); saveCancelRefused(); }
       } else if (CANCEL_NOT_FOUND_RE.test(text) && cancelRequested[id]) {
         delete cancelRequested[id];
         saveCancelRequested();
       }
     });
-    Object.keys(cancelRefused).forEach(function (id) {
-      if (Date.now() - Number(cancelRefused[id] || 0) >= CANCEL_STATE_TTL_MS) delete cancelRefused[id];
-    });
+    if (pruneCancelRefused()) saveCancelRefused();
   }
 
   /* 취소 가능 작업 판정 — 작업함 행·대화 피드·취소 요청이 같은 조건을 쓰게 한 곳에 둔다.
@@ -2006,24 +2041,23 @@
     var reply=taskReplyText(t), result=taskResultText(t);
     var kind=taskKind(t), meta=taskOwnerMeta(t);
     var openState = taskOpenState(t);
-    var running = openState === "running";
     var cancelling = isCancelRequested(t) && openState;
     /* 워커가 '이미 시작된 작업'으로 취소를 거절한 행 — '취소' 버튼을 다시 돌려놓지 않는다
-       (누르면 TASK_CANCEL 행만 하나 더 생기고 또 거절되는 오조작). */
+       (누르면 TASK_CANCEL 행만 하나 더 생기고 또 거절되는 오조작). 워커는 running 을
+       되돌리지 않으므로(cancel_reply 는 pending 이 아닌 행을 모두 거절) 아직 running 인 행도
+       같은 '중단 불가'로 보인다 — 뉴스 카드와 같은 판정이다. */
     var refused = !!cancelRefusalAt(t);
+    var blocked = refused || (openState === "running");
     var preview=reply||result;
     var previewHTML=preview?'<span class="tr-preview">'+esc(preview.replace(/\s+/g," ").slice(0,150))+(preview.length>150?"…":"")+'</span>':'<span class="tr-preview muted">'+(t.Status==="done"?"답변 본문이 시트에 저장되지 않았습니다.":(kind==="jarvis"?"답변 대기 중":meta.label+" 답변 대기 중"))+'</span>';
     return '<li class="task-row '+(t.Status==="done"?"has-answer":"")+(kind==="uwon"?" is-partner":"")+(kind==="relay"?" is-relay":"")+(kind==="servant"?" is-servant":"")+'" data-task="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' role="button" tabindex="0" aria-label="작업 상세 및 피클 답변 보기">' +
       '<span class="tr-status ' + esc(cancelling ? "canceled" : t.Status) + '">' + esc(cancelling ? "취소 요청" : statusLabel(t.Status)) + '</span>' +
       '<span class="tr-body"><span class="tr-title">' + (kind==="jarvis"?"":ownerBadgeHTML(kind)+" ") + esc(taskTitle(t)) + '</span>' +
       '<span class="tr-meta">' + esc(meta.name) + ' · ' + esc(roomName(t.Room)) + ' · ' + esc(fmtTaskTime(t.CreatedAt, true)) + '</span>'+previewHTML+'</span>' +
-      (openState && refused
+      (openState && blocked
         ? '<span class="tr-cancel is-blocked" aria-label="이 작업은 시작되어 중단할 수 없습니다">⏳ 중단 불가</span>'
         : openState && !cancelling
-        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="' +
-          (running ? "정말 중단?" : "정말 취소?") + '" aria-label="' +
-          (running ? "이 작업 중단 요청" : "이 작업 취소") + '">✕ ' +
-          (running ? "중단" : "취소") + '</button>'
+        ? '<button type="button" class="tr-cancel" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="정말 취소?" aria-label="이 작업 취소">✕ 취소</button>'
         : '<span class="tr-go" aria-hidden="true">답변 보기 ›</span>') + '</li>';
   }
 
@@ -2461,9 +2495,15 @@
       pushToast("이미 끝난 작업은 취소할 수 없습니다");
       return;
     }
+    /* 이미 시작(running)된 일은 워커가 되돌리지 않는다(`cancel_reply`) — 옛 화면·연타로
+       들어와도 TASK_CANCEL 행만 늘리지 않도록 여기서 막는다. */
+    if (state === "running") {
+      pushToast("이미 시작된 작업은 중단할 수 없어요 · 끝나면 결과가 표시됩니다");
+      renderPanel();
+      return;
+    }
     if (!taskIdOk(id)) { pushToast("작업 번호가 올바르지 않아 취소하지 않았습니다"); return; }
-    var running = state === "running";
-    var endBusy = beginBusyButton(btn, "요청 중…", running ? "✕ 중단" : "✕ 취소");
+    var endBusy = beginBusyButton(btn, "요청 중…", "✕ 취소");
     postTask("[서브봇] TASK_CANCEL #" + String(id).trim(), "ceo", function (ok, fail) {
       if (!ok) {
         endBusy();
@@ -2474,10 +2514,8 @@
       saveCancelRequested();
       renderPanel();
       refreshTasksSoon();
-      pushToast(running
-        ? "🛑 중단 요청을 접수했어요 · 이미 시작된 작업은 되돌리지 못할 수 있어요"
-        : "🛑 취소 요청을 접수했어요 · 워커가 곧 취소합니다");
-      addLive("🛑 작업 " + (running ? "중단" : "취소") + " 요청 · " + taskTitle(t).slice(0, 40), "warn");
+      pushToast("🛑 취소 요청을 접수했어요 · 워커가 곧 취소합니다");
+      addLive("🛑 작업 취소 요청 · " + taskTitle(t).slice(0, 40), "warn");
     });
   }
 
@@ -4379,25 +4417,21 @@
 
   /* 작업함 시트의 한 행 → 지시 말풍선 + 답변 말풍선 */
   /* 대화 피드에서 바로 누르는 취소 — 잘못 보낸 메시지를 작업함까지 찾아가지 않고 되돌린다.
-     pending 은 실제 취소, running 은 중단 요청(이미 시작된 일은 워커가 거절할 수 있다). */
+     pending 만 실제 취소다. running 은 워커가 되돌리지 않으므로(`cancel_reply`), 뉴스 카드와
+     같이 '중단 불가'로 알리고 요청 버튼을 두지 않는다(눌러도 거절만 돌아온다). */
   function gcCancelHTML(t) {
     var open = taskOpenState(t);
     if (!open) return "";
     var running = open === "running";
-    if (cancelRefusalAt(t)) {
+    if (running || cancelRefusalAt(t)) {
       return '<div class="gc-task-actions"><span class="gc-cancel-note">⏳ 이미 시작된 작업이라 중단하지 못했어요 · 끝나면 답변이 도착합니다</span></div>';
     }
     if (isCancelRequested(t)) {
-      return '<div class="gc-task-actions"><span class="gc-cancel-note">🛑 ' +
-        (running ? "중단" : "취소") + ' 요청 접수됨 · 워커가 확인하면 상태가 바뀝니다</span></div>';
+      return '<div class="gc-task-actions"><span class="gc-cancel-note">🛑 취소 요청 접수됨 · 워커가 확인하면 상태가 바뀝니다</span></div>';
     }
     return '<div class="gc-task-actions">' +
-      '<button type="button" class="gc-cancel-btn" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="' +
-      (running ? "정말 중단?" : "정말 취소?") + '" aria-label="' + (running ? "이 메시지 중단 요청" : "이 메시지 취소") + '">✕ ' +
-      (running ? "메시지 중단 요청" : "메시지 취소") + '</button>' +
-      '<span class="gc-cancel-hint">' +
-      (running ? "이미 시작된 작업은 되돌리지 못할 수 있어요" : "잘못 보냈을 때 바로 취소할 수 있어요") +
-      '</span></div>';
+      '<button type="button" class="gc-cancel-btn" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="정말 취소?" aria-label="이 메시지 취소">✕ 메시지 취소</button>' +
+      '<span class="gc-cancel-hint">잘못 보냈을 때 바로 취소할 수 있어요</span></div>';
   }
 
   function gcTaskTurnHTML(t) {
@@ -4677,10 +4711,9 @@
       acts += '<button type="button" class="gc-relay-act" data-task-copy="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' title="결과물 전문 복사" aria-label="결과물 전문 복사">📋</button>' +
         '<button type="button" class="gc-relay-act" data-task-save="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' title="옵시디언 업로드" aria-label="옵시디언 업로드">💾</button>';
     }
-    if (open && !isCancelRequested(t) && !cancelRefusalAt(t)) {
-      acts += '<button type="button" class="gc-relay-act gc-relay-cancel" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="' +
-        (open === "running" ? "정말 중단?" : "정말 취소?") + '" title="' + (open === "running" ? "릴레이 중단 요청" : "릴레이 취소") +
-        '" aria-label="' + (open === "running" ? "릴레이 중단 요청" : "릴레이 취소") + '">✕</button>';
+    if (open && open !== "running" && !isCancelRequested(t) && !cancelRefusalAt(t)) {
+      acts += '<button type="button" class="gc-relay-act gc-relay-cancel" data-task-cancel="' + esc(t.Id) + '"' + rowKeyHTML(t) + ' data-cancel-arm="정말 취소?" title="릴레이 취소"' +
+        ' aria-label="릴레이 취소">✕</button>';
     }
     var headActs = acts ? '<span class="gc-relay-acts">' + acts + "</span>" : "";
     html += '<div class="gc-relay-thread-head"><span class="gc-relay-id">#' + esc(t.Id) + '</span>' +
@@ -4907,7 +4940,8 @@
     } else {
       html += '<div class="gc-obs-loading">아직 답변이 기록되지 않았습니다.</div>';
     }
-    if (open && !isCancelRequested(t) && !refused) {
+    /* running 은 워커가 되돌리지 않는다(`cancel_reply`) — 거절과 같이 취소 버튼을 두지 않는다. */
+    if (open && !isCancelRequested(t) && !refused && status !== "running") {
       html += '<div class="gc-obs-notes"><button type="button" class="gc-obs-note" data-task-cancel="' + id + '"' + keyAttr +
         ' data-cancel-arm="정말 취소?" aria-label="이 검색 취소">✕ 검색 취소</button></div>';
     }
@@ -7666,6 +7700,25 @@
     if (waitingCancel) newsSyncJobs.push({ kind: "tick", at: now + NEWS_SYNC_TICK_MS });
     armNewsSync();
   }
+  /* 잠금·오프라인으로 멈춘 뉴스 일정을 되살린다 — 잠금 해제(unlock)·네트워크 복구(online)·
+     탭 복귀 때 부른다. `runNewsSync()` 는 잠금 중에 요청을 보내지 않으려고 예약을 비우는데,
+     예전에는 그 뒤로 아무도 다시 걸지 않아 취소를 기다리던 카드가 영원히 '취소 접수 · 반영 대기'에
+     멈췄다(새로고침 전까지). 지금은 화면이 아직 기다리는 일(취소 접수·결과 확인)에서만 지금
+     시각 기준으로 일정을 다시 만든다 — 기다리는 일이 없으면 아무 요청도 만들지 않는다. */
+  function rearmNewsSync() {
+    if (!isUnlocked()) return;
+    var awaiting = false;
+    Object.keys(newsAwaiting).forEach(function (key) { if (newsAwaitingResult(key)) awaiting = true; });
+    var waitingCancel = newsHasWaitingCancel();
+    if (awaiting) newsScheduleSync("result");
+    if (waitingCancel) {
+      newsScheduleSync("tasks");
+      /* 경과(분) 다시 그리기 tick 도 한 번 걸어 둔다 — 단계표가 다 돈 뒤에도 기다리는 동안 계속된다. */
+      newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick"; });
+      newsSyncJobs.push({ kind: "tick", at: Date.now() });
+    }
+    armNewsSync();
+  }
   function scheduleNewsResultSync(periods) {
     (periods || []).forEach(function (key) {
       if (key && newsPeriodMeta(key)) newsAwaiting[key] = Date.now();
@@ -7938,7 +7991,9 @@
       });
     }
     loadTasks();
-    /* 끊긴 동안 기기에 저장한 메모가 있으면 연결이 돌아온 즉시 서버로 올린다. */
+    /* 끊긴 사이(또는 잠긴 사이) 멈춘 뉴스 동기화를 다시 건다 — 취소 접수·결과 확인이 멈춘
+       화면으로 남지 않게. */
+    rearmNewsSync();
     loadOpenMemos(true);
     /* 온라인으로 돌아오면 카톡 화면도 스스로 복구한다(오프라인 안내가 사라진다). */
     if (sel && sel.type === "kakao") ktLoad({ forceRoom: !!ktState.room });
@@ -7983,6 +8038,7 @@
       pingBrainStatus();
       startTaskPolling();
       startStatusTicker();
+      rearmNewsSync();   /* 잠금 해제 직전에 멈춘 뉴스 취소·결과 동기화를 다시 건다 */
       if (d) {
         var ag = d.agent || {};
         elBadge.textContent = ag.state || "가동 중";
