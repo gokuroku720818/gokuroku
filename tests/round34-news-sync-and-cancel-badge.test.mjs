@@ -132,6 +132,16 @@ test("같은 종류의 일정은 새로 걸어도 한 벌만 남는다(중복 �
   assert.equal(state.timers.size, 1);
 });
 
+test("경과 다시 그리기(tick)는 한 번에 하나만 남는다", () => {
+  const { api, advance } = loadScheduler(true);
+  api.schedule("tasks");
+  advance(1500);
+  api.schedule("tasks");   /* 새 단계표 — tick 은 다시 쌓이지 않는다 */
+  advance(5000);
+  const ticks = api.jobs().filter(job => job.kind === "tick");
+  assert.ok(ticks.length <= 1, `tick 이 ${ticks.length}개 쌓였습니다`);
+});
+
 test("취소를 기다리지 않으면 작업함을 다시 읽지 않는다", () => {
   const { api, state, advance } = loadScheduler(false);
   api.schedule("tasks");

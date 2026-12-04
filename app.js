@@ -7597,9 +7597,9 @@
   }
   /* ── 뉴스 동기화 스케줄러 (Round 34 단일화) ─────────────────────────
      예전에는 뉴스 화면을 다시 읽는 타이머가 세 벌이었다.
-       ① 취소 접수 뒤 다시 읽기 — `NEWS_CANCEL_SYNC_STEPS`
-       ② 분석 완료 뒤 결과 다시 읽기 — `NEWS_RESULT_SYNC_STEPS`
-       ③ 경과(분) 다시 그리기 — 30초 `setInterval`
+       ① 취소 접수 뒤 다시 읽기 — 단계표 `NEWS_CANCEL_SYNC_STEPS`(지금은 없음)
+       ② 분석 완료 뒤 결과 다시 읽기 — 단계표 `NEWS_RESULT_SYNC_STEPS`(지금은 없음)
+       ③ 경과(분) 다시 그리기 — 30초 `setInterval`(지금은 없음)
      셋이 같은 화면을 건드려 한쪽이 다른 쪽 타이머를 지우거나 같은 순간에 같은 요청을 두 번
      보냈고, 단계를 하나 더 넣으려면 세 곳을 고쳐야 했다. 지금은 **일정표 하나**
      (`NEWS_SYNC_STEPS`)에 할 일을 적고, 타이머 하나가 가장 이른 일정을 처리한다.
@@ -7656,11 +7656,14 @@
       else if (job.kind === "request") { wantTasks = true; forceTasks = true; }
       else if (job.kind === "result") wantResult = true;
     });
+    var waitingCancel = newsHasWaitingCancel();   /* 한 번만 센다 — 두 번 세면 화면 상태가 갈릴 수 있다 */
     if (wantResult) loadNewsAnalyses(true);
-    if (wantTasks && (forceTasks || newsHasWaitingCancel())) loadTasks(function () { paintNewsAnalyses(); });
+    if (wantTasks && (forceTasks || waitingCancel)) loadTasks(function () { paintNewsAnalyses(); });
     else paintNewsAnalyses();
-    /* 경과(분)를 계속 다시 그려야 하는 동안만 다음 tick 을 넣는다 — 조건이 사라지면 스스로 멈춘다. */
-    if (newsHasWaitingCancel()) newsSyncJobs.push({ kind: "tick", at: now + NEWS_SYNC_TICK_MS });
+    /* 경과(분)를 계속 다시 그려야 하는 동안만 다음 tick 을 **하나만** 넣는다 —
+       예전 tasks 단계와 tick 이 겹쳐 두 벌이 쌓이면 같은 30초에 두 번 그렸다. */
+    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick"; });
+    if (waitingCancel) newsSyncJobs.push({ kind: "tick", at: now + NEWS_SYNC_TICK_MS });
     armNewsSync();
   }
   function scheduleNewsResultSync(periods) {
