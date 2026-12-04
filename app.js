@@ -2419,6 +2419,13 @@
     if (s.indexOf("[릴레이") === 0) return "relay";
     if (s.indexOf(SERVANT_TAG) === 0) return "servant";
     if (s.indexOf(PARTNER_TAG) === 0) return "uwon";
+    /* 시트 I열(Assignee)이 응답에 실려 오면 접두사 없는 행의 담당을 그 값으로 읽는다.
+       지금 Apps Script 목록은 아직 A~H 만 돌려주므로(값이 없으면) 아래는 그대로 자비스다.
+       값을 읽는 워커(pickup_logic)와 화면이 같은 담당을 보게 하는 보완 — 우현·서브봇 행을
+       '자비스 작업'으로 잘못 분류해 필터에서 숨기지 않는다. */
+    var a = String((t && t.Assignee) || "").trim();
+    if (a === "서브봇") return "servant";
+    if (a === "우현피클") return "uwon";
     return "jarvis";
   }
   function isPartnerTask(t) { return taskKind(t) === "uwon"; }
@@ -2869,7 +2876,10 @@
     var list = filteredTasks();
     var open = list.filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
     /* 취소된 행도 '지난 일'에 남긴다 — 어느 목록에도 없으면 취소한 작업이 사라진 것처럼 보인다. */
-    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed" || t.Status === "canceled" || t.Status === "cancelled"; });
+    /* 최근 결과물 — 시트는 오래된 행부터 오므로 그대로 slice 하면 옛 작업만 보인다.
+       만든 시각(없으면 Id) 내림차순으로 세워 진짜 최근 12건을 보여 준다. */
+    var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed" || t.Status === "canceled" || t.Status === "cancelled"; })
+      .slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || ((Number(b.Id) || 0) - (Number(a.Id) || 0)); });
     /* 담당 필터 때문에 비었는지, 정말 작업이 없는지 구분한다 —
        "완료된 작업이 아직 없습니다"라고 하면 다른 담당의 작업은 있는데 없다고 알리는 셈이다. */
     var filterEmpty = taskFilter !== "all" && !list.length && tasks.length > 0;
@@ -2936,7 +2946,17 @@
     for (var i = 0; i < rows.length; i++) {
       (function (el) {
         var id = Number(el.getAttribute("data-task"));
-        var open = function (ev) { if (ev) ev.preventDefault(); openTaskDetail(id); };
+        /* 카드 전체를 눌러 상세를 여는 핸들러 — 카드 안의 버튼·접기/펼치기·링크는
+           그 요소의 일이다(예: 릴레이 스레드의 '결과 전문 보기'). 여기서 같이 받으면
+           details 가 열리면서 그 위에 작업 상세 모달이 떠 화면을 가린다. */
+        var open = function (ev) {
+          var t = ev && ev.target;
+          /* preventDefault 를 먼저 부르면 <summary> 의 펼치기까지 막힌다 — 남의 요소일 때는
+             아무것도 하지 않고 빠져나간 뒤, 카드 본문일 때만 기본 동작을 막는다. */
+          if (t && t.closest && t.closest("button, a, summary, details, input, textarea, select, label")) return;
+          if (ev) ev.preventDefault();
+          openTaskDetail(id);
+        };
         el.addEventListener("click", open);
         el.addEventListener("keydown", function (ev) {
           if (ev.key === "Enter" || ev.key === " ") open(ev);

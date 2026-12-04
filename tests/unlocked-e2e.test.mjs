@@ -2465,3 +2465,82 @@ test("🎁 경품 필터 숫자·갱신 실패 표시가 목록과 어긋나지 
     await context.close();
   }
 });
+
+/* ── Round 23 — 실데이터 모양에서 드러난 클릭·정렬 결함 고정 ───────────────── */
+
+test("🔄 릴레이 스레드의 '결과 전문 보기'는 펼쳐지고 작업 상세 모달을 띄우지 않는다", async () => {
+  const longBody = "[1단계 우현피클 프롬프트 변환 완료] 원 질문을 사실 정리→원인 6개 분해 구조로 확장했습니다.\n"
+    + "[2단계 자비스 초안 작성 완료] WSJ 12-03 보도 기준으로 6개 원인을 수치와 함께 분해했습니다.\n"
+    + "[3단계 서브봇 팩트체크·실전팁] " + "수치와 출처를 확인했습니다. ".repeat(20) + "\n"
+    + "[4단계 자비스 최종 정리] " + "최종 정리 본문입니다. ".repeat(30);
+  const RELAY_TASKS = [{
+    Id: 301, Room: "relay", Status: "done", Assignee: "자비스",
+    Task: "[릴레이 4단계: 자비스 최종 정리] 챗지피티 연환산매출 정체 이유",
+    Reply: "[1단계 …]\n[2단계 …]\n[3단계 …]\n[4단계 …]",
+    Result: longBody,
+    CreatedAt: "2026-12-04 13:31:00", UpdatedAt: "2026-12-04 14:17:00"
+  }];
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, RELAY_TASKS);
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="agents"]');
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    const thread = page.locator('.gc-relay-thread[data-task="301"]');
+    await thread.waitFor();
+    assert.equal(await page.locator("#task-modal").isVisible(), false, "들어가자마자 모달이 떠 있습니다");
+
+    /* 카드 안의 접기/펼치기는 그 요소만의 일 — 펼쳐지고 모달은 열리지 않는다. */
+    const more = thread.locator("details.gc-relay-more");
+    assert.equal(await more.count(), 1, "긴 결과 본문은 접었다 펼 수 있어야 합니다");
+    await more.locator("summary").click();
+    await page.waitForTimeout(300);
+    assert.equal(await more.evaluate(el => el.open), true, "'결과 전문 보기'가 펼쳐지지 않았습니다");
+    assert.equal(await page.locator("#task-modal").isVisible(), false, "접기/펼치기 클릭이 작업 상세 모달을 띄웠습니다");
+
+    /* 복사 버튼도 모달을 띄우지 않는다(기존 stopPropagation 유지). */
+    await thread.locator("[data-task-copy]").first().click();
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator("#task-modal").isVisible(), false, "복사 버튼이 모달을 띄웠습니다");
+
+    /* 카드 본문(버튼·details 밖)을 누르면 상세가 열린다 — 기존 동작 유지. */
+    await thread.locator(".gc-relay-who").first().click();
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator("#task-modal").isVisible(), true, "카드 본문 클릭으로 상세가 열려야 합니다");
+    await page.click("#tm-close");
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator("#task-modal").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("📋 작업함 '최근 결과물'은 시트 순서와 무관하게 만든 시각 최신 12건을 보여 준다", async () => {
+  /* 실제 시트처럼 오래된 행이 먼저 오는 14건 + 기본 101행. */
+  const ROWS = Array.from({ length: 14 }, (_, i) => ({
+    Id: 401 + i, Room: "research", Status: "done",
+    Task: `모의 완료 작업 ${401 + i}`, Reply: "완료",
+    CreatedAt: `2026-12-0${1 + Math.floor(i / 5)} ${String(9 + (i % 5)).padStart(2, "0")}:00:00`,
+    UpdatedAt: `2026-12-0${1 + Math.floor(i / 5)} ${String(9 + (i % 5)).padStart(2, "0")}:10:00`
+  }));
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, ROWS);
+  try {
+    await unlockPage(page);
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task]");
+    await page.waitForTimeout(300);
+    const ids = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("#panel-body .task-rows [data-task]")).map(el => Number(el.getAttribute("data-task")))
+    );
+    assert.equal(ids.length, 12, `최근 12건이어야 합니다: ${ids.join(",")}`);
+    assert.equal(ids[0], 414, `가장 최근 작업이 맨 위여야 합니다: ${ids.join(",")}`);
+    assert.deepEqual(ids, [414, 413, 412, 411, 410, 409, 408, 407, 406, 405, 404, 403], "최신순 12건");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
