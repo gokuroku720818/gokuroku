@@ -7005,7 +7005,7 @@
   var MEMOS_TTL_MS = 5 * 60 * 1000;
   var MEMOS_MAX = 200;
   var memos = {
-    loaded: false, loading: false, at: 0, items: [], hidden: [], hiddenAt: {},
+    loaded: false, loading: false, at: 0, items: [], hidden: [], hiddenAt: {}, hiddenRev: {},
     deleted: [], unhidden: [], pending: false, error: "", saving: false
   };
   var openTaskRows = [];
@@ -7033,7 +7033,8 @@
       out.push({
         id: id, title: title.slice(0, 120), memo: body.slice(0, 4000),
         created_at: String(row.created_at == null ? "" : row.created_at),
-        updated_at: String(row.updated_at == null ? "" : row.updated_at)
+        updated_at: String(row.updated_at == null ? "" : row.updated_at),
+        rev: memoRev(row.rev)
       });
     });
     return out;
@@ -7059,6 +7060,25 @@
     return out;
   }
 
+  /* 서버 발급 리비전 — 0 이면 '아직 서버가 번호를 주지 않은 기기 사본'. 병합은 이 번호로만
+     하므로 기기 시계가 앞서거나 뒤처져도 새 수정이 묻히지 않는다. */
+  function memoRev(value) {
+    var n = Number(value);
+    return isFinite(n) && n > 0 && Math.floor(n) === n ? Math.floor(n) : 0;
+  }
+
+  function memoPayloadHiddenRev(value) {
+    var out = {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+    Object.keys(value).slice(0, MEMOS_MAX).forEach(function (key) {
+      var text = String(key || "").trim().slice(0, 200);
+      var rev = Number(value[key]);
+      /* 0 은 '기기에서 새로 숨김' 표식이라 버리면 안 된다(서버가 업로드 때 번호를 발급). */
+      if (text && isFinite(rev) && rev >= 0 && Math.floor(rev) === rev) out[text] = Math.floor(rev);
+    });
+    return out;
+  }
+
   function memoPayloadTombstones(list, keyName, timeName) {
     var out = [], seen = {};
     (Array.isArray(list) ? list : []).forEach(function (row) {
@@ -7069,6 +7089,8 @@
       var item = {};
       item[keyName] = name;
       item[timeName] = String(row[timeName] == null ? "" : row[timeName]).trim().slice(0, 19);
+      var rev = memoRev(row.rev);
+      if (rev) item.rev = rev;
       out.push(item);
     });
     return out;
@@ -7077,8 +7099,12 @@
   function rememberMemoDelete(id) {
     var name = String(id || "").trim();
     if (!name) return;
+    var rev = 0;
+    memos.items.forEach(function (m) { if (String(m.id) === name) rev = memoRev(m.rev); });
     memos.deleted = memos.deleted.filter(function (row) { return row && row.id !== name; });
-    memos.deleted.push({ id: name, deleted_at: memoStamp() });
+    var row = { id: name, deleted_at: memoStamp() };
+    if (rev) row.rev = rev;
+    memos.deleted.push(row);
     if (memos.deleted.length > MEMOS_MAX) memos.deleted = memos.deleted.slice(-MEMOS_MAX);
   }
 
@@ -7086,6 +7112,9 @@
     var name = String(key || "").trim();
     if (!name) return;
     memos.hiddenAt[name] = memoStamp();
+    /* 0 = '이번에 새로 숨김' — 업로드할 때 서버가 새 리비전을 발급한다. 기기 시계가
+       뒤처져 있어도 이미 있던 숨김 해제를 이기게 하는 표식이다. */
+    memos.hiddenRev[name] = 0;
     memos.unhidden = memos.unhidden.filter(function (row) { return row && row.key !== name; });
   }
 
@@ -7099,6 +7128,7 @@
         items: memoPayloadRows(j.items),
         hidden: memoPayloadKeys(j.hidden_threads),
         hiddenAt: memoPayloadHiddenAt(j.hidden_at),
+        hiddenRev: memoPayloadHiddenRev(j.hidden_rev),
         deleted: memoPayloadTombstones(j.deleted, "id", "deleted_at"),
         unhidden: memoPayloadTombstones(j.unhidden, "key", "unhidden_at"),
         pending: !!j.pending
@@ -7110,6 +7140,7 @@
     try {
       localStorage.setItem(MEMOS_KEY, JSON.stringify({
         items: memos.items, hidden_threads: memos.hidden, hidden_at: memos.hiddenAt,
+        hidden_rev: memos.hiddenRev,
         deleted: memos.deleted, unhidden: memos.unhidden, pending: memos.pending, at: Date.now()
       }));
     } catch (e) { /* 저장 공간이 없으면 서버 값만 쓴다 */ }
@@ -7120,6 +7151,7 @@
     memos.items = memoPayloadRows(j.items);
     memos.hidden = memoPayloadKeys(j.hidden_threads);
     memos.hiddenAt = memoPayloadHiddenAt(j.hidden_at);
+    memos.hiddenRev = memoPayloadHiddenRev(j.hidden_rev);
     /* 서버가 tombstone 을 받아 저장했다면 기기에 남은 표식은 지운다. 옛 서버 응답
        (필드 없음)에서는 지우지 않아 다음 시도에 다시 올린다. */
     if (Array.isArray(j.deleted) && Array.isArray(j.unhidden)) {
@@ -7137,7 +7169,8 @@
   function memosReplaceBody(local) {
     return {
       op: "replace", items: local.items, hidden_threads: local.hidden,
-      hidden_at: local.hiddenAt, deleted: local.deleted, unhidden: local.unhidden
+      hidden_at: local.hiddenAt, hidden_rev: local.hiddenRev,
+      deleted: local.deleted, unhidden: local.unhidden
     };
   }
 
@@ -7173,6 +7206,7 @@
       memos.items = local.items;
       memos.hidden = local.hidden;
       memos.hiddenAt = local.hiddenAt;
+      memos.hiddenRev = local.hiddenRev;
       memos.deleted = local.deleted;
       memos.unhidden = local.unhidden;
       memos.pending = local.pending;
@@ -7214,6 +7248,7 @@
           memos.items = local.items;
           memos.hidden = local.hidden;
           memos.hiddenAt = local.hiddenAt;
+          memos.hiddenRev = local.hiddenRev;
           memos.deleted = local.deleted;
           memos.unhidden = local.unhidden;
           memos.pending = local.pending;
@@ -7295,7 +7330,7 @@
     if (!head && !text) { pushToast("메모 내용을 적어 주세요"); return false; }
     memoMutate({ op: "add", memo: { title: head, memo: text } }, function () {
       var stamp = memoStamp();
-      memos.items.unshift({ id: "local-" + Date.now(), title: head, memo: text, created_at: stamp, updated_at: stamp });
+      memos.items.unshift({ id: "local-" + Date.now(), title: head, memo: text, created_at: stamp, updated_at: stamp, rev: 0 });
     }, "🗒️ 메모를 저장했어요");
     return true;
   }
@@ -7307,7 +7342,7 @@
     memoMutate({ op: "update", id: id, memo: { title: head, memo: text } }, function () {
       var stamp = memoStamp();
       memos.items = memos.items.map(function (m) {
-        return String(m.id) === String(id) ? { id: m.id, title: head, memo: text, created_at: m.created_at || "", updated_at: stamp } : m;
+        return String(m.id) === String(id) ? { id: m.id, title: head, memo: text, created_at: m.created_at || "", updated_at: stamp, rev: memoRev(m.rev) } : m;
       });
     }, "🗒️ 메모를 고쳤어요");
     return true;
