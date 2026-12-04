@@ -2425,19 +2425,44 @@
   function isServantTask(t) { return taskKind(t) === "servant"; }
   function isRelayTask(t) { return taskKind(t) === "relay"; }
 
-  /* 릴레이 단계(1 우현봇 → 2 자비스 → 3 서브봇 → 4 자비스) — 접두사에 적힌 단계, 없으면 1단계 */
-  /* 단계(1~4) — Task **접두사**(첫 `]` 까지, 최대 80자)의 `[릴레이 n단계…]`/`[n단계 …` 표기만 읽고,
-     표기가 없으면 현재 담당(Assignee)으로 추정한다. 본문(주제)에 우연히 들어간 '릴레이 4단계' 같은
-     말을 단계로 오해하면 담당·배지가 엉뚱한 사람에게 붙는다. Room=relay 기본은 1단계(우현 프롬프트 변환). */
+  /* Reply/Result 에 쌓인 `[n단계 …]` 머리말 중 가장 높은 단계(0 = 없음).
+     웹앱의 목록 응답에는 I열(Assignee)이 오지 않으므로(Apps Script `readAll_` 은 A~H 만 읽는다),
+     접두사에 단계를 빠뜨린 행은 담당 대신 이 머리말로 바통 위치를 보정한다. */
+  /* 줄 머리에 온 머리말만 읽는다 — 본문 속 인용('1단계에서 확인했듯이')이나
+     여러 줄에 걸친 문장을 단계 기록으로 오해하지 않기 위해서다. */
+  function relayMarkedStage(t) {
+    var raw = [taskReplyText(t), taskResultText(t)].filter(Boolean).join("\n");
+    if (!raw) return 0;
+    var re = /(?:^|\n)[ \t]*\[[ \t]*([1-4])[ \t]*단계[^\]\n]{0,80}\]/g, m, top = 0;
+    while ((m = re.exec(raw))) {
+      var n = Number(m[1]);
+      if (n > top) top = n;
+    }
+    return top;
+  }
+
+  /* 릴레이 단계(1 우현봇 → 2 자비스 → 3 서브봇 → 4 자비스).
+     우선순위: ① Task 접두사(첫 `]` 까지, 최대 80자)의 `[릴레이 n단계…]` 표기
+               ② Reply/Result 의 `[n단계 …]` 머리말로 계산한 **다음 진행 단계**
+                  (`done` 이면 마지막 단계 = 옛 3단계 행은 3단계 완료)
+               ③ 현재 담당(Assignee) — 시트를 직접 읽는 경로에서만 오는 호환값
+               ④ 1단계(우현 프롬프트 변환)
+     본문(주제)에 우연히 들어간 '릴레이 4단계' 같은 말은 접두사가 아니므로 단계로 읽지 않는다. */
   function relayStage(t) {
     var s = String((t && t.Task) || "").trim();
     var close = s.indexOf("]");
     var head = s.slice(0, close >= 0 ? Math.min(close + 1, 80) : 80);
     var m = head.match(/^\[\s*(?:릴레이\s*)?([1-4])\s*단계/);
     if (m) return Number(m[1]);
+    var last = relayStepsFor(t).length; /* 4단계 개편 / 옛 3단계 */
+    var done = String((t && t.Status) || "").trim() === "done";
+    var marked = relayMarkedStage(t);
+    var fromMarks = marked ? (done ? last : Math.min(marked + 1, last)) : 0;
     var a = String((t && t.Assignee) || "").trim();
-    if (a === "자비스") return String(t.Status) === "done" ? 4 : 2;
+    if (a === "자비스") return fromMarks >= 3 ? fromMarks : done ? 4 : 2;
     if (a === "서브봇") return 3;
+    if (a === "우현피클") return 1;
+    if (fromMarks) return fromMarks;
     return 1;
   }
   /* 개편 전 3단계 행 — Room 이 relay 가 아니면서 릴레이 표기가 있는 행(옛 접두사·Reply 기록). */
@@ -5348,6 +5373,12 @@
     var a = String((t && t.Assignee) || "").trim();
     if (a === "우현피클") return 2;
     if (a === "자비스") return 3;
+    var marked = relayMarkedStage(t);
+    if (marked) {
+      var done = String((t && t.Status) || "").trim() === "done";
+      var last = relayStepsFor(t).length;
+      return done ? last : Math.min(marked + 1, last);
+    }
     return 1;
   }
 

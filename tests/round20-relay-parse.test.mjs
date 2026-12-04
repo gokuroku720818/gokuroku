@@ -34,6 +34,15 @@ function constOf(name) {
   return m[1].trim();
 }
 
+/* 배열 상수는 여러 줄 — 첫 `];` 까지를 그대로 옮긴다. */
+function arrayOf(name) {
+  const start = app.indexOf(`var ${name} = [`);
+  assert.ok(start >= 0, `${name} 배열을 찾지 못했습니다`);
+  const end = app.indexOf("];", start);
+  assert.ok(end > start, `${name} 배열이 닫히지 않았습니다`);
+  return app.slice(start, end + 2);
+}
+
 const consts = [
   `var PARTNER_TAG = ${constOf("PARTNER_TAG")};`,
   `var SERVANT_TAG = ${constOf("SERVANT_TAG")};`,
@@ -41,10 +50,21 @@ const consts = [
   `var RELAY_ROOM = ${constOf("RELAY_ROOM")};`,
   `var OBSIDIAN_ROOM = ${constOf("OBSIDIAN_ROOM")};`,
   `var TASK_SEND_GUARD_MS = ${constOf("TASK_SEND_GUARD_MS")};`,
+  arrayOf("RELAY_STEPS"),
+  arrayOf("LEGACY_RELAY_STEPS"),
+  arrayOf("TASK_REPLY_FIELDS"),
+  arrayOf("TASK_RESULT_FIELDS"),
   "var taskSendLog = {};",
 ].join("\n");
 
-const names = ["relayStage", "taskTitle", "taskKind", "taskPostRoom", "gcTaskPrefix", "taskSendKey", "taskSendBlocked", "taskSendMark", "obsLinksFrom"];
+/* relayStage 는 Round 21 부터 Reply/Result 머리말 보정(relayMarkedStage)과
+   옛 3단계 판별(relayStepsFor→isLegacyRelay→hasRelayMark→relayTextBlob)을 함께 쓴다. */
+const names = [
+  "relayStage", "taskTitle", "taskKind", "taskPostRoom", "gcTaskPrefix",
+  "taskSendKey", "taskSendBlocked", "taskSendMark", "obsLinksFrom",
+  "relayMarkedStage", "relayStepsFor", "isLegacyRelay", "hasRelayMark", "relayTextBlob",
+  "taskFieldText", "taskReplyText", "taskResultText",
+];
 const api = new Function(
   consts + "\n" +
     names.map(extractFn).join("\n") +

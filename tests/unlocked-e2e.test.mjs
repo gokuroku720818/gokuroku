@@ -2228,3 +2228,79 @@ test("긴 제목·본문 속 '릴레이 4단계'에 속지 않고 바통 단계�
     await context.close();
   }
 });
+
+/* Round 21 — 접두사에 단계 표기가 없는 릴레이 행. 실제 작업함 GET 은 I열(Assignee)을 주지 않으므로
+   화면은 Reply/Result 의 `[n단계 …]` 머리말로 바통 위치를 계산해야 한다(모바일 390×844). */
+const RELAY_STAGE_FALLBACK = [
+  {
+    Id: 221,
+    Task: "[릴레이] 챗지피티 연환산매출 정체 이유",
+    Room: "relay",
+    Status: "pending",
+    Reply: "[1단계 우현피클 프롬프트 변환 완료] 프롬프트를 정리했습니다.\n[2단계 자비스 초안 작성 완료] 초안을 정리했습니다.",
+    Result: "",
+    CreatedAt: "2026-12-04 11:00:00",
+    UpdatedAt: "2026-12-04 11:06:00"
+  },
+  {
+    Id: 222,
+    Task: "릴레이 최종 정리 부탁 — 주말 나들이 코스",
+    Room: "relay",
+    Status: "pending",
+    Reply: "[1단계 우현피클] 후보를 잡았습니다.\n[2단계 자비스] 초안입니다.",
+    Result: "[1단계 우현피클]\n- 무등산\n[2단계 자비스]\n- 초안\n[3단계 서브봇 팩트체크·실전팁] 확인했습니다.",
+    CreatedAt: "2026-12-04 11:20:00",
+    UpdatedAt: "2026-12-04 11:32:00"
+  },
+  {
+    Id: 223,
+    Task: "[릴레이] 끝난 정리",
+    Room: "relay",
+    Status: "done",
+    Reply: "[1단계 우현피클 초안 완료]\n[2단계 자비스 초안 작성 완료]",
+    Result: "",
+    CreatedAt: "2026-12-04 10:00:00",
+    UpdatedAt: "2026-12-04 10:30:00"
+  }
+];
+
+test("접두사에 단계가 없어도 Reply/Result 머리말로 바통 담당을 계산한다 (모바일 390×844)", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, RELAY_STAGE_FALLBACK);
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="agents"]');
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    await page.waitForSelector('.gc-relay-thread[data-task="221"]');
+
+    /* 1·2단계가 끝났다 → 바통은 3단계 서브봇. 예전에는 1단계(우현)로 보였다. */
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="221"] .gc-relay-pill').allTextContents(),
+      ["완료", "완료", "바통 보유 중", "대기 중"]
+    );
+    const strip221 = page.locator('.gc-task-turn[data-task="221"] .gc-relay-strip').first();
+    assert.equal(await strip221.getAttribute("data-stage"), "3");
+    assert.match(await strip221.textContent(), /현재 담당.*서브봇/);
+
+    /* 3단계까지 끝났다(Reply·Result 에 나뉘어 기록) → 4단계 자비스가 바통. */
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="222"] .gc-relay-pill').allTextContents(),
+      ["완료", "완료", "완료", "바통 보유 중"]
+    );
+    const strip222 = page.locator('.gc-task-turn[data-task="222"] .gc-relay-strip').first();
+    assert.equal(await strip222.getAttribute("data-stage"), "4");
+    assert.match(await strip222.textContent(), /현재 담당.*자비스/);
+
+    /* 끝난 행은 마지막 단계 완료 — 머리말이 2단계까지만 있어도 4단계 완료. */
+    const strip223 = page.locator('.gc-task-turn[data-task="223"] .gc-relay-strip').first();
+    assert.match(await strip223.textContent(), /4단계 완료/);
+
+    /* 모바일 가로 넘침 0 */
+    const docW = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(docW <= 1, `문서 가로 넘침 ${docW}px`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
