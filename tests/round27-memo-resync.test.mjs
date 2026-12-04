@@ -242,9 +242,9 @@ test("로그인이 만료되면 기기에 저장하고, 다시 연결되면 함�
     assert.equal(local.pending, true);
     assert.equal(server.state.ops.length, 0, "401 응답은 저장으로 치지 않습니다");
 
-    /* 로그인이 돌아온 상황 — 안내 줄을 눌러 다시 동기화한다. */
+    /* 로그인이 돌아온 상황 — 연결 이벤트가 다시 동기화를 부른다. */
     server.state.authWrite = false;
-    await page.click("#dash-memo-note");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.waitForFunction(() => /서버에 저장되어/.test(document.getElementById("dash-memo-note").textContent));
     assert.ok(server.state.items.some(item => item.title === "만료 중 메모"));
     assert.ok(server.state.ops.some(op => op.op === "replace"));
