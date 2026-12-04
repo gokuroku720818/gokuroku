@@ -7003,10 +7003,91 @@
      보관했다가 연결되면 `replace` 로 올린다. 상태 목록 항목도 ✓ 로 숨길 수 있다. */
   var MEMOS_KEY = "jabis-open-memos-v1";
   var MEMOS_TTL_MS = 5 * 60 * 1000;
-  var memos = { loaded: false, loading: false, at: 0, items: [], hidden: [], pending: false, error: "", saving: false };
+  var MEMOS_MAX = 200;
+  var memos = {
+    loaded: false, loading: false, at: 0, items: [], hidden: [], hiddenAt: {},
+    deleted: [], unhidden: [], pending: false, error: "", saving: false
+  };
   var openTaskRows = [];
   var memoEditId = "";
   var memoFormRefs = null;
+
+  /* 기기에서 고친 시각 — 서버와 같은 KST 벽시계 표기(`YYYY-MM-DD HH:MM:SS`).
+     오프라인 수정도 이 시각으로 견주어야 다른 기기의 더 늦은 수정을 덮지 않는다. */
+  function memoStamp() {
+    var iso = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString();
+    return iso.slice(0, 10) + " " + iso.slice(11, 19);
+  }
+
+  /* 서버 응답·기기 저장이 깨져도 화면에 이상한 행이 들어오지 않게 모양을 맞춘다. */
+  function memoPayloadRows(list) {
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (row) {
+      if (out.length >= MEMOS_MAX || !row || typeof row !== "object") return;
+      var id = String(row.id == null ? "" : row.id).trim().slice(0, 40);
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || seen[id]) return;
+      var title = String(row.title == null ? "" : row.title);
+      var body = String(row.memo == null ? "" : row.memo);
+      if (!title.trim() && !body.trim()) return;
+      seen[id] = 1;
+      out.push({
+        id: id, title: title.slice(0, 120), memo: body.slice(0, 4000),
+        created_at: String(row.created_at == null ? "" : row.created_at),
+        updated_at: String(row.updated_at == null ? "" : row.updated_at)
+      });
+    });
+    return out;
+  }
+
+  function memoPayloadKeys(list) {
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (key) {
+      var text = typeof key === "string" ? key.trim().slice(0, 200) : "";
+      if (text && out.indexOf(text) < 0) out.push(text);
+    });
+    return out.slice(0, MEMOS_MAX);
+  }
+
+  function memoPayloadHiddenAt(value) {
+    var out = {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+    Object.keys(value).slice(0, MEMOS_MAX).forEach(function (key) {
+      var text = String(key || "").trim().slice(0, 200);
+      var stamp = String(value[key] == null ? "" : value[key]).trim().slice(0, 19);
+      if (text && stamp) out[text] = stamp;
+    });
+    return out;
+  }
+
+  function memoPayloadTombstones(list, keyName, timeName) {
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (row) {
+      if (out.length >= MEMOS_MAX || !row || typeof row !== "object") return;
+      var name = String(row[keyName] == null ? "" : row[keyName]).trim().slice(0, 200);
+      if (!name || seen[name]) return;
+      seen[name] = 1;
+      var item = {};
+      item[keyName] = name;
+      item[timeName] = String(row[timeName] == null ? "" : row[timeName]).trim().slice(0, 19);
+      out.push(item);
+    });
+    return out;
+  }
+
+  function rememberMemoDelete(id) {
+    var name = String(id || "").trim();
+    if (!name) return;
+    memos.deleted = memos.deleted.filter(function (row) { return row && row.id !== name; });
+    memos.deleted.push({ id: name, deleted_at: memoStamp() });
+    if (memos.deleted.length > MEMOS_MAX) memos.deleted = memos.deleted.slice(-MEMOS_MAX);
+  }
+
+  function rememberThreadHide(key) {
+    var name = String(key || "").trim();
+    if (!name) return;
+    memos.hiddenAt[name] = memoStamp();
+    memos.unhidden = memos.unhidden.filter(function (row) { return row && row.key !== name; });
+  }
 
   function openMemosLocalRead() {
     try {
@@ -7015,8 +7096,11 @@
       var j = JSON.parse(raw);
       if (!j || typeof j !== "object") return null;
       return {
-        items: Array.isArray(j.items) ? j.items : [],
-        hidden: Array.isArray(j.hidden_threads) ? j.hidden_threads : [],
+        items: memoPayloadRows(j.items),
+        hidden: memoPayloadKeys(j.hidden_threads),
+        hiddenAt: memoPayloadHiddenAt(j.hidden_at),
+        deleted: memoPayloadTombstones(j.deleted, "id", "deleted_at"),
+        unhidden: memoPayloadTombstones(j.unhidden, "key", "unhidden_at"),
         pending: !!j.pending
       };
     } catch (e) { return null; }
@@ -7025,21 +7109,36 @@
   function openMemosLocalWrite() {
     try {
       localStorage.setItem(MEMOS_KEY, JSON.stringify({
-        items: memos.items, hidden_threads: memos.hidden, pending: memos.pending, at: Date.now()
+        items: memos.items, hidden_threads: memos.hidden, hidden_at: memos.hiddenAt,
+        deleted: memos.deleted, unhidden: memos.unhidden, pending: memos.pending, at: Date.now()
       }));
     } catch (e) { /* 저장 공간이 없으면 서버 값만 쓴다 */ }
   }
 
   function applyMemosPayload(j) {
     if (!j || j.ok !== true) return false;
-    memos.items = Array.isArray(j.items) ? j.items : [];
-    memos.hidden = Array.isArray(j.hidden_threads) ? j.hidden_threads : [];
+    memos.items = memoPayloadRows(j.items);
+    memos.hidden = memoPayloadKeys(j.hidden_threads);
+    memos.hiddenAt = memoPayloadHiddenAt(j.hidden_at);
+    /* 서버가 tombstone 을 받아 저장했다면 기기에 남은 표식은 지운다. 옛 서버 응답
+       (필드 없음)에서는 지우지 않아 다음 시도에 다시 올린다. */
+    if (Array.isArray(j.deleted) && Array.isArray(j.unhidden)) {
+      memos.deleted = [];
+      memos.unhidden = [];
+    }
     memos.loaded = true;
     memos.error = "";
     memos.at = Date.now();
     memos.pending = false;
     openMemosLocalWrite();
     return true;
+  }
+
+  function memosReplaceBody(local) {
+    return {
+      op: "replace", items: local.items, hidden_threads: local.hidden,
+      hidden_at: local.hiddenAt, deleted: local.deleted, unhidden: local.unhidden
+    };
   }
 
   /* 로그인 만료(401/403)인지 — 네트워크 끊김과 안내 문구가 달라야 한다. */
@@ -7073,6 +7172,9 @@
     if (local && !memos.loaded) {
       memos.items = local.items;
       memos.hidden = local.hidden;
+      memos.hiddenAt = local.hiddenAt;
+      memos.deleted = local.deleted;
+      memos.unhidden = local.unhidden;
       memos.pending = local.pending;
     }
     memos.loading = true;
@@ -7090,7 +7192,7 @@
         /* 기기에만 있던 변경을 서버로 올린다. 서버 목록을 먼저 덮어쓰면 replace 가
            실패했을 때 기기 목록이 사라지므로, 기기 목록을 그대로 올리고 응답을 최종값으로 쓴다. */
         if (flush && local) {
-          return memosPost({ op: "replace", items: local.items, hidden_threads: local.hidden })
+          return memosPost(memosReplaceBody(local))
             .then(function (saved) {
               applyMemosPayload(saved);
               pushToast("🗒️ 기기에 있던 메모를 서버에 함께 저장했어요");
@@ -7111,6 +7213,9 @@
         if (local) {
           memos.items = local.items;
           memos.hidden = local.hidden;
+          memos.hiddenAt = local.hiddenAt;
+          memos.deleted = local.deleted;
+          memos.unhidden = local.unhidden;
           memos.pending = local.pending;
           memos.loaded = true;
         }
@@ -7151,12 +7256,13 @@
       return;
     }
     memosPost(body).then(function (j) {
-      memos.saving = false;
       /* 앞서 기기에만 저장한 변경(pending)이 남아 있으면, 방금 저장한 한 건만 반영하면
-         그 사이 기기에 있던 메모가 서버 응답으로 덮여 사라진다 — 목록 전체를 `replace` 로 올린다. */
+         그 사이 기기에 있던 메모가 서버 응답으로 덮여 사라진다 — 목록 전체를 `replace` 로 올린다.
+         replace 가 끝날 때까지 saving 을 유지해 연타가 중간 상태를 건드리지 않게 한다. */
       if (memos.pending) {
-        return memosPost({ op: "replace", items: memos.items, hidden_threads: memos.hidden })
+        return memosPost(memosReplaceBody(memos))
           .then(function (saved) {
+            memos.saving = false;
             applyMemosPayload(saved);
             paintOpenMemos();
             if (okText) pushToast(okText);
@@ -7170,6 +7276,7 @@
             if (okText) pushToast(okText + " (기기에만 저장됨)");
           });
       }
+      memos.saving = false;
       applyMemosPayload(j);
       paintOpenMemos();
       if (okText) pushToast(okText);
@@ -7187,7 +7294,8 @@
     var head = memoTitleOf(title, text);
     if (!head && !text) { pushToast("메모 내용을 적어 주세요"); return false; }
     memoMutate({ op: "add", memo: { title: head, memo: text } }, function () {
-      memos.items.unshift({ id: "local-" + Date.now(), title: head, memo: text, created_at: "", updated_at: "" });
+      var stamp = memoStamp();
+      memos.items.unshift({ id: "local-" + Date.now(), title: head, memo: text, created_at: stamp, updated_at: stamp });
     }, "🗒️ 메모를 저장했어요");
     return true;
   }
@@ -7197,8 +7305,9 @@
     var head = memoTitleOf(title, text);
     if (!head && !text) { pushToast("메모 내용을 적어 주세요"); return false; }
     memoMutate({ op: "update", id: id, memo: { title: head, memo: text } }, function () {
+      var stamp = memoStamp();
       memos.items = memos.items.map(function (m) {
-        return String(m.id) === String(id) ? { id: m.id, title: head, memo: text, created_at: m.created_at || "", updated_at: "" } : m;
+        return String(m.id) === String(id) ? { id: m.id, title: head, memo: text, created_at: m.created_at || "", updated_at: stamp } : m;
       });
     }, "🗒️ 메모를 고쳤어요");
     return true;
@@ -7207,6 +7316,7 @@
   function completeMemo(id) {
     memoMutate({ op: "done", id: id }, function () {
       memos.items = memos.items.filter(function (m) { return String(m.id) !== String(id); });
+      rememberMemoDelete(id);
     }, "✓ 메모를 완료했습니다");
   }
 
@@ -7216,6 +7326,7 @@
     if (!key) return;
     memoMutate({ op: "hide-thread", key: key }, function () {
       if (memos.hidden.indexOf(key) < 0) memos.hidden = memos.hidden.concat([key]);
+      rememberThreadHide(key);
     }, "✓ 목록에서 숨겼습니다 (메모 서버에 함께 저장)");
   }
 
