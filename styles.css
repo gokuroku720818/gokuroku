@@ -1181,7 +1181,7 @@ html[data-theme="light"] .dash-kpi { background: rgba(20, 40, 70, .035); }
 .kpi-sub { font-size: 10.5px; color: var(--accent); overflow-wrap: anywhere; }
 .kpi-foot { font-size: 10px; color: var(--muted-2); overflow-wrap: anywhere; }
 
-.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; align-items: start; }
 .dash-card {
   display: flex;
   flex-direction: column;
@@ -1479,6 +1479,8 @@ html[data-theme="light"] .brief-day.is-on { background: #eaf5ff; }
 }
 .dash-quick button:hover { border-color: var(--accent); color: var(--accent); }
 .dash-foot { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 10px; color: var(--muted-2); }
+.dash-foot.is-action { cursor: pointer; color: var(--accent, #69b9ed); }
+.dash-foot.is-action:hover, .dash-foot.is-action:focus-visible { text-decoration: underline; }
 .dash-foot strong { color: var(--text); }@media (max-width: 900px){
   .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-grid { grid-template-columns: minmax(0, 1fr); }}@media (max-width: 560px){

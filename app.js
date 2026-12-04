@@ -7053,14 +7053,25 @@
     return true;
   }
 
+  /* 로그인 만료(401/403)인지 — 네트워크 끊김과 안내 문구가 달라야 한다. */
+  function memoNeedsLogin(err) {
+    var status = Number(err && err.status);
+    return status === 401 || status === 403 || (err && err.code === "pin_required");
+  }
+
   function memosPost(body) {
     var headers = { "Content-Type": "application/json" };
     officeAuthHeaders(headers);
     return fetchWithTimeout(dashApiUrl() + "/api/office/open-memos", {
       method: "POST", headers: headers, body: JSON.stringify(body)
     }, DASH_VIEW_TIMEOUT_MS).then(function (r) {
-      return r.json().then(function (j) {
-        if (!r.ok || !j || j.ok !== true) throw new Error((j && j.message) || ("HTTP " + r.status));
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || !j || j.ok !== true) {
+          var err = new Error((j && j.message) || ("HTTP " + r.status));
+          err.status = r.status;
+          err.code = (j && j.error) || "";
+          throw err;
+        }
         return j;
       });
     });
@@ -7079,22 +7090,35 @@
     var headers = {};
     officeAuthHeaders(headers);
     fetchWithTimeout(dashApiUrl() + "/api/office/open-memos", { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (r) {
+        if (!r.ok) { var err = new Error("HTTP " + r.status); err.status = r.status; throw err; }
+        return r.json();
+      })
       .then(function (j) {
         memos.loading = false;
         var flush = !!(local && local.pending);
-        if (!applyMemosPayload(j)) { memos.error = "load"; paintOpenMemos(); return; }
-        /* 기기에만 있던 변경을 서버로 올린다 — 응답이 오면 그 값이 최종이다. */
+        if (!j || j.ok !== true) { memos.error = "load"; paintOpenMemos(); return; }
+        /* 기기에만 있던 변경을 서버로 올린다. 서버 목록을 먼저 덮어쓰면 replace 가
+           실패했을 때 기기 목록이 사라지므로, 기기 목록을 그대로 올리고 응답을 최종값으로 쓴다. */
         if (flush && local) {
           return memosPost({ op: "replace", items: local.items, hidden_threads: local.hidden })
-            .then(function (saved) { applyMemosPayload(saved); })
-            .catch(function () { memos.pending = true; openMemosLocalWrite(); });
+            .then(function (saved) {
+              applyMemosPayload(saved);
+              pushToast("🗒️ 기기에 있던 메모를 서버에 함께 저장했어요");
+            })
+            .catch(function (err) {
+              memos.pending = true;
+              memos.error = memoNeedsLogin(err) ? "auth" : (isOffline() ? "offline" : "");
+              memos.loaded = true;
+              openMemosLocalWrite();
+            });
         }
+        applyMemosPayload(j);
       })
       .then(function () { paintOpenMemos(); })
-      .catch(function () {
+      .catch(function (err) {
         memos.loading = false;
-        memos.error = "load";
+        memos.error = memoNeedsLogin(err) ? "auth" : "load";
         if (local) {
           memos.items = local.items;
           memos.hidden = local.hidden;
@@ -7105,12 +7129,38 @@
       });
   }
 
+  /* 저장 실패 안내 — 로그인 만료·오프라인·서버 오류를 같은 문구로 뭉개지 않는다. */
+  function memoFailure(err) {
+    memos.saving = false;
+    memos.pending = true;
+    memos.error = memoNeedsLogin(err) ? "auth" : (isOffline() ? "offline" : "save");
+    openMemosLocalWrite();
+    paintOpenMemos();
+    if (memoNeedsLogin(err)) {
+      pushToast("🔐 로그인이 만료됐어요 · 메모는 기기에 저장했고, 다시 로그인하면 함께 올립니다");
+    } else if (isOffline()) {
+      pushToast("📴 오프라인 · 기기에 저장했어요. 연결되면 서버에 함께 저장합니다");
+    } else {
+      pushToast("기기에 저장했어요 · 서버에 못 보냈습니다(" + String((err && err.message) || "연결").slice(0, 60) + ")");
+    }
+  }
+
   /* 기기 저장으로 먼저 반영하고 서버에 보낸다. 실패하면 pending 을 남겨 다음에 올린다. */
   function memoMutate(body, localChange, okText) {
-    if (memos.saving) return;
+    if (memos.saving) { pushToast("저장 중이에요 · 잠시만 기다려 주세요"); return; }
     memos.saving = true;
     if (localChange) { localChange(); openMemosLocalWrite(); }
     paintOpenMemos();
+    /* 오프라인이면 12초 타임아웃을 기다리지 않고 바로 기기 저장으로 안내한다. */
+    if (isOffline()) {
+      memos.saving = false;
+      memos.pending = true;
+      memos.error = "offline";
+      openMemosLocalWrite();
+      paintOpenMemos();
+      pushToast((okText || "🗒️ 메모를 저장했어요") + " · 오프라인이라 기기에만 저장했습니다");
+      return;
+    }
     memosPost(body).then(function (j) {
       memos.saving = false;
       /* 앞서 기기에만 저장한 변경(pending)이 남아 있으면, 방금 저장한 한 건만 반영하면
@@ -7122,8 +7172,10 @@
             paintOpenMemos();
             if (okText) pushToast(okText);
           })
-          .catch(function () {
+          .catch(function (err) {
+            memos.saving = false;
             memos.pending = true;
+            memos.error = memoNeedsLogin(err) ? "auth" : (isOffline() ? "offline" : "save");
             openMemosLocalWrite();
             paintOpenMemos();
             if (okText) pushToast(okText + " (기기에만 저장됨)");
@@ -7132,13 +7184,7 @@
       applyMemosPayload(j);
       paintOpenMemos();
       if (okText) pushToast(okText);
-    }).catch(function (err) {
-      memos.saving = false;
-      memos.pending = true;
-      openMemosLocalWrite();
-      paintOpenMemos();
-      pushToast("기기에 저장했어요 · 서버에 못 보냈습니다(" + String((err && err.message) || "연결").slice(0, 60) + ")");
-    });
+    }).catch(memoFailure);
   }
 
   function memoTitleOf(title, memo) {
@@ -7206,9 +7252,22 @@
       : "열린 일 없음");
     dashText("dash-tasks-tag", total ? total + "건" : "—");
     var note = document.getElementById("dash-memo-note");
-    if (note) note.textContent = memos.pending
-      ? "기기에만 저장됨 · 서버에 연결되면 함께 저장합니다"
-      : (memos.error ? "메모 목록을 새로 받지 못했어요 · 마지막 값 표시" : "메모는 서버에 저장되어 폰·PC가 함께 봅니다");
+    if (note) {
+      note.textContent = memos.error === "auth"
+        ? "로그인이 만료됐어요 · 다시 로그인하면 기기 메모를 함께 올립니다"
+        : memos.error === "offline"
+          ? "오프라인 · 기기에 저장했어요. 연결되면 서버에 함께 저장합니다"
+          : memos.pending
+            ? "기기에만 저장됨 · 서버에 연결되면 함께 저장합니다 (눌러서 다시 시도)"
+            : (memos.error ? "메모 목록을 새로 받지 못했어요 · 마지막 값 표시 (눌러서 다시 시도)" : "메모는 서버에 저장되어 폰·PC가 함께 봅니다");
+      note.classList.toggle("is-action", !!(memos.pending || memos.error));
+      note.title = (memos.pending || memos.error) ? "눌러서 메모 동기화를 다시 시도합니다" : "";
+      note.tabIndex = (memos.pending || memos.error) ? 0 : -1;
+      if (memos.pending || memos.error) note.setAttribute("role", "button");
+      else note.removeAttribute("role");
+    }
+    var saveBtn = document.getElementById("dash-memo-save");
+    if (saveBtn) saveBtn.disabled = !!memos.saving;
   }
 
   function paintOpenTasks(rows) {
@@ -7228,8 +7287,8 @@
         (body ? '<span class="note">' + esc(body.length > 300 ? body.slice(0, 300) + "…" : body) + '</span>' : "") + '</div>' +
         '<div class="meta">' +
         '<span class="dash-badge memo">메모</span>' +
-        '<button type="button" class="dash-memo-act" data-memo-edit="' + esc(m.id) + '" aria-label="메모 수정" title="수정">✎</button>' +
-        '<button type="button" class="dash-memo-act" data-memo-done="' + esc(m.id) + '" aria-label="메모 완료·제거" title="완료·제거">✓</button>' +
+        '<button type="button" class="dash-memo-act" data-memo-edit="' + esc(m.id) + '" aria-label="메모 수정" title="수정"' + (memos.saving ? " disabled" : "") + '>✎</button>' +
+        '<button type="button" class="dash-memo-act" data-memo-done="' + esc(m.id) + '" aria-label="메모 완료·제거" title="완료·제거"' + (memos.saving ? " disabled" : "") + '>✓</button>' +
         '</div>');
       box.appendChild(li);
     });
@@ -7245,7 +7304,7 @@
         '<div class="meta">' +
         (row.status ? '<span class="dash-badge ' + tone + '">' + esc(row.status) + '</span>' : "") +
         (row.due ? '<span class="dash-due">' + esc(row.due) + '</span>' : "") +
-        '<button type="button" class="dash-memo-act" data-thread-hide="' + esc(key) + '" aria-label="이 항목 숨기기" title="완료·숨기기">✓</button>' +
+        '<button type="button" class="dash-memo-act" data-thread-hide="' + esc(key) + '" aria-label="이 항목 숨기기" title="완료·숨기기"' + (memos.saving ? " disabled" : "") + '>✓</button>' +
         '</div>');
       box.appendChild(li);
     });
@@ -7297,7 +7356,7 @@
     var form = document.getElementById("dash-memo-form");
     if (form) form.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      if (!isUnlocked()) { pushToast("로그인 후 메모를 저장할 수 있습니다."); return; }
+      if (!isUnlocked()) { pushToast("🔐 로그인하면 메모를 저장할 수 있어요 · 적은 내용은 화면에 그대로 남아 있습니다"); return; }
       var els = memoFormEls();
       var title = (els && els.title ? els.title.value : "");
       var body = (els && els.body ? els.body.value : "");
@@ -7306,13 +7365,29 @@
     });
     var cancelBtn = document.getElementById("dash-memo-cancel");
     if (cancelBtn) cancelBtn.addEventListener("click", function (ev) { ev.preventDefault(); closeMemoForm(); });
+    /* 안내 줄을 누르면 기기에만 있는 변경을 지금 다시 올려 본다(연결이 돌아온 뒤 즉시). */
+    var note = document.getElementById("dash-memo-note");
+    var retryMemoSync = function () {
+      if (!isUnlocked() || (!memos.pending && !memos.error)) return;
+      pushToast("메모 동기화를 다시 시도합니다…");
+      memos.at = 0;
+      loadOpenMemos(true);
+    };
+    if (note) {
+      note.addEventListener("click", retryMemoSync);
+      note.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        ev.preventDefault();
+        retryMemoSync();
+      });
+    }
     var box = document.getElementById("dash-open-tasks");
     if (box) box.addEventListener("click", function (ev) {
       var t = ev.target && ev.target.closest ? ev.target.closest("[data-memo-edit],[data-memo-done],[data-thread-hide]") : null;
       if (!t) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (!isUnlocked()) { pushToast("로그인 후 메모를 고칠 수 있습니다."); return; }
+      if (!isUnlocked()) { pushToast("🔐 로그인하면 메모를 고칠 수 있어요 · 적은 내용은 화면에 그대로 남아 있습니다"); return; }
       var editId = t.getAttribute("data-memo-edit");
       if (editId) return beginMemoEdit(editId);
       var doneId = t.getAttribute("data-memo-done");
@@ -8261,6 +8336,8 @@
       });
     }
     loadTasks();
+    /* 끊긴 동안 기기에 저장한 메모가 있으면 연결이 돌아온 즉시 서버로 올린다. */
+    loadOpenMemos(true);
     /* 온라인으로 돌아오면 카톡 화면도 스스로 복구한다(오프라인 안내가 사라진다). */
     if (sel && sel.type === "kakao") ktLoad({ forceRoom: !!ktState.room });
   }
