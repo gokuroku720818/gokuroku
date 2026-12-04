@@ -2423,11 +2423,14 @@
   function isRelayTask(t) { return taskKind(t) === "relay"; }
 
   /* 릴레이 단계(1 우현봇 → 2 자비스 → 3 서브봇 → 4 자비스) — 접두사에 적힌 단계, 없으면 1단계 */
-  /* 단계(1~4) — Task 의 `[릴레이 n단계…]`/`[n단계 …]` 표기를 먼저 읽고,
-     표기가 없으면 현재 담당(Assignee)으로 추정한다. Room=relay 기본은 1단계(우현 프롬프트 변환). */
+  /* 단계(1~4) — Task **접두사**(첫 `]` 까지, 최대 80자)의 `[릴레이 n단계…]`/`[n단계 …` 표기만 읽고,
+     표기가 없으면 현재 담당(Assignee)으로 추정한다. 본문(주제)에 우연히 들어간 '릴레이 4단계' 같은
+     말을 단계로 오해하면 담당·배지가 엉뚱한 사람에게 붙는다. Room=relay 기본은 1단계(우현 프롬프트 변환). */
   function relayStage(t) {
-    var s = String((t && t.Task) || "");
-    var m = s.match(/릴레이\s*([1-4])\s*단계/) || s.match(/\[\s*([1-4])단계/);
+    var s = String((t && t.Task) || "").trim();
+    var close = s.indexOf("]");
+    var head = s.slice(0, close >= 0 ? Math.min(close + 1, 80) : 80);
+    var m = head.match(/^\[\s*(?:릴레이\s*)?([1-4])\s*단계/);
     if (m) return Number(m[1]);
     var a = String((t && t.Assignee) || "").trim();
     if (a === "자비스") return String(t.Status) === "done" ? 4 : 2;
@@ -2654,16 +2657,45 @@
     else readTasksViaQuery(done);
   }
 
+  /* 지시를 하나 보내는 문 — 빈 입력·공백만 입력은 보내지 않고, 같은 내용의 연타(더블 클릭·
+     중복 탭)는 1.5초 안에서 한 번만 보낸다. 시트 POST 는 멱등이 아니라 연타가 곧 중복 행이다. */
+  var TASK_SEND_GUARD_MS = 1500;
+  var taskSendLog = {};
+  function taskSendKey(text, roomId) {
+    return String(roomId || "ceo") + "\u0000" + String(text || "").replace(/\s+/g, " ").trim();
+  }
+  function taskSendBlocked(text, roomId, now) {
+    var at = taskSendLog[taskSendKey(text, roomId)];
+    return !!at && (now || Date.now()) - at < TASK_SEND_GUARD_MS;
+  }
+  function taskSendMark(text, roomId, now) {
+    var t = now || Date.now();
+    taskSendLog[taskSendKey(text, roomId)] = t;
+    var keys = Object.keys(taskSendLog);
+    if (keys.length > 40) {
+      for (var i = 0; i < keys.length; i++) {
+        if (t - taskSendLog[keys[i]] > 60000) delete taskSendLog[keys[i]];
+      }
+    }
+  }
+
   /* 쓰기는 simple Content-Type CORS POST로 보내고 JSON 응답의 ok 여부를 검증한다 */
   function postTask(text, roomId, done) {
     if (!TASKS_API) { if (done) done(false); return; }
-    var body = JSON.stringify({ task: text, room: roomId || "ceo", pw: getTaskPass() });
+    var payload = String(text == null ? "" : text);
+    if (!payload.trim()) { if (done) done(false, "empty"); return; }
+    var room = roomId || "ceo";
+    var now = Date.now();
+    if (taskSendBlocked(payload, room, now)) { if (done) done(false, "duplicate"); return; }
+    taskSendMark(payload, room, now);
+    var body = JSON.stringify({ task: payload, room: room, pw: getTaskPass() });
     fetchTasksJson(TASKS_API, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: body
-    }, function (ok, payload) {
-      if (done) done(!!(ok && payload && payload.ok === true), payload);
+    }, function (ok, res) {
+      taskSendMark(payload, room, Date.now());
+      if (done) done(!!(ok && res && res.ok === true), res);
     });
   }
 
@@ -5540,6 +5572,10 @@
   function gcRelaySend(raw) {
     var text = String(raw || "").trim();
     if (!text) return false;
+    if (taskSendBlocked(text, RELAY_ROOM)) {
+      pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다");
+      return false;
+    }
     var item = { id: "gcr-" + Date.now() + "-" + Math.floor(Math.random() * 1000), text: text, target: "relay", at: Date.now(), failed: false };
     relayPending.push(item);
     if (relayPending.length > 6) relayPending.shift();
@@ -5911,6 +5947,11 @@
     var kind = gcOwner;
     var meta = OWNER_META[kind] || OWNER_META.jarvis;
     var rule = matchRule(text);
+    var payload = gcTaskPrefix(kind) + text;
+    if (taskSendBlocked(payload, rule.room)) {
+      pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다");
+      return;
+    }
     var item = {
       id: "gcp-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
       text: text, target: kind, at: Date.now(), failed: false
@@ -5920,7 +5961,7 @@
     gcPaint();
     var feedBox = document.getElementById("gc-feed");
     if (feedBox) feedBox.scrollTop = feedBox.scrollHeight;
-    postTask(gcTaskPrefix(kind) + text, rule.room, function (ok) {
+    postTask(payload, rule.room, function (ok) {
       if (!ok) {
         item.failed = true;
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
@@ -6370,8 +6411,13 @@
     var kind = taskOwner;
     var meta = OWNER_META[kind] || OWNER_META.jarvis;
     var payload = gcTaskPrefix(kind) + text;
+    if (taskSendBlocked(payload, taskPostRoom(kind, rule.room))) {
+      pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다");
+      return;
+    }
     dispatchCommand(text);
-    postTask(payload, taskPostRoom(kind, rule.room), function (ok) {
+    postTask(payload, taskPostRoom(kind, rule.room), function (ok, res) {
+      if (res === "duplicate") { pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다"); return; }
       if (!ok) {
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
         pushToast("작업함 전송 실패");

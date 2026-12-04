@@ -2139,3 +2139,66 @@ test("🔄 모바일 390×844 — 릴레이 4단계 파이프가 가로 스크�
     await context.close();
   }
 });
+
+/* Round 20 — 레드팀: 접두사 3단계 + 아주 긴 제목(본문에 '릴레이 4단계') + 4단계 행이
+   모바일 390×844 에서 단계 배지·담당을 정확히 보여 주고 가로로 넘치지 않는지. */
+const RELAY_STAGE_EDGE = [
+  {
+    Id: 214,
+    Task: "[릴레이 3단계: 서브봇 팩트체크·실전팁] " + "광주 주말 나들이 코스 비교 ".repeat(14) + "— 릴레이 4단계 기준도 함께 확인",
+    Room: "relay",
+    Status: "pending",
+    Reply: "[1단계 우현피클 초안 완료] 후보를 잡았습니다.\n[2단계 자비스 초안 작성 완료] 초안을 정리했습니다.",
+    Result: "[1단계 우현피클 초안 완료]\n" + "- 무등산 둘레길\n".repeat(12),
+    CreatedAt: "2026-12-04 09:00:00",
+    UpdatedAt: "2026-12-04 09:04:00",
+    Assignee: "서브봇"
+  },
+  {
+    Id: 215,
+    Task: "[릴레이 4단계: 자비스 최종 정리] 짧은 주제",
+    Room: "relay",
+    Status: "pending",
+    Reply: "[3단계 서브봇 팩트체크·실전팁] 확인했습니다.",
+    Result: "",
+    CreatedAt: "2026-12-04 09:10:00",
+    UpdatedAt: "2026-12-04 09:12:00",
+    Assignee: "자비스"
+  }
+];
+
+test("긴 제목·본문 속 '릴레이 4단계'에 속지 않고 바통 단계를 그린다 (모바일 390×844)", async () => {
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, RELAY_STAGE_EDGE);
+  try {
+    await unlockPage(page);
+    await page.click('[data-screen="chat"]');
+    await page.waitForSelector('[data-gc-tab-btn="agents"]');
+    await page.click('[data-gc-tab-btn="agents"]');
+    await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "agents");
+    await page.waitForSelector('.gc-relay-thread[data-task="214"]');
+
+    /* 3단계 접두사 행 — 본문에 '릴레이 4단계'가 있어도 바통은 3단계(서브봇)에 있다. */
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="214"] .gc-relay-pill').allTextContents(),
+      ["완료", "완료", "바통 보유 중", "대기 중"],
+      "본문의 '릴레이 4단계'를 단계로 오해했습니다"
+    );
+    /* 4단계 행 — 마지막 단계가 현재 바통이다. */
+    assert.deepEqual(
+      await page.locator('.gc-relay-thread[data-task="215"] .gc-relay-pill').allTextContents(),
+      ["대기 중", "대기 중", "완료", "바통 보유 중"]
+    );
+
+    /* 접두사는 화면에서 걷어 내고, 긴 제목은 레이아웃을 밀지 않는다. */
+    const title = await page.textContent('.gc-relay-thread[data-task="214"] .gc-relay-user-bubble');
+    assert.ok(!title.includes("[릴레이 3단계"), "접두사가 제목에 남아 있습니다");
+    assert.match(title, /광주 주말 나들이 코스 비교/);
+    const thread = await page.locator('.gc-relay-thread[data-task="214"]').evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(thread.sw <= thread.cw + 1, `릴레이 스레드 가로 넘침 ${thread.sw - thread.cw}px`);
+    const doc = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(doc <= 1, `문서 가로 넘침 ${doc}px`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
