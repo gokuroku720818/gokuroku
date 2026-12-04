@@ -194,4 +194,3 @@ test("📚 옵시디언 검색방은 Room=obsidian 작업함 행으로 접수하
   assert.match(css, /\.gc-shell\[data-gc-tab="obsidian"\] \.gc-obsidian-col/);
   assert.match(css, /\.gc-obs-note/, "참고 노트 칩 스타일이 없습니다");
 });
-
