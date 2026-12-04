@@ -8186,6 +8186,10 @@
     chars: chars,
     subject: subject,
     map: MAP,
+    /* 뉴스 동기화 일정표 — 테스트가 "지금 몇 개의 일정이 걸렸나"를 직접 본다(브라우저 순서까지 확인). */
+    news: function () {
+      return { jobs: newsSyncJobs.length, timer: !!newsSyncTimer, awaiting: Object.keys(newsAwaiting).length };
+    },
     dispatchCommand: dispatchCommand,
     select: openPanel,
     state: function () {

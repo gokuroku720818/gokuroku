@@ -373,3 +373,93 @@ test("모바일 390×844 — running 행은 '중단 불가', 새로고침해도 
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+/* ── 5. 브라우저 순서 실측 — 잠금 → 재로그인 뒤 일정이 실제로 다시 걸린다 ───────── */
+
+const NEWS_ROW = {
+  Id: 640, Task: "[뉴스분석] period=1m 기간=1개월 2026-11-05~2026-12-04",
+  Room: "news-analysis", Status: "pending", Reply: "", Result: "",
+  CreatedAt: "2026-12-05 03:00:00", UpdatedAt: "2026-12-05 03:00:00", Assignee: ""
+};
+
+test("브라우저 — 취소 대기 중 세션이 끊기면 일정이 비고, 재로그인에서 다시 걸린다", async () => {
+  const { server, url } = await startServer();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  try {
+    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname.endsWith("/api/office/status")) {
+        await route.fulfill({
+          status: 200, contentType: "application/json; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200, contentType: "application/json; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ ok: true, items: [], updated_at: "2026-12-05 03:10:00" })
+      });
+    });
+    await page.route("https://script.google.com/**", async route => {
+      const req = route.request();
+      const u = new URL(req.url());
+      let body = {};
+      if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} }
+      const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
+      const payload = authorized
+        ? (req.method() === "POST" && body.action !== "list" ? { ok: true, id: 905 } : { ok: true, tasks: [NEWS_ROW] })
+        : { ok: false, error: "unauthorized" };
+      await route.fulfill({
+        status: 200, contentType: "application/javascript; charset=utf-8",
+        headers: { "access-control-allow-origin": "*" },
+        body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
+          JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "")
+      });
+    });
+    await page.route("https://accounts.google.com/**", route => route.fulfill({
+      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
+    }));
+
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => {
+      sessionStorage.setItem("jabis-office-google-session", "round35-token");
+      sessionStorage.setItem("jabis-office-pass", "google-session");
+      window.dispatchEvent(new Event("office-google-authenticated"));
+    });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
+
+    await page.click('[data-screen="news"]');
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-cancel');
+    await page.click('#news-period-list details[data-period="1m"] .news-acc-cancel');
+    await page.waitForFunction(() => /취소 요청/.test(document.getElementById("toast")?.textContent || ""));
+    await page.waitForFunction(() => window.__office.news().jobs > 0, null, { timeout: 5000 });
+
+    /* 세션이 중간에 사라진 탭 — 예약이 비워지고(요청 없음) 아무도 다시 걸지 않던 상태. */
+    await page.evaluate(() => sessionStorage.removeItem("jabis-office-pass"));
+    await page.waitForFunction(() => {
+      const n = window.__office.news();
+      return n.jobs === 0 && n.timer === false;
+    }, null, { timeout: 12000 });
+
+    /* 새로고침 없이 다시 로그인 — 목록을 받은 뒤 일정(취소 단계·경과 tick)이 다시 걸린다. */
+    await page.evaluate(() => {
+      sessionStorage.setItem("jabis-office-pass", "google-session");
+      window.dispatchEvent(new Event("office-google-authenticated"));
+    });
+    await page.waitForFunction(() => window.__office.news().jobs > 0, null, { timeout: 8000 });
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
+    assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /취소 요청됨/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
