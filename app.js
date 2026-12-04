@@ -1393,7 +1393,7 @@
     {
       id: "gemini", name: "제미나이 Pro", role: "수석 전략·구조 고문 (8K 추론)", room: "research",
       seat: { x: 464, y: 66 }, approach: { c: 29, r: 3 }, spawn: { c: 27, r: 7 },
-      bubbles: ["💎 브레인 대기", "🧠 가설 구상", "✨ 질문 환영"],
+      bubbles: ["💎 분석 대기", "🧠 가설 구상", "✨ 질문 환영"],
       wander: [{ c: 27, r: 7 }, { c: 28, r: 6 }, { c: 20, r: 11 }, { c: 29, r: 2 }],
       pal: PAL.gemini
     },
@@ -2982,7 +2982,7 @@
       .finally(function () { if (btn) btn.removeAttribute("data-busy"); });
   }
 
-  /* 작업함 한 건을 옵시디언 00_Inbox로 — 브레인 결재와 같은 보관 흐름을 쓴다. */
+  /* 작업함 한 건을 옵시디언 00_Inbox로 — 공통 보관 흐름을 쓴다. */
   function uploadTaskToObsidian(t, btn) {
     if (!t) return;
     var doc = taskResultDoc(t);
@@ -4973,7 +4973,7 @@
   }
 
   /* ── 모델 폴백 안내 분리 ───────────────────────────────
-     서버(브레인 듀오)가 폴백으로 답할 때 본문에 섞어 보내는
+     서버가 폴백으로 답할 때 본문에 섞어 보내는
      "_(안내: … 모델이 대신 응답했습니다.)_" 줄을 답변에서 떼어 내
      작은 배지로만 보여 준다. 모르는 형식이면 본문을 건드리지 않는다. */
   var NOTICE_HEAD_RE = /^\(?\s*안내\s*[:：]/;
@@ -5271,8 +5271,7 @@
   };
   function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
-  /* 🧠 브레인 자문실 예시 질문 — 입력창을 비워 둔 채 막히지 않게 한다(M-4) */
-
+  
   /* ── 🤝 피클 3대장 릴레이 채팅방 ───────────────────────────────
      작업함 시트의 한 행을 🍊 서브봇 → 🩷 우현피클 → 🤖 자비스의
      바통터치 대화로 풀어 보여 준다. 서브봇 워커가 1단계 조사를 마치면
@@ -6111,7 +6110,7 @@
 
     bindGcFilterButtons(document.getElementById("gc-board-filters"));
 
-    /* ⚙️ 연결 설정 · 🧹 대화 비우기 — 브레인 패널과 같은 동작 */
+    /* ⚙️ 연결 설정 · 🧹 대화 비우기 */
     var cfgBtn = document.getElementById("b-cfg-btn");
     if (cfgBtn) cfgBtn.addEventListener("click", function () {
       brainCfgOpen = !brainCfgOpen;
@@ -6147,7 +6146,7 @@
           brainCfgOpen = false;
           var box = document.getElementById("b-cfg-box");
           if (box) box.hidden = true;
-          pushToast("✅ 브레인 서버 연결 확인!");
+          pushToast("✅ 업무 서버 연결 확인!");
         } else if (ok && !st.pinValid) {
           pushToast("⚠ PIN이 일치하지 않습니다");
         } else {
@@ -7508,7 +7507,7 @@
     /* 주간분석 버튼이 영구 잠김에 걸리지 않도록 전체 대기 한도를 둔다(M-3). */
     var weeklyCtrl=typeof AbortController==="function"?new AbortController():null;
     var weeklyTimer=setTimeout(function(){if(weeklyCtrl){try{weeklyCtrl.abort();}catch(e){}}finish("분석 시간이 초과됐습니다(" + Math.round(WEEKLY_TIMEOUT_MS/1000) + "초). 잠시 뒤 다시 시도해 주세요.");},WEEKLY_TIMEOUT_MS);
-    function finish(err){if(finished)return;finished=true;clearTimeout(weeklyTimer);btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 브레인 서버 설정을 확인해 주세요.";}
+    function finish(err){if(finished)return;finished=true;clearTimeout(weeklyTimer);btn.disabled=false;btn.textContent="✦ AI 주간 종합분석";var out=answer.join("\n\n").trim();if(out){var stamp=new Date().toLocaleString("ko-KR");renderWeeklyResult(out,stamp);try{localStorage.setItem("pickle-news-weekly-v1",JSON.stringify({week:newsWeekKey(),text:out,stamp:stamp}));}catch(e){}}else box.textContent=err||"AI 응답을 받지 못했습니다. 업무 서버 설정을 확인해 주세요.";}
     function line(s){if(!s.trim())return;try{var ev=JSON.parse(s);if(ev.type==="reply"&&ev.text)answer.push((ev.name||ev.speaker||"AI")+"\n"+ev.text);if(ev.type==="verdict"&&ev.text)answer=[ev.text];if(ev.type==="error")finish(ev.message||"분석 실패");if(ev.type==="done")finish();}catch(e){}}
     fetch(cfg.apiUrl.replace(/\/+$/,"")+"/api/office/group-chat",{method:"POST",headers:headers,signal:weeklyCtrl?weeklyCtrl.signal:undefined,body:JSON.stringify({message:prompt,history:[],mode:"chat",round:1,use_search:false,use_obsidian:false,style:"analysis",stream:true})})
       .then(function(r){
