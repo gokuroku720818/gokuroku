@@ -165,14 +165,18 @@ function loadRefusal() {
   return { api, state };
 }
 
-test("거절 기억은 007·7 을 같은 행으로 보고 10분 뒤 사라진다", () => {
+test("거절 기억은 007·7 을 같은 행으로 보고 하루 뒤 사라진다", () => {
   const { api, state } = loadRefusal();
   api.remember("7", state.now);
   assert.ok(api.at({ Id: "007", Status: "running" }) > 0, "#007 도 같은 행");
   state.now += 9 * 60 * 1000;
   assert.ok(api.at({ Id: "7", Status: "running" }) > 0, "9분은 아직 기억");
-  state.now += 2 * 60 * 1000;
-  assert.equal(api.at({ Id: "7", Status: "running" }), 0, "11분 지나면 버린다");
+  /* Round 35 — 취소 회신 행이 5일 아카이브·목록 상한 밖으로 밀려나도 기억이 남도록
+     10분이 아니라 24시간(목록 창보다 길게) 기억한다. */
+  state.now += 23 * 60 * 60 * 1000;
+  assert.ok(api.at({ Id: "7", Status: "running" }) > 0, "23시간은 아직 기억");
+  state.now += 2 * 60 * 60 * 1000;
+  assert.equal(api.at({ Id: "7", Status: "running" }), 0, "25시간이 지나면 버린다");
 });
 
 test("일반 작업 카드·대화·릴레이·옵시디언 카드가 거절 뒤 '중단 불가'를 남긴다", () => {
@@ -184,7 +188,8 @@ test("일반 작업 카드·대화·릴레이·옵시디언 카드가 거절 뒤
   assert.match(gc, /cancelRefusalAt\(t\)/);
   assert.match(gc, /중단하지 못했어요/);
   const relay = bodyOf(app, "function relayThreadHTML(");
-  assert.match(relay, /open && !isCancelRequested\(t\) && !cancelRefusalAt\(t\)/);
+  /* Round 35 — running 행은 워커가 되돌리지 않으므로 릴레이 카드도 취소 버튼을 두지 않는다. */
+  assert.match(relay, /open && open !== "running" && !isCancelRequested\(t\) && !cancelRefusalAt\(t\)/);
   const obs = bodyOf(app, "function obsTaskHTML(");
   assert.match(obs, /var refused = open && !cancelled && !!cancelRefusalAt\(t\)/);
   assert.match(obs, /중단 불가/);
