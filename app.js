@@ -4103,7 +4103,7 @@
     var text = AGENT_ROOM_PREFIX[pick.key] + t.task;
     ktDraft.busy = "todo:" + index;
     ktPaint();
-    postTask(text, "ceo", function (ok) {
+    postTask(text, taskPostRoom(pick.key, "ceo"), function (ok) {
       ktDraft.busy = "";
       if (!ok) {
         pushToast("❌ 작업함 등록 실패 · 연결을 확인해 주세요");
@@ -5896,6 +5896,14 @@
     return "";
   }
 
+  /* 지시가 들어갈 작업함 방 — 🔄 릴레이는 반드시 `Room=relay` 로 보낸다.
+     키워드 방(ceo/research/…)으로 보내면 [릴레이] 접두사만 남아 옛 3단계 흐름으로 읽히고
+     우현봇(1단계)이 집지 않는다. 나머지 담당은 기존 방 규칙 그대로. */
+  function taskPostRoom(kind, roomId) {
+    if (kind === "relay") return RELAY_ROOM;
+    return roomId || "ceo";
+  }
+
   /* 시트 작업함에 넣는 낙관적 말풍선 — 실패하면 그 자리에서 실패로 바꾼다 */
   function gcSendMessage(raw) {
     var text = String(raw || "").trim();
@@ -6363,7 +6371,7 @@
     var meta = OWNER_META[kind] || OWNER_META.jarvis;
     var payload = gcTaskPrefix(kind) + text;
     dispatchCommand(text);
-    postTask(payload, rule.room, function (ok) {
+    postTask(payload, taskPostRoom(kind, rule.room), function (ok) {
       if (!ok) {
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
         pushToast("작업함 전송 실패");
