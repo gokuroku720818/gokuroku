@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { officeUrl } from "./lib/office-page.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_PASS = "test-e2e-pass";
@@ -147,8 +148,8 @@ async function mockRoutes(page, options = {}) {
 before(async () => {
   const started = await startServer();
   sharedServer = started.server;
-  /* Round 37 — 내부 제어 훅은 `?e2e=1` 로 열린 테스트 화면에서만 쓴다. */
-  sharedUrl = started.url + "?e2e=1";
+  /* 내부 제어 훅은 e2e 표시를 붙인 테스트 화면에서만 쓴다 — 주소 조합은 공용 헬퍼가 한다. */
+  sharedUrl = officeUrl(started.url, { e2e: true });
   sharedBrowser = await chromium.launch({ headless: true });
 });
 

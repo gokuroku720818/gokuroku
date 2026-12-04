@@ -160,7 +160,12 @@ function loadRefusal() {
   const state = { now: 1_800_000_000_000 };
   const api = new Function(
     "Date", "cellText", "taskIdKey",
-    vars[0] + [extractFn("cancelRefusalAt"), extractFn("cancelBlocked")].join("\n") +
+    vars[0] +
+      /* Round 38 — 판정은 persistedMemory 가 맡는다(엔진은 round38 테스트). 읽기 대역만 둔다. */
+      "var cancelRefusedMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRefused[k]) || 0; "
+      + "if (!at) return 0; if (Date.now() - at >= CANCEL_REFUSED_TTL_MS) { delete cancelRefused[k]; return 0; } return at; }, "
+      + "remember: function (id, when) { cancelRefused[taskIdKey(id)] = when; }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
+      [extractFn("cancelRefusalAt"), extractFn("cancelBlocked")].join("\n") +
       "\nreturn { at: cancelRefusalAt, blocked: cancelBlocked, remember: function (id, when) { cancelRefused[id] = when; } };"
   )(({ now: () => state.now }), (v) => String(v == null ? "" : v).trim().toLowerCase(),
     (v) => { const s = String(v == null ? "" : v).trim(); return /^[0-9]+$/.test(s) ? String(Number(s)) : s; });

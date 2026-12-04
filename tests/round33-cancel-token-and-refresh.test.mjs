@@ -80,6 +80,10 @@ test("취소 기억은 15분이 지나면 세션 중에도 사라진다", () => 
     "Date",
     "var CANCEL_REQUEST_TTL_MS = 15 * 60 * 1000;\n" +
       "var cancelRequested = " + JSON.stringify(map) + ";\n" +
+      /* Round 38 — 판정은 persistedMemory 가 맡는다(엔진은 round38 테스트). 읽기 대역만 둔다. */
+      "var cancelMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRequested[k]) || 0; "
+      + "if (!at) return 0; if (Date.now() - at >= CANCEL_REQUEST_TTL_MS) { delete cancelRequested[k]; return 0; } return at; }, "
+      + "remember: function (id) { cancelRequested[taskIdKey(id)] = Date.now(); }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
       ["taskIdKey", "cancelRequestAt", "isCancelRequested"].map(extractFn).join("\n") +
       "\nreturn { isCancelRequested: isCancelRequested, cancelRequestAt: cancelRequestAt, map: cancelRequested };"
   )({ now: () => now });
@@ -100,6 +104,10 @@ test("워커 회신의 접힌 Id(#007→#7)를 화면 기억과 맞춘다", () =
     "Date",
     "var CANCEL_REQUEST_TTL_MS = 15 * 60 * 1000;\n" +
       "var cancelRequested = " + JSON.stringify(map) + ";\n" +
+      /* Round 38 — 판정은 persistedMemory 가 맡는다(엔진은 round38 테스트). 읽기 대역만 둔다. */
+      "var cancelMemory = { at: function (id) { var k = taskIdKey(id), at = Number(cancelRequested[k]) || 0; "
+      + "if (!at) return 0; if (Date.now() - at >= CANCEL_REQUEST_TTL_MS) { delete cancelRequested[k]; return 0; } return at; }, "
+      + "remember: function (id) { cancelRequested[taskIdKey(id)] = Date.now(); }, save: function () {}, load: function () {}, prune: function () { return false; } };\n" +
       ["taskIdKey", "cancelRequestAt"].map(extractFn).join("\n") +
       "\nreturn { taskIdKey: taskIdKey, cancelRequestAt: cancelRequestAt, map: cancelRequested };"
   )({ now: () => now });
@@ -121,7 +129,7 @@ test("분석 완료를 감지하면 결과 파일을 스스로 다시 읽는다"
   assert.match(apply, /scheduleNewsResultSync\(finishedNews\)/);
 
   const sync = bodyOf(app, "function scheduleNewsResultSync(");
-  assert.match(sync, /newsAwaiting\[key\] = stampPastTombstones\(NEWS_AWAITING_KEY, key\)/, "결과 도착 전까지 '결과 확인 중'으로 보여 준다");
+  assert.match(sync, /newsAwaitingMemory\.remember\(key\)/, "결과 도착 전까지 '결과 확인 중'으로 보여 준다");
   assert.match(sync, /newsScheduleSync\("result"\)/, "결과 확인도 같은 동기화 일정표를 쓴다");
   /* 실제 결과 읽기는 그 일정표를 처리하는 runNewsSync 가 한다(캐시 5분 무시). */
   const run = bodyOf(app, "function runNewsSync(");

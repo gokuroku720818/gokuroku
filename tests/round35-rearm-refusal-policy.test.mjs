@@ -67,6 +67,7 @@ function loadScheduler(initial) {
     "newsHasWaitingCancel", "newsAwaitingResult",
     vars[0] + "var newsAwaiting = {};" + (initial.awaiting ? 'newsAwaiting["1w"] = 1;' : "") +
       "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\n" +
+      "var newsAnalyses = { retryAt: 0 };\n" +   /* Round 38 — 재무장이 결과 재읽기 백오프도 씻는다 */
       [extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"), extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")].join("\n") +
       "\nreturn { schedule: newsScheduleSync, rearm: rearmNewsSync, jobs: function () { return newsSyncJobs; }, timers: function () { return newsSyncTimer; } };"
   )(
@@ -169,7 +170,7 @@ function loadRefusalStore(store, now) {
   localStorage.setItem = (key, value) => { localStorage.writes += 1; setItem(key, value); };
   const api = new Function(
     "Date", "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
-    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") + "\n" +
+    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n") + "\n" +
       vars[0] + persist[0].trim() + "\n" +
       [extractFn("cancelRefusalAt")].join("\n") +
       "\nreturn { at: cancelRefusalAt, store: function () { return cancelRefused; }, load: loadCancelRefused, prune: pruneCancelRefused, keys: function () { return Object.keys(cancelRefused); } };"
@@ -213,15 +214,16 @@ test("거절을 읽으면 저장소에도 남긴다 — 새로고침·목록 상
   assert.match(reply, /cancelRefused\[id\] = Date\.now\(\)[\s\S]{0,80}saveCancelRefused\(\)/, "거절을 읽은 즉시 저장한다");
   assert.match(reply, /pruneCancelRefused\(\)/);
   const load = bodyOf(app, "function loadCancelRefused(");
-  assert.match(load, /localStorage\.getItem\(CANCEL_REFUSED_KEY\)/);
-  assert.match(load, /taskIdKey\(id\)/, "저장된 키도 `007`·`7` 을 같은 행으로 접는다");
+  assert.match(load, /cancelRefusedMemory\.load\(\)/);
+  assert.match(extractFn("persistedMemory"), /taskIdKey\(id\)/, "저장된 키도 `007`·`7` 을 같은 행으로 접는다");
+  assert.match(app, /persistedMemory\(CANCEL_REFUSED_KEY/, "한 기억의 복원 규칙은 공용 엔진 하나에서 나온다");
   assert.match(app, /var CANCEL_REFUSED_TTL_MS = 24 \* 60 \* 60 \* 1000/);
   assert.match(app, /var CANCEL_REFUSED_KEY = "jabis-office-cancel-refused-v1"/);
   assert.match(app, /\n  loadCancelRefused\(\);/, "앱을 열 때 저장된 기억을 먼저 읽는다");
   const save = bodyOf(app, "function saveCancelRefused(");
-  assert.match(save, /localStorage\.setItem\(CANCEL_REFUSED_KEY/);
+  assert.match(save, /cancelRefusedMemory\.save\(\)/, "저장도 공용 엔진을 거친다");
   /* 저장이 막힌 브라우저(사생활 모드)에서도 화면이 죽지 않는다. */
-  assert.match(save, /catch \(e\) \{\}/);
+  assert.match(extractFn("mergePersisted"), /catch \(e\) \{\}/);
 });
 
 /* ── 3. running 중단 요청 정책 — 모든 카드가 같은 판정 ────────────── */

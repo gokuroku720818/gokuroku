@@ -226,5 +226,7 @@ test("실패한 읽기는 5분 캐시를 태우지 않고 30초 뒤 다시 시�
   const load = extractFn("loadEvents");
   assert.match(load, /DASH_VIEW_TTL_MS \+ 30000/, "실패 재시도 간격이 없습니다");
   const news = extractFn("loadNewsAnalyses");
-  assert.match(news, /NEWS_ANALYSIS_TTL_MS \+ 30000/, "뉴스도 같은 규칙을 써야 합니다");
+  /* Round 38 — 뉴스 결과 재읽기도 실패를 5분 캐시에 태우지 않고, 429 는 더 길게 물러난다. */
+  assert.match(news, /NEWS_ANALYSIS_TTL_MS \+ noteNewsAnalyses\(false/, "뉴스도 같은 규칙을 써야 합니다");
+  assert.match(extractFn("noteNewsAnalyses"), /=== 429/, "429 를 구분해 백오프한다");
 });

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { openOffice } from "./lib/office-page.mjs";
 
 /* Round 37 — 1단계 [정확성·논리] 10사이클.
    1) 삭제(drop) 기억을 저장소에 남긴다(tombstone) — 삭제 전에 읽어 둔 다른 탭이 나중에 옛 값을
@@ -152,7 +153,7 @@ function loadAwaitingBare(ls, now) {
   const helpers = [
     extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"),
     extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
-    extractFn("mergePersisted")
+    extractFn("mergePersisted"), extractFn("persistedMemory")
   ].join("\n");
   /* NEWS_PERIODS·newsPeriodMeta 를 넘기지 않는다 — 참조하면 ReferenceError 로 깨진다. */
   return new Function(
@@ -199,6 +200,7 @@ function loadScheduler(initial) {
     "window", "Date", "loadTasks", "loadNewsAnalyses", "paintNewsAnalyses", "isUnlocked",
     "newsHasWaitingCancel", "newsAwaitingResult", "addLive",
     vars[0] + "\nvar newsWatchFails = 0;\nvar NEWS_WATCH_BASE_MS = 30000;\nvar NEWS_WATCH_MAX_MS = 600000;\nvar newsAwaiting = {};\n" +
+      "var newsAnalyses = { retryAt: 0 };\n" +   /* Round 38 — 재무장이 결과 재읽기 백오프도 씻는다 */
       [
         extractFn("newsWatchDelay"), extractFn("noteNewsPoll"), extractFn("armNewsSync"),
         extractFn("newsScheduleSync"), extractFn("runNewsSync"), extractFn("rearmNewsSync")
@@ -333,7 +335,7 @@ test("모바일 — 제어 훅은 ?e2e=1 에서만 열리고 실사용 표면에
 
     const e2e = await context.newPage();
     e2e.on("pageerror", error => errors.push(error.message));
-    await e2e.goto(url + "?e2e=1", { waitUntil: "networkidle" });
+    await openOffice(e2e, url);
     const e2eSurface = await e2e.evaluate(() => ({
       stats: typeof window.__office?.stats,
       subject: typeof window.__office?.subject,
