@@ -209,8 +209,9 @@ test("applyTasksPayload 는 정리된 행만 상태에 넣는다", () => {
 test("행 Id 를 Number() 로 바꾸지 않는다 — A-12·007 도 열린다", () => {
   assert.equal(/openTaskDetail\(Number\(/.test(app), false, "Id 를 숫자로 바꾸면 비정규 Id 행이 열리지 않는다");
   assert.equal(/Number\(el\.getAttribute\("data-task"\)/.test(app), false);
-  assert.match(app, /var id = el\.getAttribute\("data-task"\);/);
-  assert.match(app, /openTaskDetail\(el\.getAttribute\("data-task-open"\), el\.getAttribute\("data-task-key"\)\)/);
+  /* 행을 여는 것은 Id 가 아니라 행 고유 키 하나 — 문자열 그대로 넘긴다. */
+  assert.match(app, /var key = el\.getAttribute\("data-task-key"\);\n[\s\S]{0,600}openTaskDetail\(key\)/);
+  assert.match(app, /openTaskDetail\(el\.getAttribute\("data-task-key"\)\)/);
 });
 
 test("결과 전문 보기(details·summary)는 카드 클릭과 겹치지 않는다", () => {
