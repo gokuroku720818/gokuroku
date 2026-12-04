@@ -762,30 +762,24 @@ test("화면 밖 스테이지에서는 캔버스 루프가 돌지 않고, 다시
   }
 });
 
-test("unified work endpoint failure shows an error instead of false success", async () => {
+test("하단 지시창은 피클 대화 방으로 넘겨 작업함에 접수한다", async () => {
   const { context, page, errors } = await openContext();
+  const posts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("script.google.com")) {
+      try { posts.push(JSON.parse(req.postData() || "{}")); } catch {}
+    }
+  });
   try {
     await unlockPage(page);
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/council", async route => {
-      await route.fulfill({
-        status: 503,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: false, error: "service unavailable" })
-      });
-    });
-    await page.fill("#cmd-input", "테스트 업무 실패 처리");
+    await page.fill("#cmd-input", "하단 지시창에서 보낸 일");
     await page.click("#cmd-send");
-    await page.waitForFunction(() => {
-      const el = document.getElementById("toast");
-      return el && el.textContent.includes("업무 처리에 실패했습니다");
-    }, null, { timeout: 10000 });
-    const state = await page.evaluate(() => ({
-      buttons: ["brain-btn", "debate-btn", "mode-btn"].filter(id => document.getElementById(id)),
-      panel: document.getElementById("panel-body")?.textContent || ""
-    }));
-    assert.deepEqual(state.buttons, []);
-    assert.deepEqual(errors.filter(message => !message.includes("503 (Service Unavailable)")), []);
+    await page.waitForFunction(() => document.documentElement.dataset.view === "chat");
+    await page.waitForSelector(".gc-shell[data-gc-tab='chat'] .gc-turn.gc-pending");
+    const sent = posts.find(p => p.task === "하단 지시창에서 보낸 일");
+    assert.ok(sent, "지시는 작업함에 접수돼야 합니다(비서실 숙의 스트림 아님)");
+    assert.equal(sent.room, "ceo");
+    assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }
