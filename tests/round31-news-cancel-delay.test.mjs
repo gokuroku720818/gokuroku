@@ -74,14 +74,19 @@ test("취소를 접수하면 단계적으로 다시 읽어 시트 전이를 따�
   /* 기존 TASK_CANCEL 규격·호출은 그대로 둔다 */
   assert.match(cancel, /cancelTask\(id, key, btn\)/);
   assert.match(cancel, /delete newsRequested\[period\]/, "로컬 '접수 중' 기억을 버려야 재요청이 열린다");
-  assert.match(cancel, /scheduleNewsCancelSync\(\)/);
+  assert.match(cancel, /newsScheduleSync\("tasks"\)/);
 
-  const sync = bodyOf(app, "function scheduleNewsCancelSync(");
-  assert.match(sync, /NEWS_CANCEL_SYNC_STEPS/);
-  assert.match(sync, /loadTasks\(function \(\) \{ paintNewsAnalyses\(\); \}\)/);
-  assert.match(sync, /window\.setInterval/, "경과(분)를 주기적으로 다시 그려야 합니다");
-  assert.match(app, /var NEWS_CANCEL_SYNC_STEPS = \[1500, 5000, 30000, 90000, 180000, 300000\];/);
-  assert.match(sync, /newsHasWaitingCancel\(\)/);
+  /* Round 34 — 취소·결과·경과가 한 일정표·한 타이머를 쓴다. */
+  const sched = bodyOf(app, "function newsScheduleSync(");
+  assert.match(sched, /NEWS_SYNC_STEPS\[kind\]/);
+  assert.match(app, /tasks: \[1500, 5000, 30000, 90000, 180000, 300000\]/, "취소 단계표는 하나");
+  const run = bodyOf(app, "function runNewsSync(");
+  assert.match(run, /loadTasks\(function \(\) \{ paintNewsAnalyses\(\); \}\)/);
+  assert.match(run, /newsHasWaitingCancel\(\)/);
+  assert.match(run, /kind: "tick"/, "경과(분) 다시 그리기는 별도 interval 이 아니라 같은 일정표에 들어간다");
+  /* 타이머는 하나 — 뉴스 일정은 setTimeout 하나로만 걸린다. */
+  assert.match(bodyOf(app, "function armNewsSync("), /window\.setTimeout\(runNewsSync/);
+  assert.doesNotMatch(app, /setInterval\(function \(\) \{[\s\S]{0,120}paintNewsAnalyses/);
   /* 취소 버튼은 기간 키를 함께 넘겨 로컬 기억을 즉시 지운다 */
   const setup = bodyOf(app, "function bindNewsBoard(");
   assert.match(setup, /c\.getAttribute\("data-news-period"\)/);
@@ -106,8 +111,8 @@ test("시트 Status가 canceled 로 바뀌면 화면이 따라잡고 같은 기�
   assert.match(acc, /분석 다시 요청/);
   assert.match(acc, /cancelled \|\| newsAwaitingResult\(p\.key\) \? " open"/, "취소 완료 안내는 펼쳐 보여 준다");
   const notice = bodyOf(app, "function newsCancelledNotice(");
-  assert.match(notice, /NEWS_CANCELLED_NOTICE_MS/);
-  assert.match(app, /var NEWS_CANCELLED_NOTICE_MS = 10 \* 60 \* 1000;/);
+  assert.match(notice, /CANCEL_STATE_TTL_MS/);
+  assert.match(app, /var CANCEL_STATE_TTL_MS = 10 \* 60 \* 1000;/, "거절 기억과 '취소됨' 안내는 같은 수명 상수를 쓴다");
 });
 
 test("결과가 있는 기간에 새 요청이 대기하면 '새 분석 대기'를 함께 보여 준다", () => {

@@ -30,7 +30,9 @@ function extractFn(name) {
 function makeCancel(desired) {
   const source =
     "var cancelRequested = " + JSON.stringify(desired || {}) + ";\n" +
-    ["cellText", "scalarCell", "esc", "taskOpenState", "rowKeyHTML", "gcCancelHTML"].map(extractFn).join("\n") +
+    /* Round 34 — 취소 거절('중단 불가') 판정은 모든 카드가 같은 헬퍼를 쓴다. */
+    "var cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\n" +
+    ["cellText", "scalarCell", "esc", "taskOpenState", "rowKeyHTML", "taskIdKey", "cancelRefusalAt", "gcCancelHTML"].map(extractFn).join("\n") +
     "\nfunction isCancelRequested(t) { return !!(t && cancelRequested[String(t.Id)]); }" +
     "\nreturn { gcCancelHTML: gcCancelHTML };";
   return new Function(source)();
@@ -82,13 +84,13 @@ test("취소 확인(두 번째 누름)은 버튼이 스스로 정한 문구로 �
 function makeCancelTask(status) {
   const calls = { posts: [], toasts: [], live: [], saved: 0, rendered: 0 };
   const source =
-    "var cancelRequested = {};\n" +
+    "var cancelRequested = {};\nvar cancelRefused = {};\nvar CANCEL_STATE_TTL_MS = 10 * 60 * 1000;\n" +
     "var tasks = [{ Id: \"7\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"0~7~\" },\n" +
     "  { Id: \"8\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"1~8~\" },\n" +
     "  { Id: \"9\", Status: " + JSON.stringify(status) + ", Task: \"테스트 작업\", __k: \"2~9~\" }];\n" +
     [
       "cellText", "scalarCell", "taskOpenState",
-      "findTaskRow", "cancelTargetRow", "taskSendFailureText", "taskIdKey", "cancelTask",
+      "findTaskRow", "cancelTargetRow", "taskSendFailureText", "taskIdKey", "cancelRefusalAt", "cancelTask",
     ].map(extractFn).join("\n") +
     "\nreturn cancelTask;";
   const fn = new Function(

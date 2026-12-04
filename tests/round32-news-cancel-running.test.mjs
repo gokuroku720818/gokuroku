@@ -34,18 +34,18 @@ function bodyOf(source, marker) {
 }
 
 test("running 행은 취소할 수 없다고 화면이 먼저 구분한다", () => {
-  const blocked = bodyOf(app, "function newsCancelBlocked(");
+  const blocked = bodyOf(app, "function cancelBlocked(");
   assert.match(blocked, /t\.local/, "아직 행 번호가 없는 접수 중 기억은 대상이 아니다");
   assert.match(blocked, /=== "running"/, "이미 시작된 행을 중단 불가로 봐야 합니다");
-  assert.match(blocked, /newsCancelRefusal\(t\)/, "워커의 거절 답도 같은 판정을 써야 합니다");
+  assert.match(blocked, /cancelRefusalAt\(t\)/, "워커의 거절 답도 같은 판정을 써야 합니다");
 
-  const refusal = bodyOf(app, "function newsCancelRefusal(");
-  assert.match(refusal, /newsCancelRefused\[taskIdKey\(t && t\.Id\)\]/, "화면 기억도 워커가 접은 Id 키로 찾습니다");
-  assert.match(refusal, /NEWS_CANCELLED_NOTICE_MS/, "거절 기억도 안내처럼 10분이면 정리한다");
+  const refusal = bodyOf(app, "function cancelRefusalAt(");
+  assert.match(refusal, /cancelRefused\[key\]/, "화면 기억도 워커가 접은 Id 키로 찾습니다");
+  assert.match(refusal, /CANCEL_STATE_TTL_MS/, "거절 기억도 안내처럼 10분이면 정리한다");
 
   /* 아코디언 — running/거절 행에는 취소 버튼을 만들지 않고 배지를 바꾼다. */
   const acc = bodyOf(app, "function newsAnalysisAccordionHTML(");
-  assert.match(acc, /var blocked = newsCancelBlocked\(pending\)/);
+  assert.match(acc, /var blocked = cancelBlocked\(pending\)/);
   assert.match(acc, /var cancelling = !blocked && newsCancelWaiting\(pending\)/);
   assert.match(acc, /if \(pending && !pending\.local && !blocked\) \{/, "running 행에 취소 버튼을 내보내면 안 됩니다");
   assert.match(acc, /이미 시작됨 · 중단 불가/);
@@ -59,19 +59,19 @@ test("running 행은 취소할 수 없다고 화면이 먼저 구분한다", () 
 
   /* 기간 버튼 — running 이면 '분석 중'으로, '취소 중'이 아니다. */
   const buttons = bodyOf(app, "function newsPeriodButtonsHTML(");
-  assert.match(buttons, /var blocked = newsCancelBlocked\(pendingTask\)/);
+  assert.match(buttons, /var blocked = cancelBlocked\(pendingTask\)/);
   assert.match(buttons, /var cancelling = !blocked && newsCancelWaiting\(pendingTask\)/);
   assert.match(buttons, /blocked \? " 분석 중" : cancelling \? " 취소 중"/);
   assert.match(buttons, /분석 중 · 중단 불가/);
 
   /* 재접수 안내 — 진행 중에는 "취소 처리 중"이 아니라 "중단할 수 없다"고 말한다. */
   const request = bodyOf(app, "function requestNewsAnalysis(");
-  assert.match(request, /newsCancelBlocked\(waiting\)/);
+  assert.match(request, /cancelBlocked\(waiting\)/);
   assert.match(request, /시작된 분석은 중단할 수 없고/);
 
   /* 취소 진입점 — 버튼을 숨겨도 옛 화면·연타로 들어오면 한 번 더 막는다. */
   const cancel = bodyOf(app, "function cancelNewsAnalysis(");
-  assert.match(cancel, /if \(newsCancelBlocked\(findTaskRow\(key\)\)\) \{/);
+  assert.match(cancel, /if \(cancelBlocked\(findTaskRow\(key\)\)\) \{/);
   const guard = cancel.slice(0, cancel.indexOf("cancelTask("));
   assert.doesNotMatch(guard, /postTask|\[서브봇\] TASK_CANCEL #/, "이미 시작된 행에 취소 요청 행을 또 만들었습니다");
 
@@ -79,28 +79,28 @@ test("running 행은 취소할 수 없다고 화면이 먼저 구분한다", () 
 });
 
 test("워커가 '이미 시작된 작업'으로 답하면 취소 기억을 버리고 중단 불가로 남긴다", () => {
-  const reply = bodyOf(app, "function reconcileNewsCancelReplies(");
-  assert.match(reply, /NEWS_CANCEL_ROW_RE/);
+  const reply = bodyOf(app, "function reconcileCancelReplies(");
+  assert.match(reply, /CANCEL_ROW_RE/);
   assert.match(reply, /status !== "done" && status !== "failed"/);
-  assert.match(reply, /newsCancelRefusedText\(text\)/);
+  assert.match(reply, /cancelRefusedText\(text\)/);
   assert.match(reply, /delete cancelRequested\[id\]/, "거절된 요청을 남기면 15분 동안 '취소 요청됨'이 돕니다");
-  assert.match(reply, /newsCancelRefused\[id\] = Date.now\(\)/);
-  assert.match(reply, /NEWS_CANCEL_NOTFOUND_RE/, "대상 행이 사라진 요청도 기억을 버려야 합니다");
-  assert.match(reply, /delete newsCancelRefused\[id\]/, "거절 기억도 10분이면 정리한다");
+  assert.match(reply, /cancelRefused\[id\] = Date.now\(\)/);
+  assert.match(reply, /CANCEL_NOT_FOUND_RE/, "대상 행이 사라진 요청도 기억을 버려야 합니다");
+  assert.match(reply, /delete cancelRefused\[id\]/, "거절 기억도 10분이면 정리한다");
 
-  assert.match(app, /var NEWS_CANCEL_ROW_RE = \/\^\\\[서브봇\\\]\\s\*TASK_CANCEL\\s\*#\(\[0-9\]\+\)\//);
+  assert.match(app, /var CANCEL_ROW_RE = \/\^\\\[서브봇\\\]\\s\*TASK_CANCEL\\s\*#\(\[0-9\]\+\)\//);
   /* Round 33 — 구조적 표식이 먼저, 옛 한국어 문구는 폴백. */
-  assert.match(app, /var NEWS_CANCEL_REFUSED_TOKEN = "\[CANCEL_REFUSED\]"/);
-  assert.match(app, /var NEWS_CANCEL_REFUSED_TOKEN_RE = \/\\\[\\s\*CANCEL_REFUSED\\s\*\\\]\/i/);
-  assert.match(app, /var NEWS_CANCEL_REFUSED_LEGACY_RE = \/이미 시작\|중단하지 못했\//);
-  const detector = bodyOf(app, "function newsCancelRefusedText(");
-  assert.match(detector, /NEWS_CANCEL_REFUSED_TOKEN_RE\.test/);
-  assert.match(detector, /\|\| NEWS_CANCEL_REFUSED_LEGACY_RE\.test/);
+  assert.match(app, /var CANCEL_REFUSED_TOKEN = "\[CANCEL_REFUSED\]"/);
+  assert.match(app, /var CANCEL_REFUSED_TOKEN_RE = \/\\\[\\s\*CANCEL_REFUSED\\s\*\\\]\/i/);
+  assert.match(app, /var CANCEL_REFUSED_LEGACY_RE = \/이미 시작\|중단하지 못했\//);
+  const detector = bodyOf(app, "function cancelRefusedText(");
+  assert.match(detector, /CANCEL_REFUSED_TOKEN_RE\.test/);
+  assert.match(detector, /\|\| CANCEL_REFUSED_LEGACY_RE\.test/);
 
   /* 목록 응답마다 — 거절 답을 먼저 읽고, 그다음 취소 반영(canceled)을 본다. */
   const apply = bodyOf(app, "function applyTasksPayload(");
-  assert.ok(apply.indexOf("reconcileNewsCancelReplies();") > -1);
-  assert.ok(apply.indexOf("reconcileNewsCancelReplies();") < apply.indexOf("reconcileNewsRequests();"));
+  assert.ok(apply.indexOf("reconcileCancelReplies();") > -1);
+  assert.ok(apply.indexOf("reconcileCancelReplies();") < apply.indexOf("reconcileNewsRequests();"));
 });
 
 test("에셋·캐시 버전을 함께 올렸다", () => {
