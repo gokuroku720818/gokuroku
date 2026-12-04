@@ -2418,50 +2418,63 @@
     return '<span class="p-avatar p-avatar-initial" aria-hidden="true">' + esc(String(ch.name || "?").slice(0, 1)) + "</span>";
   }
 
-  function agentHTML(id) {
-    var ch = charById(id);
-    var a = agentData(id) || {};
-    var room = roomData(ch.room) || {};
-    var st = statusOf(id);
-    var tasks = (room.tasks || []).slice(0, 4);
-    var logs = (session[ch.room] || []).concat(taskLogs(ch.room)).concat(room.logs || []);
-    var outs = room.outputs || [];
-
-    var html = "";
-    html += '<div class="p-head">';
-    html += agentAvatarHTML(ch);
-    html += '<div class="p-title"><h2>' + esc(ch.name) + "</h2><p>" + esc(ch.role) + " · " + esc(room.name || "") + "</p></div>";
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += "</div>";
-    html += '<div class="p-state ' + (st.dot || "") + '"><span class="live-dot"></span>' + esc(st.label) + "</div>";
-    if (room.now) html += '<p class="p-now">' + esc(room.now) + "</p>";
-
-    if (tasks.length) {
-      html += '<div class="p-sec"><h3>업무 스케줄 <span>' + tasks.length + "</span></h3><ul class=\"task-list\">";
-      tasks.forEach(function (t) {
-        html += "<li><div class=\"t-top\"><strong>" + esc(t.name) + "</strong><span class=\"t-sched\">" + esc(t.schedule) + "</span></div>";
-        if (t.detail) html += "<p>" + esc(t.detail) + "</p>";
-        if (t.last) html += '<span class="t-last">' + esc(t.last) + "</span>";
-        html += "</li>";
-      });
-      html += "</ul></div>";
-    }
-
-    html += '<div class="p-sec"><h3>작업 로그 <span>' + logs.length + "</span></h3>";
-    html += '<ul class="log-list">';
-    logs.slice(0, 8).forEach(function (l, i) {
-      var fresh = l.fresh && i < 3 ? " class=\"fresh\"" : "";
+  /* 비서·부서 패널이 함께 쓰는 머리·일정·로그 블록 — 두 패널이 같은 HTML 을 두 번 적지 않는다.
+     값은 헬퍼 안에서 이스케이프한다(HTML 조각은 여기서 직접 만든다). */
+  function panelHeadHTML(agentCh, room, title, subtitle, dot, label) {
+    var avatar = agentCh
+      ? agentAvatarHTML(agentCh)
+      : '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">' + esc(room.icon || "🏢") + "</span>";
+    return '<div class="p-head">' + avatar +
+      '<div class="p-title"><h2>' + esc(title) + "</h2><p>" + esc(subtitle) + "</p></div>" +
+      '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>' +
+      '</div><div class="p-state ' + (dot ? esc(dot) : "") + '"><span class="live-dot"></span>' + esc(label) + "</div>";
+  }
+  function panelScheduleHTML(tasks, emptyText) {
+    var html = '<div class="p-sec"><h3>업무 스케줄 <span>' + tasks.length + '</span></h3><ul class="task-list">';
+    tasks.forEach(function (t) {
+      html += "<li><div class=\"t-top\"><strong>" + esc(t.name) + "</strong><span class=\"t-sched\">" + esc(t.schedule) + "</span></div>";
+      if (t.detail) html += "<p>" + esc(t.detail) + "</p>";
+      if (t.last) html += '<span class="t-last">' + esc(t.last) + "</span>";
+      html += "</li>";
+    });
+    if (!tasks.length && emptyText) html += "<li><p>" + esc(emptyText) + "</p></li>";
+    html += "</ul></div>";
+    return html;
+  }
+  function panelLogsHTML(logs, max) {
+    var html = '<div class="p-sec"><h3>작업 로그 <span>' + logs.length + '</span></h3><ul class="log-list">';
+    logs.slice(0, max).forEach(function (l, i) {
+      var fresh = l.fresh && i < 3 ? ' class="fresh"' : "";
       html += "<li" + fresh + "><time>" + esc(l.time) + "</time><span>" + esc(l.text) + "</span></li>";
     });
     if (!logs.length) html += "<li><time>–</time><span>아직 기록이 없습니다</span></li>";
     html += "</ul></div>";
+    return html;
+  }
 
-    html += liveOutputsHTML(ch.room, outs);
+  function agentHTML(id) {
+    var ch = charById(id);
+    var room = roomData(ch.room) || {};
+    var st = statusOf(id);
+    var tasks = (room.tasks || []).slice(0, 4);
+    var logs = (session[ch.room] || []).concat(taskLogs(ch.room)).concat(room.logs || []);
+
+    var html = panelHeadHTML(
+      ch, room,
+      ch.name,
+      ch.role + " · " + (room.name || ""),
+      st.dot, st.label
+    );
+    if (room.now) html += '<p class="p-now">' + esc(room.now) + "</p>";
+    if (tasks.length) html += panelScheduleHTML(tasks, "");
+    html += panelLogsHTML(logs, 8);
+    html += liveOutputsHTML(ch.room, room.outputs || []);
     html += '<p class="p-foot">작업함 시트와 실시간 연동 · 비식별 정보만 표시합니다.</p>';
     return html;
   }
 
-  function roomHTML(id) {    var m = MAP[id];
+  function roomHTML(id) {
+    var m = MAP[id];
     var room = roomData(id) || {};
     var ch = (function () {
       for (var i = 0; i < chars.length; i++) if (chars[i].room === id) return chars[i];
@@ -2470,36 +2483,17 @@
     var st = ch ? statusOf(ch.id) : { dot: "idle", label: room.statusLabel || "–" };
     var tasks = room.tasks || [];
     var logs = (session[id] || []).concat(taskLogs(id)).concat(room.logs || []);
-    var outs = room.outputs || [];
 
-    var html = "";
-    html += '<div class="p-head">';
-    html += '<span class="p-avatar" style="display:grid;place-items:center;font-size:20px">' + esc(room.icon || "🏢") + "</span>";
-    html += '<div class="p-title"><h2>' + esc(room.name || m.name) + "</h2><p>" + (ch ? esc(ch.name) + " 담당" : "담당 비서 없음") + " · " + esc(room.statusLabel || "") + "</p></div>";
-    html += '<button class="p-close" id="p-close" type="button" aria-label="닫기">✕</button>';
-    html += "</div>";
-    html += '<div class="p-state ' + (st.dot || "") + '"><span class="live-dot"></span>' + esc(st.label) + "</div>";
+    var html = panelHeadHTML(
+      null, room,
+      room.name || m.name,
+      (ch ? ch.name + " 담당" : "담당 비서 없음") + " · " + (room.statusLabel || ""),
+      st.dot, st.label
+    );
     if (room.now) html += '<p class="p-now">' + esc(room.now) + "</p>";
-
-    html += '<div class="p-sec"><h3>업무 스케줄 <span>' + tasks.length + "</span></h3><ul class=\"task-list\">";
-    tasks.forEach(function (t) {
-      html += "<li><div class=\"t-top\"><strong>" + esc(t.name) + "</strong><span class=\"t-sched\">" + esc(t.schedule) + "</span></div>";
-      if (t.detail) html += "<p>" + esc(t.detail) + "</p>";
-      if (t.last) html += '<span class="t-last">' + esc(t.last) + "</span>";
-      html += "</li>";
-    });
-    if (!tasks.length) html += "<li><p>등록된 스케줄이 없습니다</p></li>";
-    html += "</ul></div>";
-
-    html += '<div class="p-sec"><h3>작업 로그 <span>' + logs.length + "</span></h3><ul class=\"log-list\">";
-    logs.slice(0, 10).forEach(function (l, i) {
-      var fresh = l.fresh && i < 3 ? " class=\"fresh\"" : "";
-      html += "<li" + fresh + "><time>" + esc(l.time) + "</time><span>" + esc(l.text) + "</span></li>";
-    });
-    if (!logs.length) html += "<li><time>–</time><span>아직 기록이 없습니다</span></li>";
-    html += "</ul></div>";
-
-    html += liveOutputsHTML(id, outs);
+    html += panelScheduleHTML(tasks, "등록된 스케줄이 없습니다");
+    html += panelLogsHTML(logs, 10);
+    html += liveOutputsHTML(id, room.outputs || []);
     html += '<p class="p-foot">작업함 시트와 실시간 연동 · 비식별 정보만 표시합니다.</p>';
     return html;
   }
