@@ -6180,6 +6180,10 @@
         memos.loading = false;
         var flush = !!(local && local.pending);
         if (!j || j.ok !== true) { memos.error = "load"; paintOpenMemos(); return; }
+        /* 저장이 떠 있는 동안 도착한 목록은 **저장 전** 서버 상태다 — 지금 덮으면 방금 기기에서
+           고친 메모(`local-…`)가 사라지고, 저장이 실패하면 그대로 유실된다. 저장 응답이 최종값을
+           주므로 목록은 건드리지 않고 시각만 새로 잡는다. */
+        if (memos.saving) { memos.at = Date.now(); paintOpenMemos(); return; }
         /* 기기에만 있던 변경을 서버로 올린다. 서버 목록을 먼저 덮어쓰면 replace 가
            실패했을 때 기기 목록이 사라지므로, 기기 목록을 그대로 올리고 응답을 최종값으로 쓴다. */
         if (flush && local) {
@@ -6200,6 +6204,8 @@
       .then(function () { paintOpenMemos(); })
       .catch(function (err) {
         memos.loading = false;
+        /* 저장 중이면 기기 상태가 이미 최신이다 — 옛 스냅샷(local)으로 되돌리지 않는다. */
+        if (memos.saving) return;
         memos.error = memoNeedsLogin(err) ? "auth" : "load";
         if (local) {
           memos.items = local.items;
@@ -7805,6 +7811,7 @@
       addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
       loadTasks();
+      loadOpenMemos(false);   /* 현황(status.enc.json)을 못 받아도 기기·서버 메모는 바로 보여 준다 */
       loadObsidianInbox(false);
       pingBrainStatus();
       startTaskPolling();
