@@ -55,6 +55,12 @@ test("추천코드 복사 e2e 도 상태 훅으로 확인한다", async () => {
   assert.match(source, /__office\.toast\(\)\.text/);
 });
 
+test("백오프 라벨도 안정된 뒤에 읽는다(요청 중 표기 단일 읽기 금지)", async () => {
+  const source = await readFile(new URL("./round41-accuracy-guard-memory.test.mjs", import.meta.url), "utf8");
+  const flow = source.slice(source.indexOf("20초 최소 간격이 끝나면"), source.indexOf("에셋·캐시 버전이 한 헬퍼에서"));
+  assert.match(flow, /btn\.disabled && \/잠시 후 다시\//, "요청 중(`재시도 중…`)과 비활성을 구분해 기다려야 한다");
+});
+
 test("쌀먹 계약 detail 상한은 300이고 화면과 같다", async () => {
   const result = selfCheck();
   assert.deepEqual(result.problems, [], result.problems.join(" / "));

@@ -427,6 +427,13 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
     await page.click("#news-backoff [data-news-retry]");
     await page.waitForSelector("#news-backoff [data-news-retry][disabled]", { timeout: 8000 });
     const reads = state.analyses;
+    /* Round 51 — 요청은 진행 중(`재시도 중…`)과 비활성을 동시에 갖는다. 429 응답이 오기 전에
+       한 번 읽으면 부하가 큰 CI 에서 `재시도 중…` 을 읽어 깨진다(단일 읽기 금지, Round 48 의 연장).
+       "비활성 + 잠시 후 다시"로 **안정된 뒤** 읽는다. */
+    await page.waitForFunction(() => {
+      const btn = document.querySelector("#news-backoff [data-news-retry]");
+      return !!btn && btn.disabled && /잠시 후 다시/.test(btn.textContent || "");
+    }, null, { timeout: 8000 });
     const label = await page.textContent("#news-backoff [data-news-retry]");
     assert.match(label, /잠시 후 다시/, label);
 
