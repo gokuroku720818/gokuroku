@@ -3259,6 +3259,19 @@
     if (!title) { calError("제목을 적어 주세요."); return; }
     if (!calDateOk(payload.date)) { calError("날짜를 골라 주세요."); return; }
     if (payload.time && !calTimeOk(payload.time)) { calError("시간은 HH:MM 형식이어야 합니다."); return; }
+    /* 경품 마감이면 원본 키를 함께 싣는다 — 작업함 행이 제목과 무관한 정본 키를 남겨,
+       다른 기기에서 제목이 달라도 같은 마감으로 막힌다(Round 45). */
+    if (calState.source === "prize" && calState.key) {
+      var prizeTag = oneLine(calState.key, 120);
+      payload.prize_key = prizeTag;
+      /* 시트를 연 뒤 다른 기기가 먼저 접수했을 수 있다 — 보내기 직전에 한 번 더 본다. */
+      var lateBlocked = prizeCalTaskState("", "", prizeTag);
+      if (lateBlocked) {
+        calError(lateBlocked === "done" ? "이미 접수된 마감입니다" : "이미 접수 중인 마감입니다");
+        paintSsalPrizes();
+        return;
+      }
+    }
     var text = calTaskText(payload);
     var key = calState.key;
     calState.busy = true;
@@ -6453,7 +6466,12 @@
     } catch (e) { out = {}; }
     return out;
   })();
-  function prizeCalKey(due, name) { return "prize:" + String(due || "") + ":" + String(name || ""); }
+  /* 원본 경품 키 — 날짜+경품 이름을 한 줄로 접어 만든 **안정 키**다. 화면에 보이는 제목은
+     모달에서 고칠 수 있지만 이 키는 버튼이 들고 있는 원본 값이라, 제목을 고쳐 접수해도
+     같은 날짜·같은 경품이면 다른 기기에서도 같은 마감으로 판정된다(Round 45). */
+  function prizeCalKey(due, name) {
+    return "prize:" + oneLine(String(due || ""), 20) + ":" + oneLine(ssalText(name, 60), 60);
+  }
   function prizeCalDone(key) { return !!prizeCalRegistered[key]; }
   function markPrizeCalDone(key) {
     if (!key) return;
@@ -6468,9 +6486,13 @@
   var PRIZE_CAL_TASK_PREFIX = "[서브봇] CALENDAR_ADD ";
   var PRIZE_CAL_TASK_LIVE = { pending: 1, running: 1, done: 1 };
   function prizeCalTitle(name) { return oneLine("🎁 " + ssalText(name, 60) + " 마감", 80); }
-  function prizeCalTaskState(due, name) {
-    if (!due || !Array.isArray(tasks)) return "";
-    var want = prizeCalTitle(name);
+  function prizeCalTaskState(due, name, tag) {
+    /* tag(원본 키)를 주면 제목·날짜를 보지 않고 키만 비교한다 — 모달에서 제목을 고쳐도
+       같은 마감이다. 키가 없는 옛 행은 종전처럼 날짜+제목으로 본다(하위호환). */
+    var wantTag = tag ? oneLine(tag, 120) : "";
+    if (!wantTag && !due) return "";
+    if (!Array.isArray(tasks)) return "";
+    var want = due ? prizeCalTitle(name) : "";
     for (var i = 0; i < tasks.length; i++) {
       var t = tasks[i];
       if (!t || !PRIZE_CAL_TASK_LIVE[t.Status]) continue;
@@ -6479,6 +6501,10 @@
       var payload;
       try { payload = JSON.parse(text.slice(PRIZE_CAL_TASK_PREFIX.length)); } catch (e) { continue; }
       if (!payload || typeof payload !== "object") continue;
+      if (wantTag && oneLine(payload.prize_key, 120) === wantTag) {
+        return t.Status === "done" ? "done" : "pending";
+      }
+      if (!due) continue;
       if (String(payload.date || "").trim() !== String(due)) continue;
       if (oneLine(payload.title, 80) === want) return t.Status === "done" ? "done" : "pending";
     }
@@ -6486,8 +6512,9 @@
   }
   /* 이 버튼을 지금 막아야 하는가 — "local"(이 브라우저) / "task"(작업함) / "" */
   function prizeCalBlocked(due, name, key) {
-    if (prizeCalDone(key || prizeCalKey(due, name))) return "local";
-    return prizeCalTaskState(due, name) ? "task" : "";
+    var tag = key || prizeCalKey(due, name);
+    if (prizeCalDone(tag)) return "local";
+    return prizeCalTaskState(due, name, tag) ? "task" : "";
   }
   var SSAL_SUMMARY_KEYS = [
     "total_earned", "today_earned", "naverpay_total", "referral_total",
@@ -6832,7 +6859,7 @@
         }
         openCalendarSheet({
           source: "prize",
-          key: "prize:" + due + ":" + name,
+          key: calKey,
           title: "🎁 " + name + " 마감",
           date: due, time: "",
           memo: "경품 응모 마감 · " + name
