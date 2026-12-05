@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+/* 쌀먹 계약(`contracts/ssalmeok.contract.json`)을 **저장소 하나로** 검증한다 (Round 49).
+ *
+ * 백엔드(pytest `check_contract_sync.py --self`)·옵시디언(pytest `test_round49_contract_ci.py`)과
+ * 같은 규칙을 JS 로 옮긴 사본이다. 형제 체크아웃(다른 저장소)이 없는 GitHub CI 에서도
+ * `node --test tests/*.test.mjs` 가 이 모듈을 불러 계약이 성립하는지 본다.
+ *
+ * 검사 층:
+ *   1. 파일 바이트 지문(sha256)과 `fingerprint.value`(규칙 지문)를 다시 계산해 계약이 스스로를 검증한다.
+ *   2. 추첨일 자리 표기 목록·화면 문구가 규약 모양인지 본다.
+ *   3. 마감 엄격 규약(자리 표기 금지·정규식·연도 범위)이 실제 날짜/월을 받고 표기는 거부하는지 본다.
+ *   4. 화면(`app.js`)의 `EV_DRAW_PLACEHOLDERS` 가 계약 목록과 같은지 본다 — 한쪽만 고치면 실패.
+ *
+ * 사용: node scripts/contract-selfcheck.mjs [--json]
+ * 종료: 0 = 통과, 1 = 불일치, 2 = 파일을 읽지 못함.
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = resolve(HERE, "..");
+export const CONTRACT_REL = "contracts/ssalmeok.contract.json";
+export const APP_REL = "app.js";
+export const PLACEHOLDER_DISPLAY = "미공지";
+
+/** 계약의 규칙 지문을 만드는 정규화 — 키 정렬·공백 없음·UTF-8 (파이썬 `json.dumps(sort_keys=True, separators=(",", ":"))` 과 같은 결과). */
+export function canonicalJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return "{" + keys.map(key => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+export function coreDigest(contract) {
+  const keys = contract?.fingerprint?.core_keys;
+  if (!Array.isArray(keys) || !keys.length) throw new Error("fingerprint.core_keys 가 없습니다");
+  const core = {};
+  for (const key of keys) {
+    if (!(key in contract)) throw new Error(`계약에 ${key} 가 없습니다`);
+    core[key] = contract[key];
+  }
+  return createHash("sha256").update(Buffer.from(canonicalJson(core), "utf8")).digest("hex");
+}
+
+export function fileDigest(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/** `app.js` 의 추첨일 표기 목록 — 화면이 실제로 쓰는 값(주석 처리된 예시는 무시). */
+export function readAppPlaceholders(source) {
+  const match = String(source || "").match(/var\s+EV_DRAW_PLACEHOLDERS\s*=\s*\[([^\]]*)\]/);
+  if (!match) return null;
+  const out = [];
+  for (const item of match[1].split(",")) {
+    const text = item.trim();
+    if (!text) continue;
+    const quoted = text.match(/^"((?:[^"\\]|\\.)*)"$/) || text.match(/^'((?:[^'\\]|\\.)*)'$/);
+    if (!quoted) return null;
+    out.push(quoted[1].replace(/\\(["'\\])/g, "$1"));
+  }
+  return out;
+}
+
+export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
+  const problems = [];
+  const path = join(repo, CONTRACT_REL);
+  const info = { path, exists: existsSync(path) };
+  if (!contract) {
+    if (!info.exists) {
+      return { ok: false, problems: [`계약 사본이 없습니다: ${path}`], contract: info };
+    }
+    try {
+      contract = JSON.parse(readFileSync(path, "utf8"));
+    } catch (error) {
+      return { ok: false, problems: [`계약 JSON 을 읽지 못했습니다: ${error.message}`], contract: info };
+    }
+  }
+  info.sha256 = fileDigest(path);
+
+  let core = null;
+  try {
+    core = coreDigest(contract);
+  } catch (error) {
+    problems.push(`규칙 지문을 계산할 수 없습니다: ${error.message}`);
+  }
+  info.core_sha256 = core;
+  info.fingerprint_value = contract?.fingerprint?.value;
+  if (contract?.fingerprint?.algo !== "sha256") problems.push("fingerprint.algo 가 sha256 이 아닙니다");
+  if (core && contract?.fingerprint?.value !== core) {
+    problems.push("fingerprint.value 가 규칙 본문과 다릅니다 — 계약을 손으로 고쳤는지 확인하세요");
+  }
+
+  const placeholders = contract?.draw_date?.allowed_placeholders;
+  info.draw_date_placeholders = placeholders;
+  if (!Array.isArray(placeholders) || !placeholders.length) {
+    problems.push("draw_date.allowed_placeholders 가 비어 있거나 목록이 아닙니다");
+  } else {
+    for (const item of placeholders) {
+      if (typeof item !== "string" || !item || item !== item.trim() || item.length > 4) {
+        problems.push(`추첨일 자리 표기가 규칙에 맞지 않습니다: ${JSON.stringify(item)}`);
+      }
+    }
+    if (new Set(placeholders).size !== placeholders.length) {
+      problems.push("draw_date.allowed_placeholders 에 중복이 있습니다");
+    }
+    if (!placeholders.includes(contract?.draw_date?.placeholder_display)) {
+      problems.push("draw_date.placeholder_display 가 허용 표기 목록에 없습니다");
+    }
+    if (contract?.draw_date?.placeholder_display !== PLACEHOLDER_DISPLAY) {
+      problems.push(`draw_date.placeholder_display 는 ${PLACEHOLDER_DISPLAY} 이어야 합니다`);
+    }
+  }
+
+  const deadline = contract?.deadline || {};
+  info.deadline_strict = deadline.strict;
+  if (deadline.strict !== true || deadline.allow_placeholders !== false) {
+    problems.push("deadline 은 strict=true·allow_placeholders=false 여야 합니다");
+  }
+  let matcher = null;
+  try {
+    matcher = deadline.regex ? new RegExp(deadline.regex) : null;
+  } catch (error) {
+    problems.push(`deadline.regex 가 정규식이 아닙니다: ${error.message}`);
+  }
+  if (!matcher) {
+    problems.push("deadline.regex 가 없습니다");
+  } else {
+    const [low, high] = Array.isArray(deadline.year_range) ? deadline.year_range : [1900, 2100];
+    if (low !== 1900 || high !== 2100) problems.push(`deadline.year_range 는 1900~2100 이어야 합니다: ${low}~${high}`);
+    for (const good of ["2026-12-13", "2027-01", "1900-01-01", "2100-12-31"]) {
+      if (!matcher.test(good)) problems.push(`deadline.regex 가 정상 날짜를 거부합니다: ${good}`);
+    }
+    for (const bad of ["미공지", "미정", "없음", "-", "—", "–", "2026-13-01", "2026-00-10", "2026-12-32"]) {
+      if (matcher.test(bad)) problems.push(`deadline.regex 가 받으면 안 되는 값을 받습니다: ${bad}`);
+    }
+    if (Array.isArray(placeholders)) {
+      const overlap = placeholders.filter(item => matcher.test(item));
+      if (overlap.length) problems.push(`마감 정규식이 추첨일 자리 표기를 받습니다: ${overlap.join(", ")}`);
+    }
+  }
+
+  if (!Array.isArray(contract?.summary_keys) || !contract.summary_keys.length) problems.push("summary_keys 가 비었습니다");
+  if (!Number.isInteger(contract?.amount_max)) problems.push("amount_max 가 정수가 아닙니다");
+
+  // 화면 정합 — 같은 저장소의 app.js 가 계약 목록을 그대로 쓰는가.
+  if (appSource === undefined) {
+    const appPath = join(repo, APP_REL);
+    if (existsSync(appPath)) appSource = readFileSync(appPath, "utf8");
+  }
+  const screen = appSource == null ? null : readAppPlaceholders(appSource);
+  info.app_placeholders = screen;
+  if (Array.isArray(placeholders) && screen) {
+    if (screen.length !== placeholders.length || screen.some((item, i) => item !== placeholders[i])) {
+      problems.push(`app.js EV_DRAW_PLACEHOLDERS 가 계약과 다릅니다: ${JSON.stringify(screen)}`);
+    }
+  } else if (Array.isArray(placeholders) && !screen) {
+    problems.push("app.js 에서 EV_DRAW_PLACEHOLDERS 를 찾지 못했습니다");
+  }
+
+  return { ok: problems.length === 0, problems, contract: info };
+}
+
+function main() {
+  const result = selfCheck();
+  if (process.argv.includes("--json")) {
+    console.log(JSON.stringify(result, null, 2));
+  } else if (result.ok) {
+    console.log(`계약 자가 검증 통과 — ${result.contract.core_sha256}`);
+  } else {
+    for (const problem of result.problems) console.error(`contract: ${problem}`);
+  }
+  process.exit(result.ok ? 0 : result.problems.some(p => p.includes("읽지 못했습니다")) ? 2 : 1);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

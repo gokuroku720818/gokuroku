@@ -274,7 +274,13 @@ test("모바일 390×844 — 겹친 Id 행에서 누른 그 행이 열리고 복
     const pendingRow = page.locator("#panel-body .task-row", { hasText: "진행 중 사본" });
     assert.equal(await pendingRow.count(), 1);
     await pendingRow.locator("[data-task-cancel]").click();
-    assert.match(await pendingRow.locator("[data-task-cancel]").textContent(), /정말 취소\?/);
+    /* 라벨은 한 번에 읽지 않는다 (Round 49) — 부하가 큰 CI 에서는 다시 그리기 사이로
+       `취소 중…`·비활성 상태가 한 번 스칠 수 있다. "열린 채로 안정되는가"를 기다린다. */
+    await page.waitForFunction(() => {
+      const row = [...document.querySelectorAll("#panel-body .task-row")].find(n => n.textContent.includes("진행 중 사본"));
+      const btn = row && row.querySelector("[data-task-cancel]");
+      return !!btn && !btn.disabled && /정말 취소\?/.test(btn.textContent || "");
+    }, null, { timeout: 5000 });
     await pendingRow.locator("[data-task-cancel]").click();
     await page.waitForFunction(() => document.querySelector("#panel-body")?.textContent.includes("취소 요청"));
     assert.ok(posted.some(b => String(b.task || "").includes("TASK_CANCEL") && String(b.task || "").includes("#63")),

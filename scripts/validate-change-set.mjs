@@ -13,6 +13,7 @@ const ALLOWED_PATTERNS = [
   /^assets\/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp|svg)$/i,
   /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
   /^scripts\/[A-Za-z0-9_./-]+\.mjs$/,
+  /^contracts\/[A-Za-z0-9_.-]+\.(?:json|md)$/,
   /^docs\/[A-Za-z0-9_./-]+\.md$/,
   /^selfdev\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:json|md)$/,
   /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/,

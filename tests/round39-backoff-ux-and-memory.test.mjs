@@ -259,6 +259,13 @@ test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주
 
     /* 429 → 백오프: 다음 시도 시각과 남은 시간, 그리고 수동 재시도 버튼이 보인다. */
     await page.waitForSelector("#news-backoff:not([hidden]) .news-backoff-retry", { timeout: 10000 });
+    /* 안내 문구는 남은 시간을 다시 그리며 바뀐다 (Round 49) — 한 번 읽으면 재그리기 경계에서
+       `약 N분`이 아직 없을 수 있다. 두 문구가 함께 보이는 순간까지 기다린 뒤 읽는다. */
+    await page.waitForFunction(() => {
+      const box = document.querySelector("#news-backoff:not([hidden])");
+      const text = (box && box.textContent) || "";
+      return /자동 재시도/.test(text) && /약 \d+분/.test(text);
+    }, null, { timeout: 5000 });
     const text = await page.textContent("#news-backoff");
     assert.match(text, /자동 재시도/);
     assert.match(text, /약 \d+분/);

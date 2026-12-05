@@ -1,0 +1,101 @@
+{
+  "name": "ssalmeok",
+  "version": 2,
+  "updated": "2026-12-05",
+  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49).",
+  "summary_keys": [
+    "total_earned",
+    "today_earned",
+    "referral_total",
+    "naverpay_total",
+    "pharma_points",
+    "pharma_pending",
+    "survey_points",
+    "survey_joined",
+    "survey_total",
+    "prize_count",
+    "coupang_points"
+  ],
+  "amount_max": 999999999,
+  "month_day_regex": "^([0-9]{1,2})/([0-9]{1,2})$",
+  "state_text_max": 10,
+  "routine_states": [
+    "on",
+    "off",
+    "paused"
+  ],
+  "caps": {
+    "referral_codes": 20,
+    "daily_income": 60,
+    "surveys": 40,
+    "routines": 20
+  },
+  "text_limits": {
+    "referral_codes": {
+      "panel": 40,
+      "code": 40,
+      "rule": 120
+    },
+    "daily_income": {
+      "detail": 200
+    },
+    "surveys": {
+      "name": 40,
+      "status": 60,
+      "note": 200
+    },
+    "routines": {
+      "name": 40,
+      "schedule": 120,
+      "status": 120,
+      "note": 200
+    }
+  },
+  "url_max": 300,
+  "draw_date": {
+    "field": "draw_date",
+    "allowed_placeholders": [
+      "미공지",
+      "미정",
+      "없음",
+      "-",
+      "—",
+      "–"
+    ],
+    "placeholder_display": "미공지",
+    "empty_means": "기록 없음",
+    "note": "응모 뒤 공지되는 추첨일은 위 표기만 허용한다. 빈 값(기록 없음)과 뜻은 같지만 화면은 '미공지'로 구분해 보여 준다. 이 목록 밖의 자유 문장은 오타로 보고 오류로 잡는다."
+  },
+  "deadline": {
+    "field": "deadline",
+    "strict": true,
+    "allow_placeholders": false,
+    "format": "YYYY-MM-DD",
+    "regex": "^(?:[0-9]{4})-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?$",
+    "year_range": [
+      1900,
+      2100
+    ],
+    "note": "마감일은 추첨일 자리 표기를 받지 않는다 — '미공지'가 마감으로 둔갑하면 마감이 지난 줄 모른다. 시각이 붙어 와도 날짜만 보고(2026-12-13 23:30 → 2026-12-13), 연-월만 적힌 값은 그 달로 본다."
+  },
+  "fingerprint": {
+    "algo": "sha256",
+    "scope": "core",
+    "core_keys": [
+      "name",
+      "version",
+      "summary_keys",
+      "amount_max",
+      "month_day_regex",
+      "state_text_max",
+      "routine_states",
+      "caps",
+      "text_limits",
+      "url_max",
+      "draw_date",
+      "deadline"
+    ],
+    "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
+    "value": "68a3eed7d7206415878cd6e84707ab498bb15e7b1780ed8065b16090f0fa39d0"
+  }
+}
