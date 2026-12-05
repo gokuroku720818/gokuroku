@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
@@ -98,9 +98,9 @@ test("버전 표시는 gc120 / sw v220 이상이다", () => {
 async function stubBrain(page, { ssalmeokStatus = 200, eventsStatus = 200, tasks = [], delayMs = 0 } = {}) {
   return mockOfficeRoutes(page, {
     statusKey: TEST_PASS,
-    ssalmeok: ssalmeokStatus === 200 ? SSALMEOK : { httpStatus: ssalmeokStatus, body: { ok: false, error: "state_read_failed" } },
-    events: eventsStatus === 200 ? EVENTS : { httpStatus: eventsStatus, body: { ok: false, error: "state_read_failed" } },
-    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } },
+    ssalmeok: ssalmeokStatus === 200 ? SSALMEOK : httpReply({ ok: false, error: "state_read_failed" }, { status: ssalmeokStatus }),
+    events: eventsStatus === 200 ? EVENTS : httpReply({ ok: false, error: "state_read_failed" }, { status: eventsStatus }),
+    fallback: httpReply({ ok: false, error: "not_found" }, { status: 404 }),
     appsScript: async () => {
       if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
       return { ok: true, tasks };

@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
@@ -166,7 +166,7 @@ async function openDashboard(browser, url, viewport, options = {}) {
   await mockOfficeRoutes(page, {
     statusKey: TEST_PASS,
     ssalmeok: options.ssalStatus && options.ssalStatus !== 200
-      ? { httpStatus: options.ssalStatus, body: { ok: false, error: "boom" } }
+      ? httpReply({ ok: false, error: "boom" }, { status: options.ssalStatus })
       : options.ssalmeok || SSALMEOK,
     events: options.events || EVENTS,
     appsScript: () => ({ ok: false, error: "unauthorized" })

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
-import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import { MOBILE_VIEWPORT, openOffice, startStaticServer } from "./lib/office-page.mjs";
 
 /* Round 41 (이어서) — 서버 `/api/office/status` 의 `pin_required` 는 이제 "세션 **또는** PIN 이
@@ -53,7 +53,7 @@ test("status 응답의 `pin_configured` 를 화면이 다시 해석하지 않는
 async function routeStatus(page, payload) {
   await mockOfficeRoutes(page, {
     status: () => payload,
-    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } }
+    fallback: httpReply({ ok: false, error: "not_found" }, { status: 404 })
   });
   await page.route("**/data/status.enc.json*", (route) => route.fulfill({
     status: 404, contentType: "application/json; charset=utf-8", body: "{}" }));

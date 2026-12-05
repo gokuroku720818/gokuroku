@@ -10,7 +10,7 @@
    6. 2열 KPI·목록은 200건·6,000자·XSS 문자열에도 넘치지 않고 스크립트를 실행하지 않는다.
 */
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 
@@ -167,13 +167,10 @@ async function mockRoutes(page, server, options = {}) {
       "/api/office/open-memos": ({ method, body }) => {
         if (method === "POST") {
           if (server.state.authWrite) {
-            return { httpStatus: 401, body: { ok: false, error: "pin_required", message: "오피스 세션이 필요합니다." } };
+            return httpReply({ ok: false, error: "pin_required", message: "오피스 세션이 필요합니다." }, { status: 401 });
           }
           if (server.state.failWrite) {
-            return {
-              httpStatus: 503,
-              body: { ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }
-            };
+            return httpReply({ ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }, { status: 503 });
           }
           return server.apply(body);
         }

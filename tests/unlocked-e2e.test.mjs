@@ -1,5 +1,5 @@
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
@@ -129,9 +129,12 @@ async function startFixtureServer() {
 }
 
 async function setupMockRoutes(page, extraTasks = [], options = {}) {
-  /* options.readViaPost — Apps Script에 POST 읽기 목록(action:"list")이 배포된 상태를 흉내 낸다.
-     options.postReadBroken — POST 읽기가 실패하는 상태(클라이언트 폴백 확인용). */
-  const seen = { get: [], post: [], kakao: [] };
+  /* Round 57 — 손으로 적던 Apps Script 읽기 계약·카톡 프록시 네 갈래를 `mockOfficeRoutes` 옵션으로
+     옮겼다. 이 파일에 남는 것은 **이 화면의 응답 데이터**뿐이다(라우트 모양은 lib 한 곳).
+
+     options.readViaPost — Apps Script에 POST 읽기 목록(action:"list")이 배포된 상태를 흉내 낸다.
+     options.postReadBroken 은 `readViaPost: "broken"` 과 같은 뜻으로 남겨 둔다(옛 호출부). */
+  const readViaPost = options.readViaPost || (options.postReadBroken ? "broken" : false);
   const tasks = [
     {
       Id: 101,
@@ -145,276 +148,131 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
     },
     ...extraTasks
   ];
-  let flakyPostFailed = false;
-  await page.route("https://script.google.com/**", async route => {
-    const req = route.request();
-    const u = new URL(req.url());
-    const cb = u.searchParams.get("callback");
-    const pw = u.searchParams.get("pw") || "";
-    let payload;
-    if (req.method() === "POST") {
-      let body = {};
-      try { body = JSON.parse(req.postData() || "{}"); } catch {}
-      seen.post.push({ url: req.url(), body });
-      if (body.action === "list") {
-        if (options.readViaPost === "broken") payload = { ok: false, error: "unknown_action" };
-        else if (options.readViaPost === "flaky" && !flakyPostFailed) {
-          /* 첫 POST 읽기만 네트워크 단절로 끊는다 — 서버가 POST를 모르는 것과 구분해야 한다. */
-          flakyPostFailed = true;
-          seen.flaky = (seen.flaky || 0) + 1;
-          await route.abort("failed");
-          return;
-        }
-        else if (options.readViaPost && body.pw === TEST_PASS) payload = { ok: true, tasks, read_via: "post" };
-        else payload = { ok: false, error: "unauthorized" };
-      } else {
-        payload = body.pw === TEST_PASS ? { ok: true, id: 102 } : { ok: false, error: "unauthorized" };
-      }
-    } else {
-      seen.get.push({ url: req.url() });
-      payload = pw === TEST_PASS
-        ? Object.assign({ ok: true, tasks }, options.readViaPost ? { read_via: "post" } : {})
-        : { ok: false, error: "unauthorized" };    }
-    const json = JSON.stringify(payload);
-    if (cb) {
-      await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: `${cb}(${json});` });
-    } else {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: json
-      });
+
+  const control = await mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    tasks,
+    readViaPost,
+    kakao: {
+      messages: KAKAO_MESSAGES,
+      archiveMessages: KAKAO_OLD_MESSAGES,
+      outbox: KAKAO_OUTBOX,
+      limit: KT_INBOX_LIMIT,
+      hasMore: (room) => room === "친가",
+      status: { outbox_counts: { pending: 1, claimed: 0, delivered: 2, failed: 0 } }
+    },
+    handlers: {
+      ...(options.handlers || {}),
+      /* 화면이 잠금을 풀 때 읽는 상태 — 모델 이름·status_key 까지 이 파일의 계약이다. */
+      "/api/office/status": () => ({
+        ok: true, pin_required: false, pin_valid: true,
+        gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS
+      }),
+      "/api/office/council": () => httpReply(councilNdjson(), { contentType: "application/x-ndjson; charset=utf-8" }),
+      "/api/office/group-chat": ({ body }) => httpReply(groupChatNdjson(body), { contentType: "application/x-ndjson; charset=utf-8" }),
+      "/api/office/chat": () => ({
+        ok: true, round: 1, search_count: 0, obsidian_count: 0,
+        replies: [
+          { speaker: "gemini", name: "제미나이 Pro", model: "gemini-3.8-pro", text: "제미나이 1차 정리입니다." },
+          { speaker: "groq", name: "그록 120B", model: "openai/gpt-oss-120b", text: "**요약** 주말 방문 이야기입니다.\n- 어머니께 주말 방문 여부를 답장해야 합니다." }
+        ]
+      }),
+      "/api/office/save-obsidian": () => ({
+        ok: true,
+        committed: true,
+        path: "00_Inbox/2026-12-03 모의 작업함 결과물.md",
+        filename: "모의 작업함 결과물.md",
+        html_url: "https://github.com/gokuroku720818/obsidian-vault/blob/main/00_Inbox/test.md"
+      }),
+      "/api/office/news-analyses": () => ({
+        ok: true,
+        configured: true,
+        updated_at: options.emptyNews ? "" : "2026-12-04 09:40:00",
+        items: options.emptyNews ? [] : [
+          {
+            period: "1w", label: "1주일", title: "이번 주 뉴스 종합",
+            range_start: "2026-11-28", range_end: "2026-12-04", created_at: "2026-12-04 09:30:00",
+            model: "gemini-3.8-pro", markdown: "## 한 줄 결론\n- 반도체 수요가 강합니다.\n\n## 핵심 흐름\n- HBM 증설"
+          },
+          {
+            period: "3m", label: "3개월", title: "3개월 뉴스",
+            range_start: "2026-09-06", range_end: "2026-12-04", created_at: "2026-12-04 09:31:00",
+            model: "", markdown: "## 요약\n- 3개월 흐름"
+          }
+        ]
+      }),
+      "/api/office/market-quotes": () => ({
+        ok: true,
+        provider: "테스트 시세",
+        updatedAt: "2026-12-01T13:13:00+09:00",
+        indices: [
+          { name: "S&P 500", value: 7344.73, currency: "USD" },
+          { name: "나스닥", value: 24479.21, currency: "USD" }
+        ],
+        watchlist: [
+          { name: "SK하이닉스", value: 1237000, currency: "KRW" },
+          { name: "엔비디아", value: 152.55, currency: "USD" }
+        ],
+        availableCounts: { indices: 2, watchlist: 2 }
+      })
     }
   });
-  await mockOfficeRoutes(page, {
-    appsScript: false,   /* 이 파일은 Apps Script POST 계약을 직접 흉내 낸다(위에서 등록). */
-    office: async ({ route }) => {
-    const req = route.request();
-    const pathname = new URL(req.url()).pathname;
-    if (pathname.endsWith("/api/office/council")) {
-      const ndjson = [
-        JSON.stringify({
-          type: "context", category: "research", full_council: false, search_count: 1, obsidian_count: 0,
-          participants: [
-            { speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎", model: "gemini-3.8-flash" },
-            { speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.7-pro" },
-            { speaker: "groq", name: "그록", role: "허점 반박", emoji: "⚡", model: "openai/gpt-oss-120b (high)" }
-          ]
-        }),
-        JSON.stringify({ type: "thinking", speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎" }),
-        JSON.stringify({ type: "reply", speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎", model: "gemini-3.8-flash", text: "리서치 팩트 확인 완료" }),
-        JSON.stringify({ type: "reply", speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.7-pro", text: "제미나이 전략 초안 제안" }),
-        JSON.stringify({ type: "reply", speaker: "groq", name: "그록", role: "허점 반박", emoji: "⚡", model: "openai/gpt-oss-120b (high)", text: "그록 현실성 반박 제시" }),
-        JSON.stringify({
-          type: "verdict", speaker: "pickle", name: "피클", role: "비서실장 · 최종 결재", emoji: "🥒",
-          model: "gemini-3.8-pro", text: "피클 최종 결재 보고서 본문입니다.",
-          crux: "초기 실행 범위 확정", action_task: "블로그 1주차 초안 작성해줘"
-        }),
-        JSON.stringify({ type: "done", participants: 3, category: "research" })
-      ].join("\n") + "\n";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/x-ndjson; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: ndjson
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/group-chat")) {
-      /* 📚 옵시디언 검색방(mode:"obsidian") — 검색 결과 context → 단일 답변 reply → done */
-      let chatBody = {};
-      try { chatBody = JSON.parse(req.postData() || "{}"); } catch {}
-      if (chatBody.mode === "obsidian") {
-        const notes = [
-          { path: "10_Projects/광주 여행 코스.md", title: "광주 여행 코스", reference: "[[광주 여행 코스]]", score: 42 },
-          { path: "00_Inbox/주말 계획.md", title: "주말 계획", reference: "[[주말 계획]]", score: 31 }
-        ];
-        const ndjson = [
-          JSON.stringify({ type: "context", mode: "obsidian", search_count: 0, obsidian_count: notes.length, notes }),
-          JSON.stringify({
-            type: "reply", speaker: "obsidian", name: "옵시디언", role: "볼트 검색", emoji: "📚",
-            provider: "gemini", model: "gemini-4-hydrogen",
-            text: "무등산 코스 노트를 찾았습니다.\n주말 오전 출발을 추천합니다.\n참고 노트: [[광주 여행 코스]]",
-            notes
-          }),
-          JSON.stringify({ type: "done", mode: "obsidian", participants: 1 })
-        ].join("\n") + "\n";
-        await route.fulfill({
-          status: 200,
-          contentType: "application/x-ndjson; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: ndjson
-        });
-        return;
-      }
-      const ndjson = [
-        JSON.stringify({ type: "context", search_count: 0, obsidian_count: 0, participants: [] }),
-        ...["jarvis","research","comms","care","gemini","groq","claude","chatgpt"].map(speaker => JSON.stringify({ type: "reply", speaker, name: speaker, role: "test", emoji: "🤖", text: speaker + " 응답", model: "test-model" })),
-        JSON.stringify({ type: "done", participants: 8 })
-      ].join("\n") + "\n";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/x-ndjson; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: ndjson
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/kakao/status")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
-          ok: true, inbound_count: KAKAO_MESSAGES.length, max_inbound: 200,
-          outbox_counts: { pending: 1, claimed: 0, delivered: 2, failed: 0 },
-          known_rooms: ["아내♥", "친가", "처가댁"], allowed_rooms: [], max_msg_chars: 4000
-        })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/kakao/outbox")) {
-      /* 읽기 전용 발신 이력 — 선점(claim)하는 /api/kakao/outbox 와 다른 계약 */
-      const params = new URL(req.url()).searchParams;
-      const room = params.get("room") || "";
-      const status = params.get("status") || "";
-      let list = KAKAO_OUTBOX;
-      if (room) list = list.filter(o => o.room === room);
-      if (status) list = list.filter(o => o.status === status);
-      seen.kakao.push({ url: req.url(), method: "GET" });
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: 100, counts: { pending: 0, claimed: 0, delivered: 1, failed: 1 }, items: list })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/kakao/inbox")) {
-      const params = new URL(req.url()).searchParams;
-      const room = params.get("room") || "";
-      const before = Number(params.get("before") || 0);
-      seen.kakao.push({ url: req.url(), method: "GET" });
-      if (before) {
-        /* 위로 더 — 지난 날 아카이브에서 이어 읽는 페이지 */
-        const older = KAKAO_OLD_MESSAGES.filter(m => (!room || m.room === room) && m.received_ms < before);
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, room: room || null, count: older.length, limit: KT_INBOX_LIMIT, has_more: false, source: "memory+archive", messages: older })
-        });
-        return;
-      }
-      const list = room ? KAKAO_MESSAGES.filter(m => m.room === room) : KAKAO_MESSAGES;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: KT_INBOX_LIMIT, has_more: room === "친가", source: "memory+archive", messages: list })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/kakao/send")) {
-      let sendBody = {};
-      try { sendBody = JSON.parse(req.postData() || "{}"); } catch {}
-      seen.kakao.push({ url: req.url(), method: "POST", body: sendBody });
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, id: "kb_e2e_1", status: "pending", room: sendBody.room, created_at: new Date().toISOString() })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/chat")) {
-      seen.kakao.push({ url: req.url(), method: "POST" });
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
-          ok: true, round: 1, search_count: 0, obsidian_count: 0,
-          replies: [
-            { speaker: "gemini", name: "제미나이 Pro", model: "gemini-3.8-pro", text: "제미나이 1차 정리입니다." },
-            { speaker: "groq", name: "그록 120B", model: "openai/gpt-oss-120b", text: "**요약** 주말 방문 이야기입니다.\n- 어머니께 주말 방문 여부를 답장해야 합니다." }
-          ]
-        })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/save-obsidian")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
-          ok: true,
-          committed: true,
-          path: "00_Inbox/2026-12-03 모의 작업함 결과물.md",
-          filename: "모의 작업함 결과물.md",
-          html_url: "https://github.com/gokuroku720818/obsidian-vault/blob/main/00_Inbox/test.md"
-        })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/news-analyses")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
-          ok: true,
-          configured: true,
-          updated_at: options.emptyNews ? "" : "2026-12-04 09:40:00",
-          items: options.emptyNews ? [] : [
-            {
-              period: "1w", label: "1주일", title: "이번 주 뉴스 종합",
-              range_start: "2026-11-28", range_end: "2026-12-04", created_at: "2026-12-04 09:30:00",
-              model: "gemini-3.8-pro", markdown: "## 한 줄 결론\n- 반도체 수요가 강합니다.\n\n## 핵심 흐름\n- HBM 증설"
-            },
-            {
-              period: "3m", label: "3개월", title: "3개월 뉴스",
-              range_start: "2026-09-06", range_end: "2026-12-04", created_at: "2026-12-04 09:31:00",
-              model: "", markdown: "## 요약\n- 3개월 흐름"
-            }
-          ]
-        })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/market-quotes")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
-          ok: true,
-          provider: "테스트 시세",
-          updatedAt: "2026-12-01T13:13:00+09:00",
-          indices: [
-            { name: "S&P 500", value: 7344.73, currency: "USD" },
-            { name: "나스닥", value: 24479.21, currency: "USD" }
-          ],
-          watchlist: [
-            { name: "SK하이닉스", value: 1237000, currency: "KRW" },
-            { name: "엔비디아", value: 152.55, currency: "USD" }
-          ],
-          availableCounts: { indices: 2, watchlist: 2 }
-        })
-      });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS })
-    });
-    }
-  });
+
+  /* 이 파일의 테스트들이 보는 관측 이름 — lib 의 기록 배열을 그대로 가리킨다(복사하지 않는다). */
+  const seen = { get: control.gets, post: control.postCalls, kakao: control.kakao, control };
+  Object.defineProperty(seen, "flaky", { get: () => control.flaky, enumerable: true });
   return seen;
+}
+
+/* 백엔드가 NDJSON 으로 흘려보내는 회의 응답 — 화면 계약(context → thinking/reply → verdict → done). */
+function councilNdjson() {
+  return [
+    JSON.stringify({
+      type: "context", category: "research", full_council: false, search_count: 1, obsidian_count: 0,
+      participants: [
+        { speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎", model: "gemini-3.8-flash" },
+        { speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.7-pro" },
+        { speaker: "groq", name: "그록", role: "허점 반박", emoji: "⚡", model: "openai/gpt-oss-120b (high)" }
+      ]
+    }),
+    JSON.stringify({ type: "thinking", speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎" }),
+    JSON.stringify({ type: "reply", speaker: "research", name: "리서치", role: "자료 조사", emoji: "🔎", model: "gemini-3.8-flash", text: "리서치 팩트 확인 완료" }),
+    JSON.stringify({ type: "reply", speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.7-pro", text: "제미나이 전략 초안 제안" }),
+    JSON.stringify({ type: "reply", speaker: "groq", name: "그록", role: "허점 반박", emoji: "⚡", model: "openai/gpt-oss-120b (high)", text: "그록 현실성 반박 제시" }),
+    JSON.stringify({
+      type: "verdict", speaker: "pickle", name: "피클", role: "비서실장 · 최종 결재", emoji: "🥒",
+      model: "gemini-3.8-pro", text: "피클 최종 결재 보고서 본문입니다.",
+      crux: "초기 실행 범위 확정", action_task: "블로그 1주차 초안 작성해줘"
+    }),
+    JSON.stringify({ type: "done", participants: 3, category: "research" })
+  ].join("\n") + "\n";
+}
+
+/* 📚 옵시디언 검색방(mode:"obsidian")과 일반 8인 회의를 같은 계약으로 흘려보낸다. */
+function groupChatNdjson(body) {
+  if (body && body.mode === "obsidian") {
+    const notes = [
+      { path: "10_Projects/광주 여행 코스.md", title: "광주 여행 코스", reference: "[[광주 여행 코스]]", score: 42 },
+      { path: "00_Inbox/주말 계획.md", title: "주말 계획", reference: "[[주말 계획]]", score: 31 }
+    ];
+    return [
+      JSON.stringify({ type: "context", mode: "obsidian", search_count: 0, obsidian_count: notes.length, notes }),
+      JSON.stringify({
+        type: "reply", speaker: "obsidian", name: "옵시디언", role: "볼트 검색", emoji: "📚",
+        provider: "gemini", model: "gemini-4-hydrogen",
+        text: "무등산 코스 노트를 찾았습니다.\n주말 오전 출발을 추천합니다.\n참고 노트: [[광주 여행 코스]]",
+        notes
+      }),
+      JSON.stringify({ type: "done", mode: "obsidian", participants: 1 })
+    ].join("\n") + "\n";
+  }
+  return [
+    JSON.stringify({ type: "context", search_count: 0, obsidian_count: 0, participants: [] }),
+    ...["jarvis", "research", "comms", "care", "gemini", "groq", "claude", "chatgpt"].map(speaker =>
+      JSON.stringify({ type: "reply", speaker, name: speaker, role: "test", emoji: "🤖", text: speaker + " 응답", model: "test-model" })
+    ),
+    JSON.stringify({ type: "done", participants: 8 })
+  ].join("\n") + "\n";
 }
 
 let sharedServer = null;
@@ -1900,40 +1758,30 @@ test("모바일 카톡 탭은 목록 ↔ 대화 전환이 되고 가로 넘침·
 
 /* ✨ 답장 초안 · 📌 할 일 추출 — 오발송 없이 입력창 채우기 / 작업함 접수 (2026-12-03) */
 test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담당으로 작업함에 접수한다", async () => {
-  const { context, page, errors, seen } = await openContext();
+  /* Round 57 — 손으로 적던 두 라우트는 `handlers` 로. 응답 본문만 이 파일에 남는다. */
   const draftCalls = [];
-  try {
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/suggest-replies", async route => {
-      let body = {};
-      try { body = JSON.parse(route.request().postData() || "{}"); } catch {}
-      draftCalls.push(body);
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
+  const { context, page, errors, seen } = await openContext(undefined, [], {
+    handlers: {
+      "/api/office/kakao/suggest-replies": ({ body }) => {
+        draftCalls.push(body);
+        return {
           ok: true, room: body.room, sent: false, message_count: 2,
           replies: [
             { label: "짧은 확인", text: "네, 알겠습니다." },
             { label: "일정 조율", text: "조금 늦을 것 같아요." }
           ]
-        })
-      });
-    });
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/extract-todos", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
-          ok: true, room: "아내♥", message_count: 2,
-          todos: [
-            { title: "우유 사기", task: "집에 오는 길에 우유 사기" },
-            { title: "치과 예약", task: "치과 예약 시간 확인" }
-          ]
-        })
-      });
-    });
+        };
+      },
+      "/api/office/kakao/extract-todos": () => ({
+        ok: true, room: "아내♥", message_count: 2,
+        todos: [
+          { title: "우유 사기", task: "집에 오는 길에 우유 사기" },
+          { title: "치과 예약", task: "치과 예약 시간 확인" }
+        ]
+      })
+    }
+  });
+  try {
 
     await unlockPage(page);
     await page.click('[data-screen="kakao"]');
@@ -2002,21 +1850,18 @@ test("카톡 답장 초안은 입력창에만 채우고, 할 일은 고른 담�
 });
 
 test("전송을 연타해도 같은 메시지는 한 번만 예약된다", async () => {
-  const { context, page, errors } = await openContext({ width: 390, height: 844 });
   const sends = [];
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, [], {
+    handlers: {
+      /* 응답을 일부러 늦게 — 연타가 두 번째 예약을 만들지 않는지 보는 창을 연다. */
+      "/api/office/kakao/send": async ({ body }) => {
+        sends.push(body);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return { ok: true, id: "kb_double_" + sends.length, status: "pending", room: body.room };
+      }
+    }
+  });
   try {
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/send", async route => {
-      let body = {};
-      try { body = JSON.parse(route.request().postData() || "{}"); } catch {}
-      sends.push(body);
-      await new Promise(resolve => setTimeout(resolve, 300));
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, id: "kb_double_" + sends.length, status: "pending", room: body.room })
-      });
-    });
     await unlockPage(page);
     await page.click('[data-screen="kakao"]');
     await page.waitForSelector("#kt-rooms .kt-room");
@@ -2040,27 +1885,23 @@ test("전송을 연타해도 같은 메시지는 한 번만 예약된다", async
 });
 
 test("방을 바꾼 뒤 도착한 답장 초안·할 일 응답은 새 방 화면에 표시하지 않는다", async () => {
-  const { context, page, errors } = await openContext();
   let releaseDraft;
   const draftGate = new Promise(resolve => { releaseDraft = resolve; });
   const draftCalls = [];
-  try {
-    /* 초안 응답을 일부러 늦게 보낸다 — 그 사이 사용자가 방을 바꾸는 상황을 재현한다. */
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/kakao/suggest-replies", async route => {
-      let body = {};
-      try { body = JSON.parse(route.request().postData() || "{}"); } catch {}
-      draftCalls.push(body);
-      await draftGate;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({
+  /* 초안 응답을 일부러 늦게 보낸다 — 그 사이 사용자가 방을 바꾸는 상황을 재현한다. */
+  const { context, page, errors } = await openContext(undefined, [], {
+    handlers: {
+      "/api/office/kakao/suggest-replies": async ({ body }) => {
+        draftCalls.push(body);
+        await draftGate;
+        return {
           ok: true, room: body.room, sent: false, message_count: 2,
           replies: [{ label: "짧은 확인", text: "네, 알겠습니다." }]
-        })
-      });
-    });
+        };
+      }
+    }
+  });
+  try {
 
     await unlockPage(page);
     await page.click('[data-screen="kakao"]');

@@ -17,29 +17,109 @@
 
    돌려주는 값: `{ server, url, port, close }`. `close()` 는 `server.close` 를 프로미스로 감싼
    것이고, 기존처럼 `server.close(resolve)` 로 닫아도 된다.
+
+   Round 57 — MIME 목록은 제품 `sw.js` 의 `ASSETS` 와 **한 곳에서 파생**한다.
+
+   MIME 표를 손으로 관리하면, `sw.js` 가 새 자산 형식(예: `.woff2`·`.mp4`·`.webm`)을 캐시 목록에
+   올린 순간 이 서버는 그 파일을 `application/octet-stream` 으로 내보낸다. 브라우저는 그 MIME 의
+   스크립트·스타일·폰트를 거부하므로, 테스트는 "제품이 자산을 못 받는다"는 상황을 재현하게 된다
+   — 원인은 제품이 아니라 목 서버다. 그래서 `startStatusServer` 는 서버를 열기 전에 캐시 목록의
+   모든 확장자가 MIME 표에 있는지 확인하고, 없으면 **그 확장자를 이름으로 대며 던진다**
+   (조용한 octet-stream 낙하 금지). 표를 넓히는 곳도 이 파일 한 곳이다.
 */
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const STATUS_PATH = "/data/status.enc.json";
 
-const MIME = {
+/* 확장자 → MIME — 제품이 캐시하는 자산을 모두 덮어야 한다(`assertAssetMimeCoverage`).
+   `charset=utf-8` 을 붙이는 형식은 텍스트로 해석되는 것뿐이다. */
+export const MIME = Object.freeze({
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
   ".ico": "image/x-icon",
-  ".webmanifest": "application/manifest+json; charset=utf-8"
-};
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".wasm": "application/wasm",
+  ".pdf": "application/pdf"
+});
+
+/* `sw.js` 의 `var ASSETS = [...]` 목록 — 캐시하는 자산의 정본. */
+export function assetPaths(swSource) {
+  const block = String(swSource || "").match(/var\s+ASSETS\s*=\s*\[([\s\S]*?)\];/);
+  if (!block) {
+    throw new Error("status-server: sw.js 에서 `var ASSETS = [...];` 목록을 찾지 못했습니다 — 캐시 정본을 읽지 못하면 MIME 정합도 확인할 수 없습니다");
+  }
+  return [...block[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+}
+
+/* 자산 목록의 확장자(쿼리·해시 제거, 디렉터리 항목 제외). */
+export function assetExtensions(swSource) {
+  const exts = new Set();
+  for (const asset of assetPaths(swSource)) {
+    const clean = asset.split("?")[0].split("#")[0];
+    const ext = extname(clean).toLowerCase();
+    if (ext) exts.add(ext);
+  }
+  return exts;
+}
+
+/* 캐시 목록에 있는데 MIME 표에 없는 확장자 — 비어 있어야 한다. */
+export function missingMimeExtensions(swSource, table = MIME) {
+  return [...assetExtensions(swSource)].filter((ext) => !Object.prototype.hasOwnProperty.call(table, ext));
+}
+
+/**
+ * `sw.js` 캐시 목록과 MIME 표의 정합을 확인한다.
+ *
+ * @returns {Set<string>} 캐시 목록의 확장자
+ * @throws {Error} 캐시 목록을 읽지 못했거나, MIME 이 없는 확장자가 있을 때
+ */
+export function assertAssetMimeCoverage(root = REPO_ROOT) {
+  const swPath = join(root, "sw.js");
+  if (!existsSync(swPath)) {
+    if (root === REPO_ROOT) {
+      throw new Error(`status-server: 제품 sw.js 가 없습니다 (${swPath}) — 캐시 목록의 MIME 정합을 확인할 수 없습니다`);
+    }
+    return new Set(); /* 테스트 전용 루트 — 제품 캐시 목록과 비교할 대상이 없다 */
+  }
+  const missing = missingMimeExtensions(readFileSync(swPath, "utf8"));
+  if (missing.length) {
+    throw new Error(
+      `status-server: sw.js 가 캐시하는 확장자에 MIME 이 없습니다: ${missing.join(", ")} — ` +
+      "그 자산은 application/octet-stream 으로 떨어져 브라우저가 거부합니다. MIME 표에 추가하세요"
+    );
+  }
+  return assetExtensions(readFileSync(swPath, "utf8"));
+}
+
+/** 파일 경로 → MIME. 표에 없으면 octet-stream(마지막 수단 — 캐시 자산은 위 검사가 먼저 막는다). */
+export function mimeTypeFor(file, table = MIME) {
+  return table[extname(String(file)).toLowerCase()] || "application/octet-stream";
+}
 
 /* 현황 본문 — 문자열·Buffer 그대로, 객체는 JSON 으로. `null`/`undefined` 면 서빙하지 않는다. */
 function normalizeStatusBody(statusBody) {
@@ -73,6 +153,8 @@ export async function startStatusServer(statusBody = null, options = {}) {
   const host = options.host || "127.0.0.1";
   const statusPath = options.statusPath || STATUS_PATH;
   const statusText = normalizeStatusBody(statusBody);
+  /* 서버를 열기 전에 정합을 본다 — 실패하면 리슨 소켓을 남기지 않는다(포트 누수). */
+  assertAssetMimeCoverage(root);
 
   const server = createServer(async (req, res) => {
     let pathname;
@@ -95,7 +177,7 @@ export async function startStatusServer(statusBody = null, options = {}) {
     try {
       const body = await readFile(file);
       res.writeHead(200, {
-        "content-type": MIME[extname(file).toLowerCase()] || "application/octet-stream",
+        "content-type": mimeTypeFor(file),
         "cache-control": "no-store"
       });
       res.end(body);

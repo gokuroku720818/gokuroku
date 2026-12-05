@@ -8,7 +8,7 @@
  */
 
 import test from "node:test";
-import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
@@ -176,7 +176,7 @@ async function stubBrain(page, { tasks = [] } = {}) {
     statusKey: TEST_PASS,
     ssalmeok: SSALMEOK,
     events: EVENTS,
-    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } },
+    fallback: httpReply({ ok: false, error: "not_found" }, { status: 404 }),
     /* 이 파일은 POST 에도 목록을 돌려주는 계약을 쓴다(접수 뒤 화면이 목록을 다시 읽는다). */
     appsScript: () => ({ ok: true, tasks })
   });

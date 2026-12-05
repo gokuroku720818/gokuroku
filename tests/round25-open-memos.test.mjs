@@ -8,7 +8,7 @@
    4. 서버에 못 보내면 기기(localStorage)에 남기고 '기기에만 저장됨'이라고 알린다.
 */
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { waitTextEquals, expectText, expectTextGone } from "./lib/stable-text.mjs";
 
@@ -91,14 +91,11 @@ async function mockRoutes(page, options = {}) {
       "/api/office/open-memos": ({ method, body }) => {
         if (method === "POST") {
           if (server.state.failWrite) {
-            return {
-              httpStatus: 503,
-              body: { ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }
-            };
+            return httpReply({ ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }, { status: 503 });
           }
           return server.apply(body);
         }
-        if (options.failRead) return { httpStatus: 500, body: { ok: false } };
+        if (options.failRead) return httpReply({ ok: false }, { status: 500 });
         return {
           ok: true, updated_at: "2026-12-04 18:00:00",
           items: server.state.items, hidden_threads: server.state.hidden
