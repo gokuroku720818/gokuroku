@@ -1491,6 +1491,8 @@
     reconcilePendingChat();
     reconcileObsPending();
     paintTasks();
+    /* 경품 '일정 등록' 버튼은 작업함 행도 본다 — 작업함이 늦게 도착하면 지금 막아야 한다(Round 44). */
+    if (typeof paintSsalPrizes === "function") paintSsalPrizes();
     if (finishedNews.length) scheduleNewsResultSync(finishedNews);
     if (done) done(true, payload);
   }
@@ -6095,9 +6097,10 @@
     var headers = {};
     officeAuthHeaders(headers);
     fetchWithTimeout(dashApiUrl() + path, { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (j) { done(j || {}); })
-      .catch(function () { done(null); });
+      .then(function (r) { if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); })
+      /* 두 번째 인자는 HTTP 상태(네트워크 실패면 0) — 어느 데이터가 왜 실패했는지 화면이 구분한다. */
+      .then(function (j) { done(j || {}, 200); })
+      .catch(function (err) { done(null, (err && err.status) || 0); });
   }
 
   /* 자동화·브리핑 두 패널의 공통 준비 — 잠금 전·로딩 중·5분 캐시 안이면 false. */
@@ -6211,7 +6214,7 @@
 
   function loadEvents(force) {
     if (!dashViewStart(evState, force)) return;
-    fetchDashJson("/api/office/events", function (j) {
+    fetchDashJson("/api/office/events", function (j, status) {
       evState.loading = false;
       if (j && j.ok === true && Array.isArray(j.items)) {
         evState.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
@@ -6223,7 +6226,7 @@
         evState.error = "";
       } else {
         evState.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
-        evState.error = "load";
+        evState.error = ssalFailKind(status);
       }
       paintEvents();
     });
@@ -6339,7 +6342,7 @@
   function eventsHTML() {
     if (!evState.loaded && !evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오는 중…");
     /* 한 번도 못 받았을 때만 오류 화면 — 이전 목록이 있으면 마지막 값이라도 보여 준다. */
-    if (!evState.loaded && evState.error) return emptyStateHTML("dash-empty", "경품 이벤트를 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요");
+    if (!evState.loaded && evState.error) return emptyStateHTML("dash-empty", "경품 이벤트(events.json)를 불러오지 못했어요 · " + ssalFailReason(evState.error));
     var stale = evState.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 목록입니다") : "";
     if (!evState.items.length) return stale + emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 시트 Events 탭에 기록하면 여기에 쌓입니다");
     var rows = evSort(evRows());
@@ -6457,6 +6460,35 @@
     prizeCalRegistered[key] = Date.now();
     try { localStorage.setItem(PRIZE_CAL_KEY, JSON.stringify(prizeCalRegistered)); } catch (e) {}
   }
+  /* 🔁 작업함(서버) 기준 중복 방지 — localStorage 기억은 그 브라우저에만 있어 다른 기기·
+     시크릿 창에서는 같은 경품 마감을 또 접수할 수 있었다(Round 44). 이미 같은 마감의
+     `[서브봇] CALENDAR_ADD` 행이 살아 있으면(pending·running·done) 서버를 정본으로 본다.
+     취소(canceled)·실패 행은 다시 접수할 수 있게 통과시키고, 제목이 비슷한 다른 경품은
+     날짜+제목이 둘 다 같아야 같은 마감으로 본다. */
+  var PRIZE_CAL_TASK_PREFIX = "[서브봇] CALENDAR_ADD ";
+  var PRIZE_CAL_TASK_LIVE = { pending: 1, running: 1, done: 1 };
+  function prizeCalTitle(name) { return oneLine("🎁 " + ssalText(name, 60) + " 마감", 80); }
+  function prizeCalTaskState(due, name) {
+    if (!due || !Array.isArray(tasks)) return "";
+    var want = prizeCalTitle(name);
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i];
+      if (!t || !PRIZE_CAL_TASK_LIVE[t.Status]) continue;
+      var text = String(t.Task || "");
+      if (text.indexOf(PRIZE_CAL_TASK_PREFIX) !== 0) continue;
+      var payload;
+      try { payload = JSON.parse(text.slice(PRIZE_CAL_TASK_PREFIX.length)); } catch (e) { continue; }
+      if (!payload || typeof payload !== "object") continue;
+      if (String(payload.date || "").trim() !== String(due)) continue;
+      if (oneLine(payload.title, 80) === want) return t.Status === "done" ? "done" : "pending";
+    }
+    return "";
+  }
+  /* 이 버튼을 지금 막아야 하는가 — "local"(이 브라우저) / "task"(작업함) / "" */
+  function prizeCalBlocked(due, name, key) {
+    if (prizeCalDone(key || prizeCalKey(due, name))) return "local";
+    return prizeCalTaskState(due, name) ? "task" : "";
+  }
   var SSAL_SUMMARY_KEYS = [
     "total_earned", "today_earned", "naverpay_total", "referral_total",
     "pharma_points", "pharma_pending", "survey_points", "survey_joined",
@@ -6526,17 +6558,32 @@
 
   function loadSsalmeok(force) {
     if (!dashViewStart(ssal, force)) return;
-    fetchDashJson("/api/office/ssalmeok", function (j) {
+    fetchDashJson("/api/office/ssalmeok", function (j, status) {
       ssal.loading = false;
       if (j && j.ok === true) {
         ssal.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
         ssalApply(j);
       } else {
         ssal.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
-        ssal.error = "load";
+        ssal.error = ssalFailKind(status);
       }
       paintSsalmeok();
     });
+  }
+
+  /* 실패 이유 — 파일 이름만으로는 '로그인이 풀렸나 / 한도인가 / 연결인가'를 알 수 없다.
+     화면은 어느 파일(ssalmeok.json·events.json)이 왜 실패했는지 따로 적는다(Round 44). */
+  function ssalFailKind(status) {
+    if (status === 401 || status === 403) return "auth";
+    if (status === 429) return "limit";
+    if (!status) return "network";
+    return "server";
+  }
+  function ssalFailReason(kind) {
+    if (kind === "auth") return "Google 세션을 다시 확인해 주세요";
+    if (kind === "limit") return "요청이 잠시 많아 막혔어요 · 잠시 뒤 ⟳";
+    if (kind === "server") return "서버 응답 오류 · 잠시 뒤 ⟳";
+    return "연결을 확인해 주세요";
   }
 
   function ssalTileHTML(label, value, foot) {
@@ -6656,7 +6703,7 @@
      '앞으로 올' 마감 가까운 3건만 골라 보여 주고, 전체 필터·목록은 경품 카드가 맡는다. */
   function ssalPrizesHTML() {
     if (!evState.loaded && !evState.error) return '<li class="ssal-empty">경품 이벤트를 불러오는 중…</li>';
-    if (!evState.loaded) return '<li class="ssal-empty">경품 이벤트를 불러오지 못했어요</li>';
+    if (!evState.loaded) return ssalFailedHTML("events.json", evState.error);
     if (!evState.items.length) return '<li class="ssal-empty">등록된 경품 이벤트가 없습니다</li>';
     var chips = EV_STATUS_ORDER.filter(function (status) { return status !== "기타"; }).map(function (status) {
       var count = ssalAmount(evState.counts[status]);
@@ -6674,9 +6721,11 @@
       /* D-Day 캘린더 등록 — 기존 일정 등록 확인 시트(#cal-modal)를 그대로 쓰고, 누를 때만 접수한다.
          이미 접수한 마감은 버튼을 '접수됨(비활성)'으로 바꿔 중복 등록을 막는다(Round 43). */
       var calKey = prizeCalKey(due, evName);
+      var calBlocked = prizeCalBlocked(due, evName, calKey);
       var calBtn = !due ? ""
-        : prizeCalDone(calKey)
-          ? '<span class="ssal-prize-cal is-done" aria-disabled="true" title="이미 일정으로 접수했습니다">접수됨</span>'
+        : calBlocked
+          ? '<span class="ssal-prize-cal is-done" aria-disabled="true" title="' +
+            (calBlocked === "task" ? "작업함에 이미 접수된 마감입니다" : "이미 일정으로 접수했습니다") + '">접수됨</span>'
           : '<button type="button" class="ssal-prize-cal" data-prize-cal="' + esc(due) + '"' +
             ' data-prize-name="' + esc(evName) + '" data-prize-key="' + esc(calKey) + '"' +
             ' aria-label="' + esc(evName) + ' 마감을 캘린더에 등록">📅</button>';
@@ -6691,14 +6740,17 @@
   function ssalWaitingHTML() {
     return '<li class="ssal-empty">불러오는 중…</li>';
   }
-  function ssalFailedHTML() {
-    return '<li class="ssal-empty">쌀먹 현황을 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요</li>';
+  function ssalFailedHTML(file, kind) {
+    var name = file || "ssalmeok.json";
+    var label = name === "events.json" ? "경품 이벤트" : "쌀먹 현황";
+    return '<li class="ssal-empty">' + esc(label) + '(' + esc(name) + ')을 불러오지 못했어요 · ' +
+      esc(ssalFailReason(kind)) + '</li>';
   }
   /* 섹션 공통 — 아직 못 불러왔으면 '불러오는 중'이 아니라 실패를 보여 준다.
      예전에는 요약만 실패를 알고 추천코드·수익·설문·루틴 패널은 영원히 '불러오는 중…'에
-     머물렀다(Round 43). */
+     머물렀다(Round 43). 실패 문구는 어느 파일인지(ssalmeok.json)·이유까지 적는다(Round 44). */
   function ssalSectionHTML(builder) {
-    if (!ssal.loaded) return ssal.error ? ssalFailedHTML() : ssalWaitingHTML();
+    if (!ssal.loaded) return ssal.error ? ssalFailedHTML("ssalmeok.json", ssal.error) : ssalWaitingHTML();
     return builder();
   }
   function paintSsalPrizes() {
@@ -6709,7 +6761,7 @@
   function paintSsalmeok() {
     var summaryBox = document.getElementById("dash-ssal-summary");
     if (!summaryBox) return;
-    if (!ssal.loaded && ssal.error) setHTML(summaryBox, ssalFailedHTML());
+    if (!ssal.loaded && ssal.error) setHTML(summaryBox, ssalFailedHTML("ssalmeok.json", ssal.error));
     else if (!ssal.loaded) setHTML(summaryBox, ssalWaitingHTML());
     else setHTML(summaryBox, ssalSummaryHTML());
     var codesBox = document.getElementById("dash-ssal-codes");
@@ -6733,8 +6785,11 @@
     }
     dashText("dash-ssal-tag", !ssal.loaded ? "—" : ssal.surveys.length ? "설문 " + done + "/" + ssal.surveys.length : "총 " + ssalMoney(ssal.summary.total_earned));
     dashText("dash-ssal-note", !ssal.loaded
-      ? (ssal.error ? "쌀먹 현황을 불러오지 못했어요 · state 브랜치 ssalmeok.json" : "state 브랜치 ssalmeok.json · 읽기 전용")
-      : (ssal.updated ? "기준 " + shortWhen(ssal.updated) + " · " : "") + "state 브랜치 ssalmeok.json · 읽기 전용");
+      ? (ssal.error
+        ? "state 브랜치 ssalmeok.json 을 불러오지 못했어요 · " + ssalFailReason(ssal.error)
+        : "state 브랜치 ssalmeok.json · 읽기 전용")
+      : (ssal.updated ? "기준 " + shortWhen(ssal.updated) + " · " : "") + "state 브랜치 ssalmeok.json · 읽기 전용" +
+        (evState.error && !evState.loaded ? " · events.json 도 불러오지 못했어요" : ""));
   }
   (function bindSsalmeok() {
     var btn = document.getElementById("dash-ssal-refresh");
@@ -6769,8 +6824,9 @@
         var due = calBtn.getAttribute("data-prize-cal") || "";
         var name = calBtn.getAttribute("data-prize-name") || "경품";
         var calKey = calBtn.getAttribute("data-prize-key") || prizeCalKey(due, name);
-        if (prizeCalDone(calKey)) {
-          pushToast("🎁 이미 일정으로 접수한 마감입니다");
+        var calBlocked = prizeCalBlocked(due, name, calKey);
+        if (calBlocked) {
+          pushToast(calBlocked === "task" ? "🎁 작업함에 이미 접수된 마감입니다" : "🎁 이미 일정으로 접수한 마감입니다");
           paintSsalPrizes();
           return;
         }
