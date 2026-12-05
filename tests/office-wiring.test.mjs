@@ -126,13 +126,14 @@ test("Apps Script API는 JSONP·no-cors 대신 CORS fetch와 AbortController로 
   assert.match(verify, /AbortController/);
 });
 
-test("접속 PIN은 sessionStorage에만 보관되고 잠금 시 함께 지워진다", () => {
+test("접속 PIN 입력 UI 는 폐기됐다 (Round 42 — Google 세션 단일 인증)", () => {
   assert.match(html, /dataset\.reauth/);
-  assert.match(app, /var BRAIN_PIN_KEY = "jabis-office-brain-pin-v1";/);
-  assert.match(bodyOf(app, "function dropPass("), /BRAIN_PIN_KEY/);
-  assert.doesNotMatch(bodyOf(app, "function saveBrainCfg("), /localStorage\.setItem\(BRAIN_PIN_KEY/,
-    "PIN을 localStorage에 남기면 탭을 닫아도 남습니다");
-  assert.match(bodyOf(app, "function saveBrainCfg("), /sessionStorage\.setItem\(BRAIN_PIN_KEY/);
+  assert.doesNotMatch(app, /BRAIN_PIN_KEY/);
+  assert.doesNotMatch(app, /function pinFieldHTML\(/);
+  assert.doesNotMatch(app, /readPinFromForm/);
+  /* 옛 설정의 pin 키는 읽을 때 청소한다 — 남겨 두면 평문 PIN 이 저장소에 계속 남는다. */
+  assert.match(bodyOf(app, "function loadBrainCfg("), /hasOwnProperty\.call\(parsed, "pin"\)/);
+  assert.doesNotMatch(bodyOf(app, "function saveBrainCfg("), /pin/);
 });
 
 test("작업함 갱신 문구는 실제 성공 시각을 쓰고 연속 실패를 알린다 (5차 B)", () => {
@@ -262,9 +263,9 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
   assert.match(prefix, /RELAY_PREFIX/);
   const send = bodyOf(app, "function gcSendMessage(");
   assert.match(send, /var payload = gcTaskPrefix\(kind\) \+ text;/, "방 접두사가 빠지면 워커가 집지 못합니다");
-  /* 방은 `taskPostRoom` 한 곳이 정한다(Round 41) — `rule.room` 을 그대로 쓰면 키워드가 붙은
-     릴레이 지시가 `ceo` 방으로 가 1단계 워커가 집지 못했다. */
-  assert.match(send, /var room = taskPostRoom\(kind, rule\.room\)/, "방 결정을 taskPostRoom 으로 모아야 합니다");
+  /* 방은 `taskPostRoom` 한 곳이 정한다(Round 41) — 남은 방은 대표실 하나라 키워드 분기(RULES)는
+     Round 42 에서 제거하고 `ceo` 를 넘긴다. */
+  assert.match(send, /var room = taskPostRoom\(kind, "ceo"\)/, "방 결정을 taskPostRoom 으로 모아야 합니다");
   assert.match(send, /postTask\(payload, room/, "접두사를 붙인 payload 를 정해진 방으로 보내야 합니다");
   assert.match(send, /taskSendBlocked\(payload, room\)/, "연타(더블 클릭) 중복 전송을 막아야 합니다");
   assert.match(bodyOf(app, "function groupChatHTML("), /GC_TAB_ORDER\.forEach/);
@@ -315,8 +316,9 @@ test("대시보드 지시 대상 토글도 서브봇·3대장 릴레이를 고�
   assert.match(submit, /gcSendMessage\(text\)/, "자비스 대상이면 피클 대화로 접수해야 합니다");
   assert.match(submit, /gcRelaySend\(text\)/, "릴레이 대상이면 릴레이 채팅방으로 접수해야 합니다");
   assert.match(submit, /gcTab = "uwon"/, "우현 대상이면 우현 방으로 보내야 합니다");
-  const issue = bodyOf(app, "function issueCommand(");
-  assert.match(issue, /gcTaskPrefix\(kind\)/);
+  /* 지시 입구는 gcSendMessage 하나 — 가상 연출(issueCommand·dispatchCommand)은 Round 42 에서 제거됐다. */
+  assert.doesNotMatch(app, /function issueCommand\(/);
+  assert.doesNotMatch(app, /function dispatchCommand\(/);
 });
 
 test("작업함 결과물 모달은 📋 전문 복사·💾 옵시디언 업로드 버튼을 제공한다", () => {
@@ -388,23 +390,6 @@ test("작업함 읽기는 비밀번호를 URL에 싣지 않는 POST 본문 경�
   assert.match(bodyOf(app, "function postTask("), /pw: getTaskPass\(\)/);
 });
 
-test("접속 PIN은 DOM 값으로 그려지지 않고 placeholder로만 알린다 (M5)", () => {
-  for (const fn of ["function groupChatHTML("]) {
-    assert.doesNotMatch(bodyOf(app, fn), /esc\(cfg\.pin\)/, `${fn}이 PIN을 DOM 값으로 그립니다`);
-  }
-  const field = bodyOf(app, "function pinFieldHTML(");
-  assert.match(field, /value=""/, "PIN 입력란 값이 비어 있지 않습니다");
-  assert.match(field, /autocomplete="new-password"/);
-  assert.match(field, /data-pin-saved=/);
-  assert.match(field, /data-pin-clear/);
-
-  const readPin = bodyOf(app, "function readPinFromForm(");
-  assert.match(readPin, /loadBrainCfg\(\)\.pin/, "빈 입력란일 때 저장된 PIN을 유지하지 않습니다");
-  assert.match(readPin, /pinEl\.value = ""/, "저장 뒤 입력란을 비우지 않습니다");
-  const saves = (app.match(/var nextPin = readPinFromForm\(\);/g) || []).length;
-  assert.ok(saves >= 1, `연결 설정이 공통 PIN 처리를 쓰지 않습니다 (${saves}곳)`);
-});
-
 test("릴레이 4단계 이름은 모바일에서도 2×2로 모두 보인다", () => {
   const cssNow = css;
   assert.match(cssNow, /html\[data-layout="mobile"\] \.gc-agent-pipe \{ flex-wrap: wrap;/);
@@ -423,6 +408,6 @@ test("릴레이 4단계 이름은 모바일에서도 2×2로 모두 보인다", 
 test("릴레이 지시는 어느 입구에서 보내도 Room=relay 로 간다", () => {
   const fn = bodyOf(app, "function taskPostRoom(");
   assert.match(fn, /kind === "relay"\) return RELAY_ROOM/, "릴레이는 Room=relay 로 보내야 우현봇이 집습니다");
-  assert.match(bodyOf(app, "function issueCommand("), /postTask\(payload, taskPostRoom\(kind, rule\.room\)/);
+  assert.match(bodyOf(app, "function gcSendMessage("), /postTask\(payload, room/);
   assert.match(bodyOf(app, "function ktAddTodo("), /postTask\(text, taskPostRoom\(pick\.key, "ceo"\)/);
 });

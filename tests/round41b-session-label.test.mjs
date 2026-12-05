@@ -31,23 +31,20 @@ function summary(brainStatus) {
   return new Function("brainStatus", extractFn("brainStatusSummary") + "\nreturn brainStatusSummary();")(brainStatus);
 }
 
-test("세션이 필요한 서버에는 'PIN 입력'이 아니라 '다시 로그인'을 안내한다", () => {
-  const session = summary({ checked: true, ok: true, pinRequired: true, pinConfigured: false, pinValid: false });
+test("세션이 필요한 서버에는 '다시 로그인'만 안내한다 (Round 42 — PIN UI 폐기)", () => {
+  const session = summary({ checked: true, ok: true, pinRequired: true, pinValid: false });
   assert.match(session.label, /로그인 세션 필요/);
   assert.doesNotMatch(session.label, /PIN/);
 
-  const pin = summary({ checked: true, ok: true, pinRequired: true, pinConfigured: true, pinValid: false });
-  assert.match(pin.label, /접속 PIN 필요/);
-
-  assert.match(summary({ checked: true, ok: true, pinRequired: true, pinConfigured: true, pinValid: true }).label, /연결됨/);
-  assert.match(summary({ checked: false, ok: false, pinRequired: false, pinConfigured: false, pinValid: true }).label, /확인 중/);
+  assert.match(summary({ checked: true, ok: true, pinRequired: true, pinValid: true }).label, /연결됨/);
+  assert.match(summary({ checked: false, ok: false, pinRequired: false, pinValid: true }).label, /확인 중/);
 });
 
-test("status 응답의 `pin_configured` 를 함께 읽는다 — 판정 재료를 화면이 버리지 않는다", () => {
+test("status 응답의 `pin_configured` 를 화면이 다시 해석하지 않는다", () => {
   const body = extractFn("pingBrainStatus");
-  assert.ok(body.includes("pinConfigured: !!(j && j.pin_configured)"), "pin_configured 를 읽지 않습니다");
   assert.ok(body.includes("로그인 세션 필요"), "세션 안내 문구가 없습니다");
-  assert.ok(body.includes("PIN 입력 필요"));
+  assert.ok(!body.includes("PIN 입력 필요"), "폐기한 PIN 안내가 남아 있습니다");
+  assert.ok(!body.includes("pin_configured"), "PIN UI 가 없는데 pin_configured 를 읽습니다");
 });
 
 /* ── e2e — 세션 승인 판정 ───────────────────────────────────────────── */
