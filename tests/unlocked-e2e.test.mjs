@@ -1,5 +1,6 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { waitText } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -596,7 +597,7 @@ test("🎁 경품 이벤트 카드 — 필터·상태 칩·⟳ 시트 동기화 
     }));
     await unlockPage(page);
     await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
-    assert.match(await page.textContent("#dash-events-note"), /2026-12-04 09:10/, "기준 시각(시트 동기화 시각)을 보인다");
+    assert.match(await waitText(page, "#dash-events-note", /2026-12-04 09:10/), /2026-12-04 09:10/, "기준 시각(시트 동기화 시각)을 보인다");
 
     /* 담당 필터 — 전체 3건 → 오공 2건 → 전체 복귀. */
     await page.click('[data-ev-owner="오공"]');
@@ -809,7 +810,7 @@ test("대화 비우기(🧹)는 한 번 더 누를 때만 실행된다 (M6)", as
     await page.click("#b-clear-btn");
     assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), before, "첫 탭으로는 지워지면 안 됩니다");
     assert.equal(await page.textContent("#b-clear-btn"), "⚠️");
-    assert.match(await page.textContent("#toast"), /한 번 더 누르면/);
+    assert.match(await waitText(page, "#toast", /한 번 더 누르면/), /한 번 더 누르면/);
 
     await page.click("#b-clear-btn");
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("대화를 비웠습니다"));
