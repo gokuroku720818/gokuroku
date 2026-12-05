@@ -65,6 +65,12 @@ export function readAppPlaceholders(source) {
   return out;
 }
 
+/** `app.js` 의 수익 내역 한 줄 상한 — 화면이 실제로 쓰는 값(Round 51). */
+export function readAppIncomeDetailMax(source) {
+  const match = String(source || "").match(/var\s+SSAL_INCOME_DETAIL_MAX\s*=\s*(\d+)\s*;/);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
 export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   const problems = [];
   const path = join(repo, CONTRACT_REL);
@@ -153,6 +159,20 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   }
   const screen = appSource == null ? null : readAppPlaceholders(appSource);
   info.app_placeholders = screen;
+  // 수익 내역 한 줄 상한 — 화면(`SSAL_INCOME_DETAIL_MAX`)과 계약 `text_limits.daily_income.detail`
+  // 이 같은가(Round 51). 백엔드는 계약 값으로 자르므로, 화면만 작게 자르면 긴 메모가 조용히 사라진다.
+  // (다른 상한 — 목록 개수·금액 — 은 화면 표시 개수가 계약 상한보다 작을 수 있어 대조하지 않는다.)
+  const detailMax = contract?.text_limits?.daily_income?.detail;
+  const appDetailMax = appSource == null ? null : readAppIncomeDetailMax(appSource);
+  info.detail_limit = detailMax;
+  info.app_detail_limit = appDetailMax;
+  if (Number.isInteger(detailMax) && detailMax > 0) {
+    if (!Number.isInteger(appDetailMax)) {
+      problems.push("app.js 에서 SSAL_INCOME_DETAIL_MAX 를 찾지 못했습니다 — 화면 상한을 계약과 대조할 수 없습니다");
+    } else if (appDetailMax !== detailMax) {
+      problems.push(`app.js SSAL_INCOME_DETAIL_MAX(${appDetailMax}) 가 계약 text_limits.daily_income.detail(${detailMax}) 과 다릅니다`);
+    }
+  }
   if (Array.isArray(placeholders) && screen) {
     if (screen.length !== placeholders.length || screen.some((item, i) => item !== placeholders[i])) {
       problems.push(`app.js EV_DRAW_PLACEHOLDERS 가 계약과 다릅니다: ${JSON.stringify(screen)}`);

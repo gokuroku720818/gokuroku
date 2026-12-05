@@ -3672,6 +3672,12 @@
   var liveEl = $("live-log");
   var toastEl = $("toast");
   var toastTimer = null;
+  /* Round 51 — 토스트 상태 훅. 문구는 3.2초 뒤 사라지고 다른 알림이 덮으므로, e2e 가 `#toast`
+     글자를 한 번 읽어 "안 떴다"를 확인하면 타이밍·중복 알림에 흔들린다(부정 단언은 특히 위험하다 —
+     확인 전에 다른 토스트가 덮으면 통과해 버린다). 마지막·최근 토스트를 값으로 남겨 테스트가
+     "무슨 일이 있었나"를 지속 신호로 본다(화면 동작·문구는 그대로, 읽기 전용 진단만 추가). */
+  var toastState = { seq: 0, last: null, log: [] };
+  var TOAST_LOG_MAX = 5;
 
   function addLive(text, kind) {
     var li = document.createElement("li");
@@ -3682,10 +3688,21 @@
   }
 
   function pushToast(text) {
-    toastEl.textContent = text;
+    var message = String(text == null ? "" : text);
+    toastState.seq += 1;
+    toastState.last = { text: message, seq: toastState.seq, at: Date.now() };
+    toastState.log.push(toastState.last);
+    if (toastState.log.length > TOAST_LOG_MAX) toastState.log.splice(0, toastState.log.length - TOAST_LOG_MAX);
+    toastEl.textContent = message;
+    /* 상태 속성 — DOM 만 보는 e2e·디버깅이 "몇 번째·보이는 중"을 읽는다(문구가 바뀌어도 안정). */
+    toastEl.setAttribute("data-toast-seq", String(toastState.seq));
+    toastEl.setAttribute("data-toast-state", "shown");
     toastEl.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 3200);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove("show");
+      toastEl.setAttribute("data-toast-state", "hidden");
+    }, 3200);
   }
 
   function pushSessionLog(roomId, text, state) {
@@ -6480,6 +6497,10 @@
   };
   var SSAL_AMOUNT_MAX = 999999999;
   var SSAL_CODES_MAX = 20;
+  /* 수익 내역 한 줄 상한 — 계약(`contracts/ssalmeok.contract.json` `text_limits.daily_income.detail`)과
+     같은 값이어야 한다. 두 곳이 갈라지면 계약 자가 검사(`scripts/contract-selfcheck.mjs`)가 잡는다
+     (Round 51 — 200 에서 300 으로 상향, 백엔드는 300 자까지 보내는데 화면이 200 에서 잘랐다). */
+  var SSAL_INCOME_DETAIL_MAX = 300;
   var SSAL_INCOME_MAX = 12;
   var SSAL_SURVEYS_MAX = 14;
   var SSAL_ROUTINES_MAX = 12;
@@ -6596,7 +6617,7 @@
       };
     }).filter(function (row) { return row.code; });
     ssal.income = ssalRows(j && j.daily_income, 60).map(function (row) {
-      return { date: ssalDay(row.date), amount: ssalAmount(row.amount), detail: ssalText(row.detail, 200) };
+      return { date: ssalDay(row.date), amount: ssalAmount(row.amount), detail: ssalText(row.detail, SSAL_INCOME_DETAIL_MAX) };
     }).filter(function (row) { return row.date || row.detail; });
     ssal.surveys = ssalRows(j && j.surveys, 60).map(function (row) {
       return {
@@ -8298,7 +8319,20 @@
       });
     },
     /* 현황 로드 상태 — 읽기 전용 진단이라 실사용에도 남긴다(내부를 바꾸지 않는다). */
-    loadState: function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); }
+    loadState: function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); },
+    /* 토스트 상태 — 읽기 전용 진단(Round 51). e2e 는 "문구가 떠 있었나"(일시적) 대신
+       "무슨 토스트가 몇 번째로 났나"(지속)를 본다. 최근 5개까지만 돌려준다. */
+    toast: function () {
+      return Object.freeze({
+        seq: toastState.seq,
+        text: toastState.last ? toastState.last.text : "",
+        at: toastState.last ? toastState.last.at : 0,
+        visible: toastEl.classList.contains("show"),
+        recent: Object.freeze(toastState.log.map(function (t) {
+          return Object.freeze({ text: t.text, seq: t.seq });
+        }))
+      });
+    }
   };
   var dbgControls = false;
   try {
