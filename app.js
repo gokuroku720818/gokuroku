@@ -4378,7 +4378,7 @@
 
   /* ===================== 11.5 업무 서버 연결 상태 ===================== */
 
-  var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, msg: "연결 확인 중…" };
+  var brainStatus = { checked: false, ok: false, pinRequired: false, pinConfigured: false, pinValid: true, msg: "연결 확인 중…" };
   var brainCfgOpen = false;
   function normalizeBrainApi(url) {
     var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
@@ -4504,8 +4504,13 @@
           checked: true,
           ok: !!(j && j.ok),
           pinRequired: !!(j && j.pin_required),
+          /* PIN 이 설정된 서버인가 — 서버의 `pin_required` 는 '세션 또는 PIN 이 필요하다'는 뜻이라
+             (Round 41 status 정합) 그것만으로 PIN 을 안내하면 구글 로그인 서버에서 틀린 안내가 된다. */
+          pinConfigured: !!(j && j.pin_configured),
           pinValid: j ? j.pin_valid !== false : true,
-          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "PIN 입력 필요" : "업무 처리 서버 준비 완료") : "응답 이상"
+          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid)
+            ? (j.pin_configured ? "PIN 입력 필요" : "로그인 세션 필요")
+            : "업무 처리 서버 준비 완료") : "응답 이상"
         };
         if (sel && sel.type === "groupchat") gcPaint();
         if (cb) cb(true, brainStatus);
@@ -4601,7 +4606,11 @@
   function brainStatusSummary() {
     if (!brainStatus.checked) return { dot: "idle", label: "업무 서버 연결 확인 중…" };
     if (!brainStatus.ok) return { dot: "idle", label: "업무 서버 대기 중 (첫 호출 시 자동 기상)" };
-    if (brainStatus.pinRequired && !brainStatus.pinValid) return { dot: "idle", label: "접속 PIN 필요 · ⚙️ 설정에서 입력" };
+    /* 필요한 것이 PIN 인지(설정에서 입력) 로그인 세션인지(다시 로그인) 구분해 안내한다 —
+       구글 로그인만 쓰는 서버에 'PIN 입력'을 권하면 사용자는 없는 설정을 찾게 된다. */
+    if (brainStatus.pinRequired && !brainStatus.pinValid) {
+      return { dot: "idle", label: brainStatus.pinConfigured ? "접속 PIN 필요 · ⚙️ 설정에서 입력" : "로그인 세션 필요 · 다시 로그인" };
+    }
     return { dot: "", label: "업무 서버 연결됨" };
   }
 
@@ -5823,7 +5832,7 @@
           if (box) box.hidden = true;
           pushToast("✅ 업무 서버 연결 확인!");
         } else if (ok && !st.pinValid) {
-          pushToast("⚠ PIN이 일치하지 않습니다");
+          pushToast(st.pinConfigured ? "⚠ PIN이 일치하지 않습니다" : "⚠ 로그인 세션이 필요합니다 · 다시 로그인해 주세요");
         } else {
           pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
         }
