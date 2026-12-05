@@ -329,20 +329,19 @@ test("모바일 — 제어 훅은 ?e2e=1 에서만 열리고 실사용 표면에
       ready: !!window.__office && window.__office.ready === true,
       news: typeof window.__office?.news,
       loadState: typeof window.__office?.loadState,
-      stats: typeof window.__office?.stats,
+      state: typeof window.__office?.state,
       subject: typeof window.__office?.subject
     }));
-    assert.deepEqual(plainSurface, { ready: true, news: "function", loadState: "function", stats: "undefined", subject: "undefined" });
+    assert.deepEqual(plainSurface, { ready: true, news: "function", loadState: "function", state: "undefined", subject: "undefined" });
 
     const e2e = await context.newPage();
     e2e.on("pageerror", error => errors.push(error.message));
     await openOffice(e2e, url);
     const e2eSurface = await e2e.evaluate(() => ({
-      stats: typeof window.__office?.stats,
       subject: typeof window.__office?.subject,
       state: typeof window.__office?.state
     }));
-    assert.deepEqual(e2eSurface, { stats: "function", subject: "function", state: "function" });
+    assert.deepEqual(e2eSurface, { subject: "function", state: "function" });
 
     const overflow = await e2e.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);

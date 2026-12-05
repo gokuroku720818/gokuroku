@@ -288,12 +288,12 @@ test("모바일 — 헬퍼로 열면 제어 훅이 열리고, 실사용 주소�
     const e2e = await context.newPage();
     e2e.on("pageerror", (error) => errors.push(error.message));
     await openOffice(e2e, url);
-    assert.equal(await e2e.evaluate(() => typeof window.__office?.stats), "function");
+    assert.equal(await e2e.evaluate(() => typeof window.__office?.state), "function");
 
     const plain = await context.newPage();
     plain.on("pageerror", (error) => errors.push(error.message));
     await openOffice(plain, url, { e2e: false });
-    assert.equal(await plain.evaluate(() => typeof window.__office?.stats), "undefined");
+    assert.equal(await plain.evaluate(() => typeof window.__office?.state), "undefined");
     assert.equal(await plain.evaluate(() => typeof window.__office?.news), "function", "읽기 진단은 남는다");
 
     const overflow = await e2e.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
