@@ -721,10 +721,7 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
     try {
       await unlockPage(page);
 
-      const canvasBox = await page.locator("#office").boundingBox();
-      assert.ok(canvasBox && canvasBox.width <= 2 && canvasBox.height <= 2,
-        "내부 캔버스는 렌더러 호환용으로만 남고 화면에는 맵이 노출되지 않아야 합니다");
-      assert.ok(await page.locator("#stage").count() === 1);
+      assert.equal(await page.locator("#office, #stage").count(), 0, "폐기된 캔버스 스테이지가 남아 있습니다");
       assert.equal(await page.locator('[data-screen="chat"]').count(), 1);
       assert.equal(await page.locator('[data-screen="news"]').count(), 1);
 
@@ -748,28 +745,16 @@ test("unlocked office decrypts fixture status, renders canvas, and opens panels 
   }
 });
 
-test("화면 밖 스테이지에서는 캔버스 루프가 돌지 않고, 다시 보이면 재개된다", async () => {
+test("캔버스 스테이지 없이 잠금 해제 화면이 뜨고 렌더 루프 흔적이 남지 않는다", async () => {
   const { context, page, errors } = await openContext();
   try {
-    const lockedStats = await page.evaluate(() => window.__office.stats());
-    assert.equal(lockedStats.animating, false);
-
     await unlockPage(page);
-    /* 맵이 1×1로 숨겨진 지금 UI에서는 잠금 해제 뒤에도 프레임을 그리지 않는다. */
     await page.waitForTimeout(300);
-    const hiddenStats = await page.evaluate(() => window.__office.stats());
-    const hiddenBox = await page.locator("#stage").boundingBox();
-    assert.ok(hiddenBox && hiddenBox.width <= 2 && hiddenBox.height <= 2, "스테이지는 화면 밖 1×1이어야 합니다");
-    assert.equal(hiddenStats.animating, false, "숨겨진 스테이지는 렌더 루프를 돌리지 않아야 합니다");
-    assert.equal(hiddenStats.frames, 0, "숨겨진 스테이지에서 프레임이 그려졌습니다");
-
-    /* 스테이지가 화면에 보이는 상태가 되면(크기 변화) 루프가 살아난다. */
-    await page.addStyleTag({
-      content: ".stage.legacy-render-host { position: fixed !important; left: 0 !important; top: 0 !important; flex: 0 0 auto !important; width: 320px !important; height: 220px !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; opacity: 1 !important; }"
-    });
-    await page.waitForFunction(() => window.__office.stats().frames > 0, null, { timeout: 5000 });
-    const visibleStats = await page.evaluate(() => window.__office.stats());
-    assert.equal(visibleStats.animating, true, "보이는 스테이지에서는 렌더 루프가 돌아야 합니다");
+    assert.equal(await page.locator("#stage").count(), 0, "숨은 캔버스 스테이지가 남아 있습니다");
+    assert.equal(await page.locator("canvas#office").count(), 0, "폐기된 캔버스가 남아 있습니다");
+    const state = await page.evaluate(() => window.__office.state());
+    assert.ok(Array.isArray(state) && state.length >= 1, "패널이 쓰는 비서 명부는 남아야 합니다");
+    assert.equal(typeof state[0].bubble, "string");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

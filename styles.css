@@ -157,25 +157,6 @@ html[data-theme="light"] .tool:hover { background: #e2eaf6; }
   position: relative;
 }
 
-.stage {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: #070b12;
-  border: 1px solid #1b2635;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(120, 180, 255, .05);
-}
-.stage::after {
-  content: "";
-  position: absolute; inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  box-shadow: inset 0 0 80px rgba(0, 0, 0, .55);
-}
-canvas#office { display: block; width: 100%; height: 100%; }
-
 .live {
   position: absolute; left: 22px; bottom: 20px;
   margin: 0; padding: 0; list-style: none;
@@ -487,7 +468,6 @@ html[data-layout="mobile"] .tool { width: 30px; height: 30px; font-size: 13px; b
   html[data-layout="mobile"] .badge { order: 2; margin-left: auto; }
   html[data-layout="mobile"] .tools { order: 3; flex: 1 1 100%; justify-content: flex-end; }}
 html[data-layout="mobile"] .stage-wrap { padding: 6px; gap: 0; flex-direction: column; }
-html[data-layout="mobile"] .stage { flex: 0 0 auto; aspect-ratio: 3 / 2; }
 html[data-layout="mobile"] .cmd { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
 html[data-layout="mobile"] .cmd-form input { font-size: 12.5px; }
 html[data-layout="mobile"] .chip { font-size: 10.5px; padding: 4px 9px; }
@@ -1101,12 +1081,6 @@ html[data-view="dash"] .stage-wrap {
 html[data-view="dash"] .live { display: none; }
 /* U-7 — 뉴스 화면에는 기사 목록만 보이게 하고 하단 라이브 로그는 감춘다 */
 html[data-view="news"] .live { display: none; }
-html[data-view="dash"] .stage {
-  flex: 0 0 132px;
-  min-height: 132px;
-  max-width: none;
-}
-.stage.expanded { flex: 1 1 auto; min-height: 0; }
 #home-return-btn {
   pointer-events: auto;
   cursor: pointer;
@@ -1491,13 +1465,6 @@ html[data-theme="light"] .brief-day.is-on { background: #eaf5ff; }
 html[data-layout="mobile"] .work-home.dash { padding: 11px; gap: 10px; }
 html[data-layout="mobile"] .dash-head { align-items: flex-start; }
 html[data-layout="mobile"] .dash-title h1 { font-size: 18px; }
-html[data-layout="mobile"][data-view="dash"] .stage {
-  flex: 0 0 124px;
-  min-height: 124px;
-  aspect-ratio: auto;
-}
-html[data-layout="mobile"][data-view="map"] .stage { flex: 0 0 auto; }
-
 /* 비서실 연쇄 숙의 단톡방 & 최종 결재판 */
 
 /* Google Sheets 뉴스브리핑 */
@@ -1622,27 +1589,6 @@ html[data-view="chat"] .cmd,html[data-view="chat"] .mstatus{display:none!importa
 html[data-view="kakao"] .cmd,html[data-view="kakao"] .mstatus{display:none!important}
 html[data-view="chat"] .backdrop{display:none!important}
 html[data-view="kakao"] .backdrop{display:none!important}@media(max-width:600px){.office-nav{padding:7px 8px 0}.office-nav button{flex:1;padding:10px 5px;font-size:11px}html[data-view="chat"] .panel{inset:var(--chrome-h,106px) 6px 6px}html[data-view="kakao"] .panel{inset:var(--chrome-h,106px) 6px 6px}}
-
-/* 화면 분리 UI의 내부 렌더러 호스트: 앱의 기존 캔버스 루프만 유지하고 맵은 노출하지 않는다. */
-.stage.legacy-render-host {
-  position: fixed !important;
-  left: -10px !important;
-  top: -10px !important;
-  width: 1px !important;
-  height: 1px !important;
-  min-width: 1px !important;
-  min-height: 1px !important;
-  max-width: 1px !important;
-  max-height: 1px !important;
-  flex: 0 0 1px !important;
-  overflow: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  border: 0 !important;
-  box-shadow: none !important;
-}
-.stage.legacy-render-host::after { display: none !important; }
-.stage.legacy-render-host #office { width: 1px !important; height: 1px !important; }
 
 /* =========================================================
    지시 대상 토글 · 🩷 우현피클 작업함 (2026-12-02)

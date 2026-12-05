@@ -93,16 +93,12 @@ test("브레인 서버 기본 주소는 app.js·index.html이 같고 옛 주소�
     "싱가포르 시절 주소가 옛 주소 목록에 있어야 저장된 설정이 새 주소로 이관됩니다");
 });
 
-test("캐릭터 아바타 그리기 코드는 제거됐다(프레임마다 그라디언트를 쌓던 위험도 함께 사라짐)", () => {
+test("캔버스 캐릭터·장면 그리기 코드는 모두 제거됐다 (Round 42)", () => {
   assert.doesNotMatch(app, /function drawAvatar3D\(/);
-  assert.match(app, /function addStops\(/);
-});
-
-test("render는 매 프레임 getBoundingClientRect를 호출하지 않고 잠금·숨김 시 루프를 멈춘다", () => {
-  const renderBody = bodyOf(app, "function render(");
-  assert.doesNotMatch(renderBody, /getBoundingClientRect\(/);
-  assert.match(app, /function shouldAnimate\(/);
-  assert.match(app, /function ensureLoop\(/);
+  assert.doesNotMatch(app, /function addStops\(/);
+  assert.doesNotMatch(app, /function render\(/);
+  assert.doesNotMatch(app, /function updateFx\(/);
+  assert.doesNotMatch(app, /requestAnimationFrame/);
 });
 
 test("피클 대화 패널은 부분 갱신(gcPaint)으로 입력 중 초안을 지킨다", () => {

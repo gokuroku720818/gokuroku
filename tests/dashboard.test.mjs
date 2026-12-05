@@ -60,8 +60,9 @@ test("기본 화면은 대시보드이며 대화·뉴스는 독립 화면으로 
   assert.match(html, /<html[^>]*data-view="dash"/);
   assert.match(app, /function showScreen\(name\)/);
   assert.match(app, /root\.dataset\.view=name==="chat"\?"chat":name==="news"\?"news":"dash"/);
-  assert.match(html, /class="stage legacy-render-host"[^>]*id="stage"/);
-  assert.match(css, /\.stage\.legacy-render-host\s*\{/);
+  /* Round 42 — 숨은 1×1 캔버스 스테이지는 폐기 잔재라 마크업·CSS 모두 사라졌다. */
+  assert.doesNotMatch(html, /id="stage"/);
+  assert.doesNotMatch(css, /legacy-render-host/);
   assert.match(css, /html\[data-view="chat"\] #work-home/);
   assert.match(css, /html\[data-view="news"\] #dash-news/);
   assert.doesNotMatch(html, /id="(?:dash-map-btn|home-map-btn|home-return-btn)"/);
@@ -82,9 +83,9 @@ test("대시보드에 넣는 값은 모두 esc로 이스케이프한다", () => 
 test("대시보드 스타일은 styles.css가 담당하고 인라인 중복 규칙을 두지 않는다", () => {
   assert.match(css, /\.dash-kpis\s*\{/);
   assert.match(css, /\.dash-todo\s*\{/);
-  assert.match(css, /html\[data-view="dash"\] \.stage\s*\{/);
   assert.doesNotMatch(html, /\.work-home-flow\{/);
   assert.doesNotMatch(html, /\.stage\{flex:0 0 190px/);
+  assert.doesNotMatch(css, /html\[data-view="dash"\] \.stage\s*\{/);
 });
 
 test("index.html에는 인라인 <style> 블록이 없고, 피클 대화 카드 규칙은 styles.css에 있다 (M8)", () => {

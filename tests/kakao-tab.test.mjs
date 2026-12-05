@@ -255,7 +255,8 @@ test("카톡 폴링은 화면 생명주기를 따르고 겹친 요청을 한 벌
 
 test("작업함·상태 타이머는 한 벌만 살고, 응답·배지 문구 헬퍼는 한 곳에 모인다", () => {
   assert.match(app, /if \(taskPollTimer\) return;/, "작업함 폴링은 한 벌만");
-  assert.match(app, /if \(statusTickerTimer\) return;/, "상태 시계도 한 벌만");
+  /* Round 42 — 캔버스 루프를 대신하던 상태 시계(startStatusTicker)는 렌더러와 함께 제거됐다. */
+  assert.doesNotMatch(app, /statusTickerTimer/);
   assert.match(app, /if \(reconnectBound\) return;/, "visibilitychange·online 리스너는 한 번만 겁니다");
 
   /* 시트 응답 파싱: 같은 필드 목록을 두 함수가 베껴 쓰지 않는다 */

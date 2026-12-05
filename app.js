@@ -171,7 +171,7 @@
   var officeStarted = false;
   /* 화면을 옮겨 다녀도 폴링·시계가 겹쳐 돌지 않도록 타이머 id 를 한 곳에 둔다.
      startOffice 가 두 번 불려도(Google 재인증 등) 타이머·리스너는 한 벌만 산다. */
-  var taskPollTimer = 0, statusTickerTimer = 0, reconnectBound = false;
+  var taskPollTimer = 0, reconnectBound = false;
 
   /* 비밀번호와 복호화된 현황은 브라우저 재시작 이후 남지 않도록 탭 세션에만 보관한다.
      기존 localStorage 비밀번호는 최초 실행 시 sessionStorage로 1회 이전 후 제거한다. */
@@ -224,49 +224,14 @@
     if (text) { lockErr.textContent = text; lockErr.hidden = false; } else { lockErr.textContent = ""; lockErr.hidden = true; }
   }
 
-  var stageBox = { w: 160, h: 160 };
-  var stageVisible = false;
-  var stageGlow = null;
-  var stageGlowKey = "";
-  var rafId = 0;
-  var frameSeq = 0;
-  var last = nowMs();
-
-  function measureStage() {
-    var el = $("stage");
-    if (!el) return;
-    var r = el.getBoundingClientRect();
-    stageBox.w = Math.max(160, Math.floor(r.width));
-    stageBox.h = Math.max(160, Math.floor(r.height));
-    /* 화면에 실제로 보이는 크기인지 여기서 한 번만 재고, 프레임마다 레이아웃을 읽지 않는다.
-       지금은 맵이 화면 밖 1×1(styles.css .legacy-render-host)로 숨겨져 있어 여기서 꺼진다. */
-    stageVisible = r.width > 2 && r.height > 2;
-    /* 스테이지가 다시 보이면 렌더 루프를 재개한다 */
-    ensureLoop();
-  }
-  function shouldAnimate() {
-    if (document.hidden) return false;
-    if (document.documentElement.classList.contains("locked")) return false;
-    return stageVisible;
-  }
-  function ensureLoop() {
-    if (rafId || !shouldAnimate()) return;
-    last = nowMs();
-    rafId = requestAnimationFrame(frame);
-  }
-  document.addEventListener("visibilitychange", ensureLoop);
-
   function showLock(text) {
     document.documentElement.classList.add("locked");
-    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     lockMessage(text || "");
   }
 
   function hideLock() {
     document.documentElement.classList.remove("locked");
     lockMessage("");
-    measureStage();
-    ensureLoop();
   }
 
   function fetchTasksJson(url, options, done) {
@@ -868,328 +833,9 @@
     goSeat(ch, pick(ch.bubbles), 12000 + Math.random() * 9000);
   }
 
-  /* ===================== 5. 캐릭터 (3D 벡터 렌더) ===================== */
-
-  /* 캐릭터는 16px 도트 대신 '논리 좌표 위의 곡선·그라디언트'로 그린다.
-     캔버스 변환(화면배율 × DPR) 위에서 그려지므로 어떤 해상도에서도 안 깨진다. */
-  var animT = 0;
-  var _rgbCache = {};
-
-  function rgbOf(hex) {
-    var key = String(hex || "#888888");
-    if (_rgbCache[key]) return _rgbCache[key];
-    var h = key.replace("#", "");
-    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
-    var n = parseInt(h, 16);
-    if (isNaN(n)) n = 0x888888;
-    var o = { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
-    _rgbCache[key] = o;
-    return o;
-  }
-  function mixHex(a, b, t) {
-    var A = rgbOf(a), B = rgbOf(b);
-    return "rgb(" + Math.round(A.r + (B.r - A.r) * t) + "," +
-      Math.round(A.g + (B.g - A.g) * t) + "," +
-      Math.round(A.b + (B.b - A.b) * t) + ")";
-  }
-  function lightC(c, t) { return mixHex(c, "#ffffff", t); }
-  function darkC(c, t) { return mixHex(c, "#060a12", t); }
-  function rgbaC(c, a) { var o = rgbOf(c); return "rgba(" + o.r + "," + o.g + "," + o.b + "," + a + ")"; }
-
-  /* 부드러운 원형 그라디언트 (타원은 스케일로) */
-  function addStops(gr, list) {
-    for (var i = 0; i < list.length; i += 2) gr.addColorStop(list[i], list[i + 1]);
-    return gr;
-  }
-  function cachedGrad(g, key, make) {
-    if (!_gradCache) return make();
-    var m = _gradCache.get(g);
-    if (!m) { m = {}; _gradCache.set(g, m); }
-    var v = m[key];
-    if (!v) { v = make(); m[key] = v; }
-    return v;
-  }
-
-  /* 머리 실루엣 — 위가 살짝 좁고 턱이 둥근 타원 */
-  function headShape(g, hy, rx, ry) {
-    g.beginPath();
-    g.moveTo(0, hy - ry);
-    g.bezierCurveTo(rx * 0.60, hy - ry, rx, hy - ry * 0.55, rx, hy + ry * 0.06);
-    g.bezierCurveTo(rx, hy + ry * 0.62, rx * 0.55, hy + ry, 0, hy + ry);
-    g.bezierCurveTo(-rx * 0.55, hy + ry, -rx, hy + ry * 0.62, -rx, hy + ry * 0.06);
-    g.bezierCurveTo(-rx, hy - ry * 0.55, -rx * 0.60, hy - ry, 0, hy - ry);
-    g.closePath();
-  }
-
-  function star4(g, x, y, r) {
-    g.beginPath();
-    g.moveTo(x, y - r);
-    g.quadraticCurveTo(x + r * 0.16, y - r * 0.16, x + r, y);
-    g.quadraticCurveTo(x + r * 0.16, y + r * 0.16, x, y + r);
-    g.quadraticCurveTo(x - r * 0.16, y + r * 0.16, x - r, y);
-    g.quadraticCurveTo(x - r * 0.16, y - r * 0.16, x, y - r);
-    g.closePath();
-  }
-
-  function heartPath(g, x, y, s) {
-    g.beginPath();
-    g.moveTo(x, y + s * 0.92);
-    g.bezierCurveTo(x - s * 1.55, y - s * 0.22, x - s * 0.58, y - s * 1.2, x, y - s * 0.34);
-    g.bezierCurveTo(x + s * 0.58, y - s * 1.2, x + s * 1.55, y - s * 0.22, x, y + s * 0.92);
-    g.closePath();
-  }
-
-  /* 캐릭터 상태 → 렌더 옵션 */
-  /* ===================== 5-b. 이펙트 (반짝이·하트·전구·펄스) ===================== */
-
-  var fxList = [];
-  var pulseList = [];
-  var FX_MAX = 60;
-  var dbgSpawn = { fx: 0, pulse: 0, poke: 0 };
-
-  function spawnFx(x, y, kind, n, color) {
-    dbgSpawn.fx++;
-    var count = n || 1;
-    var list = ["sparkle", "heart", "bulb"];
-    for (var i = 0; i < count; i++) {
-      if (fxList.length >= FX_MAX) fxList.shift();
-      var ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.5;
-      var spd = 9 + Math.random() * 12;
-      fxList.push({
-        x: x + (Math.random() - 0.5) * 8,
-        y: y + (Math.random() - 0.5) * 4,
-        vx: Math.cos(ang) * spd * 0.5,
-        vy: Math.sin(ang) * spd * 0.5,
-        age: 0,
-        life: 0.75 + Math.random() * 0.5,
-        kind: kind || list[Math.floor(Math.random() * list.length)],
-        color: color || "#ffe9a8",
-        size: 1.1 + Math.random() * 0.9
-      });
-    }
-  }
-
-  function spawnPulse(x, y, color, big, delay) {
-    dbgSpawn.pulse++;
-    if (pulseList.length > 8) pulseList.shift();
-    pulseList.push({
-      x: x, y: y, age: -(delay || 0), life: big ? 2.2 : 1.4,
-      color: color || "#8fd3ff", max: big ? 30 : 19
-    });
-  }
-
-  /* 클릭하면 잔물결이 세 번 퍼진다 */
-  function ripple(x, y, color, big) {
-    spawnPulse(x, y, color, big, 0);
-    spawnPulse(x, y, color, big, 0.5);
-    spawnPulse(x, y, color, big, 1.0);
-  }
-
-  function updateFx(dt) {
-    for (var i = fxList.length - 1; i >= 0; i--) {
-      var f = fxList[i];
-      f.age += dt;
-      f.x += f.vx * dt;
-      f.y += f.vy * dt;
-      f.vy -= 6 * dt;
-      if (f.age >= f.life) fxList.splice(i, 1);
-    }
-    for (var j = pulseList.length - 1; j >= 0; j--) {
-      var p = pulseList[j];
-      p.age += dt;
-      if (p.age >= p.life) pulseList.splice(j, 1);
-    }
-  }
-
-  function drawFx(g) {
-    for (var i = 0; i < pulseList.length; i++) {
-      var p = pulseList[i];
-      if (p.age < 0) continue;
-      var k = p.age / p.life;
-      var r = 4 + k * p.max;
-      g.save();
-      g.globalAlpha = (1 - k) * 0.55;
-      g.strokeStyle = p.color;
-      g.lineWidth = 1.6 * (1 - k * 0.6);
-      g.beginPath();
-      g.ellipse(p.x, p.y + 1, r, r * 0.4, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.restore();
-    }
-    for (var j = 0; j < fxList.length; j++) {
-      var f = fxList[j];
-      var k2 = f.age / f.life;
-      var a = k2 < 0.2 ? k2 / 0.2 : 1 - (k2 - 0.2) / 0.8;
-      g.save();
-      g.globalAlpha = Math.max(0, a) * 0.95;
-      g.fillStyle = f.color;
-      if (f.kind === "heart") {
-        heartPath(g, f.x, f.y, f.size * 1.25);
-        g.fill();
-      } else if (f.kind === "bulb") {
-        g.beginPath(); g.arc(f.x, f.y - f.size, f.size * 0.85, 0, Math.PI * 2); g.fill();
-        g.fillRect(f.x - f.size * 0.3, f.y - f.size * 0.35, f.size * 0.6, f.size * 0.6);
-      } else {
-        star4(g, f.x, f.y, f.size * 1.5);
-        g.fill();
-      }
-      g.restore();
-    }
-  }
-
-  /* ===================== 6. 렌더 ===================== */
-
-  var canvas = $("office");
-  var stage = $("stage");
-  var ctx = canvas.getContext("2d");
-  var view = { s: 1, ox: 0, oy: 0, w: 576, h: 384 };
-  var hoverRoom = null, hoverChar = null;
+  /* 화면 상태 — 캔버스 렌더러와 같은 자리에 있던 선언만 남긴다. */
   var sel = null;
   var isMobile = document.documentElement.dataset.layout === "mobile";
-
-  function roundRect(g, x, y, w, h, r) {
-    var rr = Math.min(r, w / 2, h / 2);
-    g.beginPath();
-    g.moveTo(x + rr, y);
-    g.lineTo(x + w - rr, y);
-    g.quadraticCurveTo(x + w, y, x + w, y + rr);
-    g.lineTo(x + w, y + h - rr);
-    g.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-    g.lineTo(x + rr, y + h);
-    g.quadraticCurveTo(x, y + h, x, y + h - rr);
-    g.lineTo(x, y + rr);
-    g.quadraticCurveTo(x, y, x + rr, y);
-    g.closePath();
-  }
-
-  function drawRoomOutline(g, id, color, strong) {
-    var m = MAP[id];
-    var x = m.cols[0] * TILE, y = m.rows[0] * TILE;
-    var w = (m.cols[1] - m.cols[0] + 1) * TILE, h = (m.rows[1] - m.rows[0] + 1) * TILE;
-    g.save();
-    g.lineWidth = (strong ? 2 : 1) / view.s;
-    g.strokeStyle = color;
-    if (!strong) g.setLineDash([4 / view.s, 4 / view.s]);
-    g.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    g.restore();
-  }
-
-  var labelRects = [];
-
-  function measureRoomLabels() {
-    var keys = Object.keys(MAP);
-    var fontPx = isMobile ? 10 : 11;
-    labelRects = [];
-    ctx.font = "800 " + fontPx + "px " + '"Pretendard", system-ui, -apple-system, "Malgun Gothic", sans-serif';
-    for (var i = 0; i < keys.length; i++) {
-      var m = MAP[keys[i]];
-      var label = m.name;
-      var tw = ctx.measureText(label).width;
-      labelRects.push({
-        x: view.ox + m.cols[0] * TILE * view.s + 5,
-        y: view.oy + m.rows[0] * TILE * view.s + 5,
-        w: tw + 18,
-        h: fontPx + 9,
-        label: label,
-        color: m.accent
-      });
-    }
-  }
-
-  function drawRoomLabels() {
-    for (var i = 0; i < labelRects.length; i++) {
-      var r = labelRects[i];
-      ctx.fillStyle = "rgba(7,12,20,.66)";
-      roundRect(ctx, r.x, r.y, r.w, r.h, 4); ctx.fill();
-      ctx.fillStyle = r.color;
-      ctx.fillRect(r.x + 4, r.y + 4, 2, r.h - 8);
-      ctx.fillStyle = "#dce9f8";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText(r.label, r.x + 10, r.y + r.h / 2 + 0.5);
-    }
-  }
-
-  function overlapsLabel(bx, by, bw, bh) {
-    for (var i = 0; i < labelRects.length; i++) {
-      var r = labelRects[i];
-      if (bx < r.x + r.w + 2 && bx + bw > r.x - 2 && by < r.y + r.h + 2 && by + bh > r.y - 2) return true;
-    }
-    return false;
-  }
-
-  var dotPattern = null;
-  function bgPattern() {
-    if (dotPattern) return dotPattern;
-    var c = document.createElement("canvas");
-    c.width = 24; c.height = 24;
-    var g = c.getContext("2d");
-    g.fillStyle = "rgba(120,175,235,.05)";
-    g.fillRect(0, 0, 1, 1);
-    g.fillRect(12, 12, 1, 1);
-    dotPattern = ctx.createPattern(c, "repeat");
-    return dotPattern;
-  }
-
-  function render(tSec, dt) {
-    var w = stageBox.w;
-    var h = stageBox.h;
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
-    if (canvas.width !== bw || canvas.height !== bh) {
-      canvas.width = bw;
-      canvas.height = bh;
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#070c13";
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = bgPattern();
-    ctx.fillRect(0, 0, w, h);
-
-    var s = Math.min(w / SCENE_W, h / SCENE_H);
-    var ox = Math.round((w - SCENE_W * s) / 2);
-    var oy = Math.round((h - SCENE_H * s) / 2);
-    view.s = s; view.ox = ox; view.oy = oy; view.w = w; view.h = h;
-
-    var gk = w + "x" + h;
-    if (!stageGlow || stageGlowKey !== gk) {
-      var grd = ctx.createRadialGradient(
-        ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, 40,
-        ox + (SCENE_W * s) / 2, oy + (SCENE_H * s) / 2, Math.max(w, h) * 0.62
-      );
-      grd.addColorStop(0, "rgba(70,125,190,.16)");
-      grd.addColorStop(1, "rgba(6,10,16,0)");
-      stageGlow = grd;
-      stageGlowKey = gk;
-    }
-    ctx.fillStyle = stageGlow;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.scale(s, s);
-    /* 바탕은 픽셀 그대로 (도트 감성 유지) */
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(sceneCanvas, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-
-    if (sel && sel.type === "room") drawRoomOutline(ctx, sel.id, MAP[sel.id].accent, true);
-    if (hoverRoom && (!sel || sel.type !== "room" || sel.id !== hoverRoom)) {
-      drawRoomOutline(ctx, hoverRoom, "rgba(220,235,255,.22)", false);
-    }
-
-    /* 반짝이·하트·펄스 */
-    drawFx(ctx);
-    ctx.restore();
-
-    /* 장면 테두리 */
-    ctx.strokeStyle = "rgba(140,190,255,.10)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(ox - 1, oy - 1, SCENE_W * s + 2, SCENE_H * s + 2);
-
-    drawRoomLabels();
-  }
 
   /* ===================== 7. 상태 · 데이터 ===================== */
 
@@ -4183,9 +3829,7 @@
     if(name==="chat"){openPanel({type:"groupchat",id:"groupchat"});var gi=document.getElementById("gc-input");if(gi)setTimeout(function(){gi.focus();},30);else if(input)input.focus();}
     else if(name==="kakao"){if(!(sel&&sel.type==="kakao"))openPanel({type:"kakao",id:"kakao"});ktOpen();}
     else if(!panel.hidden||panel.classList.contains("open"))closePanel();
-    if(stage)stage.classList.remove("expanded");
     if(workHome)workHome.hidden=name!=="dashboard";
-    measureStage();
   }
   if(homeWorkBtn)homeWorkBtn.addEventListener("click",function(){showScreen("chat");});
   if(homeNewsBtn)homeNewsBtn.addEventListener("click",function(){showScreen("news");});
@@ -4263,21 +3907,6 @@
       el.appendChild(box);
     }
     if (keepTop) el.scrollTop = keepTop;
-  }
-
-  var lastMStatus = 0;
-  function updateMobileStatus(tSec) {
-    if (!isMobile) return;
-    var n = nowMs();
-    if (n - lastMStatus < 600) return;
-    lastMStatus = n;
-    var el = $("mstatus");
-    if (!el) return;
-    for (var i = 0; i < chars.length; i++) {
-      var ch = chars[i];
-      var s = el.querySelector('[data-b="' + ch.id + '"]');
-      if (s) s.textContent = bubbleText(ch, tSec);
-    }
   }
 
   /* ===================== 10. 라이브 로그 · 토스트 ===================== */
@@ -6138,72 +5767,6 @@
     chipsEl.appendChild(b);
   });
 
-  /* 캔버스 좌표 변환 · 터치 */
-  function toScene(ev) {
-    var rect = canvas.getBoundingClientRect();
-    var x = (ev.clientX - rect.left - view.ox) / view.s;
-    var y = (ev.clientY - rect.top - view.oy) / view.s;
-    return { x: x, y: y };
-  }
-
-  function hitTest(x, y) {
-    var best = null, bestD = 1e9;
-    for (var i = 0; i < chars.length; i++) {
-      var c = chars[i];
-      var dx = Math.abs(x - c.x);
-      var dy = y - c.y;
-      if (dx < 11.5 && dy > -29 && dy < 7) {
-        var d = dx + Math.abs(dy);
-        if (d < bestD) { bestD = d; best = { type: "agent", id: c.id }; }
-      }
-    }
-    if (best) return best;
-    for (var k in MAP) {
-      var m = MAP[k];
-      var x0 = m.cols[0] * TILE, x1 = (m.cols[1] + 1) * TILE;
-      var y0 = m.rows[0] * TILE, y1 = (m.rows[1] + 1) * TILE;
-      if (x >= x0 && x < x1 && y >= y0 && y < y1) return { type: "room", id: k };
-    }
-    return null;
-  }
-
-  canvas.addEventListener("pointermove", function (ev) {
-    var p = toScene(ev);
-    var h = hitTest(p.x, p.y);
-    hoverChar = h && h.type === "agent" ? h.id : null;
-    hoverRoom = h && h.type === "room" ? h.id : null;
-    canvas.style.cursor = h ? "pointer" : "default";
-  });
-  canvas.addEventListener("pointerleave", function () {
-    hoverChar = null; hoverRoom = null;
-  });
-  /* 클릭하면 캐릭터가 깡충 뛰며 손을 흔들고, 바닥에 펄스 링이 퍼진다 */
-  function pokeChar(ch) {
-    if (!ch) return;
-    dbgSpawn.poke++;
-    var now = nowMs();
-    ch.hopStart = now;
-    ch.hopUntil = now + 470;
-    var col = ch.pal.accent || ch.pal.hair;
-    ripple(ch.x, ch.y - 0.5, col, true);
-    spawnFx(ch.x, ch.y - 22, "sparkle", 5, col);
-  }
-
-  canvas.addEventListener("click", function (ev) {
-    var p = toScene(ev);
-    var h = hitTest(p.x, p.y);
-    if (!h) return;
-    blip(h.type === "agent" ? 700 : 560, 0.05);
-    if (h.type === "agent") {
-      pokeChar(charById(h.id));
-    } else if (h.type === "room") {
-      var rc = (MAP[h.id] && MAP[h.id].accent) || "#8fd3ff";
-      ripple(p.x, p.y, rc, true);
-      spawnFx(p.x, p.y - 3, "sparkle", 4, rc);
-    }
-    openPanel(h);
-  });
-
   /* 레이아웃 재계산 */
   function applyLayout() {
     var q = null;
@@ -6226,7 +5789,6 @@
       /* 사용자가 닫아 둔 패널을 창 크기 변경만으로 다시 열지 않는다(M7).
          패널 표시는 openPanel이 열 때만 맡는다. */
     }
-    measureStage();
   }
   var RESIZE_DEBOUNCE_MS = 150, resizeTimer = 0;
   /* U-1·U-3 — 실제 레이아웃 높이를 재서 CSS 변수로 넘긴다.
@@ -6262,9 +5824,6 @@
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { resizeTimer = 0; applyLayout(); }, RESIZE_DEBOUNCE_MS);
   });
-  if (typeof ResizeObserver === "function" && stage) {
-    new ResizeObserver(measureStage).observe(stage);
-  }
 
   /* ===================== 13. 데이터 반영 · 부팅 ===================== */
 
@@ -8684,55 +8243,6 @@
     if (isMobile) buildMobileStatus();
   }
 
-  function frame(ts) {
-    rafId = 0;
-    if (!shouldAnimate()) return;
-    frameSeq++;
-    var t = ts || nowMs();
-    var dt = Math.min(0.06, Math.max(0.001, (t - last) / 1000));
-    last = t;
-    var tSec = t / 1000;
-
-    /* 캐릭터 갱신 */
-    for (var i = 0; i < chars.length; i++) {
-      var ch = chars[i];
-      if (nowMs() >= ch.nextThink) routine(ch);
-    }
-
-    animT = tSec;
-    updateFx(dt);
-    render(tSec, dt);
-    updateMobileStatus(tSec);
-    refreshPanelStateText(tSec);
-
-    if (shouldAnimate()) rafId = requestAnimationFrame(frame);
-  }
-
-  /* 지금 열려 있는 패널의 상태 문구만 다시 쓴다 — 패널 전체를 다시 그리지 않는다. */
-  function refreshPanelStateText(tSec) {
-    var st = document.querySelector(".p-state");
-    if (!st || !sel) return;
-    var chip = sel.type === "agent" ? charById(sel.id) : (function () {
-      for (var j = 0; j < chars.length; j++) if (chars[j].room === sel.id) return chars[j];
-      return null;
-    })();
-    if (!chip) return;
-    var txt = bubbleText(chip, tSec);
-    if (st.lastChild && st.lastChild.nodeType === 3) st.lastChild.nodeValue = txt;
-  }
-
-  /* 숨은 스테이지에서는 렌더 루프가 돌지 않는다. 그때도 1초마다 상태 문구만 갱신해
-     비서 8명이 '🚶 이동 중'에 멈춰 보이지 않게 한다(H3). */
-  function startStatusTicker() {
-    if (statusTickerTimer) return;
-    statusTickerTimer = setInterval(function () {
-      if (!officeStarted || document.hidden) return;
-      var tSec = nowSec();
-      updateMobileStatus(tSec);
-      refreshPanelStateText(tSec);
-    }, 1000);
-  }
-
   /* 작업함 폴링 — 탭이 숨겨진 동안에는 요청을 보내지 않는다.
      탭으로 돌아왔을 때(visibilitychange)나 네트워크가 복구됐을 때(online) 한 번 새로 받아,
      숨은 사이 끝난 작업도 바로 알린다. 잠금·미인증 상태에서는 어떤 요청도 보내지 않는다(4차 C). */
@@ -8793,7 +8303,6 @@
       loadObsidianInbox(false);
       pingBrainStatus();
       startTaskPolling();
-      startStatusTicker();
       if (d) {
         var ag = d.agent || {};
         elBadge.textContent = ag.state || "가동 중";
@@ -8935,8 +8444,6 @@
   applyLayout();
   watchChrome();
   paintDashboard();
-  measureStage();
-  ensureLoop();
   /* ── 디버그 표면 (Round 36 표면 축소 → Round 37 게이트 정밀화) ─────────
      실사용 화면에는 읽기 전용 진단(ready·news·loadState)만 남긴다. 내부 제어(명령·패널 열기·
      캐릭터 상태 변경)는 `?e2e=1` 로 연 테스트에서만 연다 — 예전에는 `navigator.webdriver`
@@ -8973,17 +8480,10 @@
     dbgSurface.select = openPanel;
     dbgSurface.state = function () {
       return Object.freeze(chars.map(function (c) {
-        return Object.freeze({ id: c.id, mode: c.mode, x: Math.round(c.x), y: Math.round(c.y), bubble: bubbleText(c, nowMs() / 1000) });
+        return Object.freeze({ id: c.id, mode: c.mode, bubble: bubbleText(c, nowMs() / 1000) });
       }));
     };
     dbgSurface.notice = splitModelNotice;
-    dbgSurface.stats = function () {
-      return Object.freeze({
-        fx: dbgSpawn.fx, pulses: dbgSpawn.pulse, pokes: dbgSpawn.poke,
-        liveFx: fxList.length, livePulses: pulseList.length,
-        frames: frameSeq, animating: !!rafId
-      });
-    };
   }
   window.__office = Object.freeze(dbgSurface);
 })();
