@@ -18,6 +18,23 @@ import { startStatusServer } from "./lib/status-server.mjs";
 const TEST_PASS = "memo-e2e-pass";
 const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
+/* 화면 낙관 갱신이 먼저 끝나도 POST 는 뒤에 도착할 수 있다(Round 59).
+
+   `waitForFunction(/전기요금/)` 는 화면 글자가 바뀌는 순간 끝나는데, 그 글자는 서버 응답 전에
+   로컬 목록으로 먼저 그려진다. 그래서 곧바로 `server.state.ops.at(-1)` 을 읽으면 아직 비어 있어
+   `undefined.op` 로 터졌다(PR CI 는 통과, main push CI 에서 한 번 재현된 경합).
+   서버 쪽에 그 조작이 도착할 때까지 짧게 기다린 뒤 단언한다. */
+async function expectLastOp(server, op, label = "") {
+  const deadline = Date.now() + 4000;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = server.state.ops.at(-1) || null;
+    if (last && last.op === op) return last;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(`${label} 서버 저장(${op})이 도착하지 않았습니다: ${JSON.stringify(server.state.ops)}`);
+}
+
 function statusFixture() {
   return {
     generatedAt: new Date().toISOString(),
@@ -156,8 +173,8 @@ test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장�
     await page.fill("#dash-memo-body", "12/8까지 자동이체 확인");
     await page.click("#dash-memo-save");
     await page.waitForFunction(() => /전기요금/.test(document.getElementById("dash-open-tasks").textContent));
-    assert.equal(server.state.ops.at(-1).op, "add");
-    assert.equal(server.state.ops.at(-1).memo.title, "전기요금");
+    const added = await expectLastOp(server, "add", "메모 추가");
+    assert.equal(added.memo.title, "전기요금");
     assert.equal(await page.evaluate(() => document.getElementById("dash-memo-form").hidden), true, "저장하면 폼을 닫습니다");
     assert.equal(await waitTextEquals(page, "#dash-open-count", "4건"), "4건");
 
@@ -167,22 +184,22 @@ test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장�
     await page.fill("#dash-memo-body", "우유·계란·빵");
     await page.click("#dash-memo-save");
     await page.waitForFunction(() => /우유·계란·빵/.test(document.getElementById("dash-open-tasks").textContent));
-    assert.equal(server.state.ops.at(-1).op, "update");
-    assert.equal(server.state.ops.at(-1).id, "m-1");
+    const updated = await expectLastOp(server, "update", "메모 수정");
+    assert.equal(updated.id, "m-1");
 
     /* 완료 — 목록에서 사라진다 */
     await page.click("[data-memo-done='m-2']");
     await page.waitForFunction(() => !/회의 준비/.test(document.getElementById("dash-open-tasks").textContent));
-    assert.equal(server.state.ops.at(-1).op, "done");
-    assert.equal(server.state.ops.at(-1).id, "m-2");
+    const done = await expectLastOp(server, "done", "메모 완료");
+    assert.equal(done.id, "m-2");
 
     /* 상태 항목 숨기기 — 키가 그대로 저장된다 */
     const taxRow = page.locator("#dash-open-tasks li", { hasText: "세금 신고" });
     assert.equal(await taxRow.count(), 1);
     await taxRow.locator("[data-thread-hide]").click();
     await page.waitForFunction(() => !/세금 신고/.test(document.getElementById("dash-open-tasks").textContent));
-    assert.equal(server.state.ops.at(-1).op, "hide-thread");
-    assert.equal(server.state.ops.at(-1).key, "세금 신고|12월 마감");
+    const hidden = await expectLastOp(server, "hide-thread", "상태 항목 숨김");
+    assert.equal(hidden.key, "세금 신고|12월 마감");
     assert.deepEqual(server.state.hidden, ["정수기 필터|", "세금 신고|12월 마감"]);
 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1);
