@@ -39,7 +39,7 @@ function extractFn(name) {
 const pad2 = (n) => (n < 10 ? "0" : "") + n;
 
 function dueHelpers() {
-  return new Function("pad2", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX", extractFn("evDueDate") + "\n" + extractFn("evDueRank") +
+  return new Function("pad2", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX", extractFn("evDateClean") + "\n" + extractFn("evDueDate") + "\n" + extractFn("evDueRank") +
     "\nreturn { date: evDueDate, rank: evDueRank };")(pad2, 1900, 2100);
 }
 
@@ -69,7 +69,7 @@ test("정렬 — 앞으로 올 마감 → 지난 마감 → 마감 없음, 같�
   const evStatusOf = (row) => (EV_STATUS_ORDER.indexOf(row.status) >= 0 ? row.status : "기타");
   /* 경품 '오늘'은 KST(kstToday) — 테스트는 그 함수를 고정값으로 바꿔 끼운다(Round 43). */
   const evSort = new Function("EV_STATUS_ORDER", "evStatusOf", "pad2", "ymd", "kstToday", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX",
-    extractFn("evDueDate") + "\n" + extractFn("evDueRank") + "\n" + extractFn("evSort") +
+    extractFn("evDateClean") + "\n" + extractFn("evDueDate") + "\n" + extractFn("evDueRank") + "\n" + extractFn("evSort") +
     "\nreturn evSort;")(EV_STATUS_ORDER, evStatusOf, pad2, () => "2026-12-05", () => "2026-12-05", 1900, 2100);
   const rows = [
     { event: "없음", status: "응모완료", deadline: "" },
