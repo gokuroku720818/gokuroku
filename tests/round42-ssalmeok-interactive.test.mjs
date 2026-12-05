@@ -195,7 +195,10 @@ for (const viewport of [MOBILE, DESKTOP]) {
       assert.deepEqual(copied, ["nrXEDaJeIV"], "클립보드로 코드가 가지 않았습니다");
       await page.waitForFunction(() =>
         (document.querySelector('[data-ssal-copy="nrXEDaJeIV"]')?.textContent || "").includes("복사됨"));
-      assert.match(await page.textContent("#toast"), /추천코드 nrXEDaJeIV 복사됨/);
+      /* Round 51 — 토스트 문구 한 번 읽기 대신 상태 훅(최근 기록)으로 확인한다. */
+      const toastText = await page.evaluate(() =>
+        (window.__office && window.__office.toast ? window.__office.toast().text : ""));
+      assert.match(toastText, /추천코드 nrXEDaJeIV 복사됨/);
       assert.deepEqual(errors, []);
     });
   });

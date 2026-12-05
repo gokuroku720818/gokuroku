@@ -187,7 +187,13 @@ test("모바일 390×844 — 옛 키를 든 취소 버튼도 Id 로 찾아 접�
     await page.waitForFunction(() => document.querySelector("#news-period-list details[data-period='3m']")?.textContent.includes("취소 요청됨"), null, { timeout: 8000 });
     assert.ok(posted.some(b => String(b.task || "").includes("TASK_CANCEL") && String(b.task || "").includes("#73")),
       "위치가 밀린 뒤 취소가 접수되지 않았습니다: " + JSON.stringify(posted).slice(0, 300));
-    assert.equal(await page.textContent("#toast").then(t => t.includes("작업을 찾지 못했습니다")), false);
+    /* Round 51 — 토스트 문구는 3.2초 뒤 사라지고 다른 알림이 덮는다. "작업을 찾지 못했습니다"가
+       화면에 없음을 한 번 읽어 확인하면, 확인 전에 다른 토스트가 덮였을 때도 통과해 버린다.
+       상태 훅(`__office.toast()`)의 최근 기록으로 취소 접수 알림이 실제로 났는지를 본다. */
+    const toasts = await page.evaluate(() =>
+      (window.__office && window.__office.toast ? window.__office.toast().recent : []).map(t => t.text));
+    assert.ok(toasts.some(t => /취소 요청을 접수/.test(t)), "취소 접수 토스트가 기록되지 않았습니다: " + JSON.stringify(toasts));
+    assert.equal(toasts.some(t => /작업을 찾지 못했습니다/.test(t)), false, "옛 키로 취소를 찾지 못했습니다");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);

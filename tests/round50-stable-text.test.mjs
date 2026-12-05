@@ -57,7 +57,6 @@ test("큰 e2e 의 첫 탭 토스트도 안정 대기를 쓴다", async () => {
 });
 
 test("캐시 표식이 gc127·sw v227 이상이고 파일끼리 같은 버전이다", async () => {
-  const versions = await assertCacheVersions(assert, { minGc: 127, minSw: 227, label: "Round 50" });
-  assert.equal(versions.asset, "20261205gc127");
-  assert.equal(versions.swCache, "v227");
+  /* Round 51 — 정확한 값을 못 박으면 라운드마다 이 테스트를 고쳐야 한다(파일 간 일치는 헬퍼가 본다). */
+  await assertCacheVersions(assert, { minGc: 127, minSw: 227, label: "Round 50" });
 });

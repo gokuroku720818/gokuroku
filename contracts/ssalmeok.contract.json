@@ -37,7 +37,7 @@
       "rule": 120
     },
     "daily_income": {
-      "detail": 200
+      "detail": 300
     },
     "surveys": {
       "name": 40,
@@ -96,6 +96,6 @@
       "deadline"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "68a3eed7d7206415878cd6e84707ab498bb15e7b1780ed8065b16090f0fa39d0"
+    "value": "0dadecad769c99216e3c621d3856f370814a4e2ad1feb8d9776d80041e7e25c5"
   }
 }
