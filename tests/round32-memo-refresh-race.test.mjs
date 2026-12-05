@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
@@ -92,62 +93,29 @@ async function openDashboard(browser, url, { postStatus = 500, failSecondGet = f
   const errors = [];
   const events = { get: 0, post: 0 };
   page.on("pageerror", error => errors.push(error.message));
-  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const req = route.request();
-    const pathname = new URL(req.url()).pathname;
-    if (pathname.endsWith("/api/office/status")) {
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/open-memos")) {
-      if (req.method() === "POST") {
-        events.post += 1;
-        await new Promise(resolve => setTimeout(resolve, 1500));   // 저장이 떠 있는 동안 목록 응답이 먼저 도착
-        if (postStatus !== 200) {
-          await route.fulfill({
-            status: postStatus, contentType: "application/json; charset=utf-8",
-            headers: { "access-control-allow-origin": "*" },
-            body: JSON.stringify({ ok: false, error: "state_write_unavailable" })
-          });
-          return;
+  await mockOfficeRoutes(page, {
+    status: { ok: true, pin_required: false, pin_valid: true },
+    handlers: {
+      "/api/office/open-memos": async ({ method, body }) => {
+        if (method === "POST") {
+          events.post += 1;
+          await new Promise(resolve => setTimeout(resolve, 1500));   // 저장이 떠 있는 동안 목록 응답이 먼저 도착
+          if (postStatus !== 200) {
+            return { httpStatus: postStatus, body: { ok: false, error: "state_write_unavailable" } };
+          }
+          const savedTitle = (body.memo && body.memo.title) || "새로 적은 메모";
+          return {
+            ...BASE_MEMOS, rev: 6,
+            items: [...BASE_MEMOS.items, { id: "m-2", title: savedTitle, memo: (body.memo && body.memo.memo) || "", created_at: "2026-12-05 10:00:00", updated_at: "2026-12-05 10:00:00", rev: 6 }]
+          };
         }
-        let sent = {};
-        try { sent = JSON.parse(req.postData() || "{}"); } catch { /* 본문이 없으면 기본 제목 */ }
-        const savedTitle = (sent.memo && sent.memo.title) || "새로 적은 메모";
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ...BASE_MEMOS, rev: 6, items: [...BASE_MEMOS.items, { id: "m-2", title: savedTitle, memo: (sent.memo && sent.memo.memo) || "", created_at: "2026-12-05 10:00:00", updated_at: "2026-12-05 10:00:00", rev: 6 }] })
-        });
-        return;
+        events.get += 1;
+        const fail = failSecondGet && events.get >= 2;
+        return fail ? { httpStatus: 500, body: {} } : BASE_MEMOS;
       }
-      events.get += 1;
-      const fail = failSecondGet && events.get >= 2;
-      await route.fulfill({
-        status: fail ? 500 : 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: fail ? "{}" : JSON.stringify(BASE_MEMOS)
-      });
-      return;
-    }
-    await route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: false, error: "not_found" })
-    });
+    },
+    appsScript: () => ({ ok: false, error: "unauthorized" })
   });
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/javascript; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" },
-    body: JSON.stringify({ ok: false, error: "unauthorized" })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     sessionStorage.setItem("jabis-office-google-session", "round32-memo-token");

@@ -165,10 +165,11 @@ test("expectText·expectTextGone 을 쓰는 파일은 모두 import 한다", asy
   assert.deepEqual(offenders, [], "쓰는 헬퍼는 import 해야 합니다:\n" + offenders.join("\n"));
 });
 
-test("읽기 타임아웃(8초)은 헬퍼 한 곳에 남아 있다", async () => {
+test("읽기 타임아웃 기본값(8초)은 헬퍼 한 곳에 남아 있다", async () => {
   const lib = await readFile(new URL("./lib/stable-text.mjs", import.meta.url), "utf8");
-  assert.match(lib, /async function waitForText\(page, selector, pattern, \{ timeout = 8000 \}/);
-  assert.match(lib, /export async function waitTextGone\(page, selector, pattern, \{ timeout = 8000 \}/);
+  assert.match(lib, /export const DEFAULT_READ_TIMEOUT_MS = 8000;/);
+  assert.match(lib, /async function waitForText\(page, selector, pattern, \{ timeout = DEFAULT_READ_TIMEOUT_MS \}/);
+  assert.match(lib, /export async function waitTextGone\(page, selector, pattern, \{ timeout = DEFAULT_READ_TIMEOUT_MS \}/);
   assert.match(lib, /export async function expectText\(/, "expectText 가 공용 헬퍼여야 합니다");
   assert.match(lib, /export async function expectTextGone\(/, "expectTextGone 이 공용 헬퍼여야 합니다");
 });

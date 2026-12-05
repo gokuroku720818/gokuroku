@@ -17,7 +17,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { chromium } from "playwright";
-import { readText, readTextSettled } from "./lib/stable-text.mjs";
+import { readText } from "./lib/stable-text.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
 import { startStaticServer, openOffice, MOBILE_VIEWPORT } from "./lib/office-page.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
@@ -41,9 +41,9 @@ const SELECTOR = String.raw`(?:page|opened\.page)\s*,\s*(?:"[^"]*"|'[^']*'|\x60[
    (공격, 기대 방어) — 아래 테스트가 항목별로 대응한다. */
 const ACCURACY_CYCLES = [
   ["목록이 옛 값으로 안정된 순간 읽는다(기대 패턴 없는 readText)", "패턴 없는 readText 는 던진다"],
-  ["부재 단언을 기대 패턴으로 바꿔 영원히 기다린다", "readTextSettled + 사유로만 부재를 읽는다"],
+  ["부재 단언을 기대 패턴으로 바꿔 영원히 기다린다", "expectTextGone + 사유 대신 조건 대기"],
   ["전후 비교값에 기대 패턴이 없다", "readText(sel, before) 로 그 값까지 기다린다"],
-  ["사유 없는 안정 읽기를 슬그머니 다시 넣는다", "readTextSettled 사유 필수 + 정적 가드"],
+  ["쓰지 않는 안정 읽기 헬퍼가 다시 생긴다", "Round 55 에 readTextSettled 삭제 + 정적 가드"],
   ["카톡 목 서버 픽스처가 상한 300 을 다시 적는다", "app.js 의 KT_INBOX_LIMIT 에서 파생"],
   ["상한 상수를 못 찾으면 기본값으로 조용히 돈다", "readKtInboxLimit 이 던진다"],
   ["실사용 토스트 진단이 활동 시각(at)을 남긴다", "at 은 e2e 표면에만"],
@@ -61,11 +61,12 @@ test("14사이클 검증표가 14개이고 서로 다르다", () => {
   assert.equal(new Set(ACCURACY_CYCLES.map(([attack]) => attack)).size, 14);
 });
 
-test("readText 는 기대 패턴 없이 부르면 던지고, readTextSettled 는 사유 없이 부르면 던진다", async () => {
+test("readText 는 기대 패턴 없이 부르면 던지고, 기대값 없는 안정 읽기 헬퍼는 없다", async () => {
   await assert.rejects(() => readText({}, "#x"), /기대 패턴이 없습니다/);
   await assert.rejects(() => readText({}, "#x", ""), /기대 패턴이 없습니다/);
-  await assert.rejects(() => readTextSettled({}, "#x", ""), /사유가 없습니다/);
-  await assert.rejects(() => readTextSettled({}, "#x", "   "), /사유가 없습니다/);
+  const lib = await readFile(new URL("./lib/stable-text.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(lib, /export async function readTextSettled/);
+  assert.match(lib, /expectTextGone\(page, \$\{selector\}, pattern\)|expectTextGone\(page, \$\{selector\}/, "탈출구는 조건을 기다리는 expectTextGone 하나");
 });
 
 test("모든 테스트 파일의 readText 호출에 기대 패턴이 있다", async () => {
@@ -80,29 +81,20 @@ test("모든 테스트 파일의 readText 호출에 기대 패턴이 있다", as
       bare.lastIndex = 0;
     });
   }
-  assert.deepEqual(offenders, [], "기대 패턴 없이 읽으면 옛 값으로도 통과합니다. 패턴을 넘기거나 readTextSettled(사유)를 쓰세요:\n" + offenders.join("\n"));
+  assert.deepEqual(offenders, [], "기대 패턴 없이 읽으면 옛 값으로도 통과합니다. 패턴을 넘기거나 expectTextGone(없음)을 쓰세요:\n" + offenders.join("\n"));
 });
 
-test("readTextSettled 호출은 왜 기대값이 없는지 사유를 글자로 남긴다", async () => {
+test("기대값 없는 안정 읽기(readTextSettled)는 테스트에 다시 들어오지 않는다", async () => {
   const dir = new URL("../tests/", import.meta.url);
   const files = (await readdir(dir)).filter((name) => name.endsWith(".test.mjs"));
-  const noReason = new RegExp(String.raw`readTextSettled\(\s*${SELECTOR}\s*\)`, "g");
-  const call = new RegExp(String.raw`readTextSettled\(\s*${SELECTOR}\s*,\s*([^)]*)\)`, "g");
   const offenders = [];
   for (const name of files) {
-    if (name === "round53-readtext-guard.test.mjs") continue; /* 이 파일은 일부러 잘못된 호출을 만든다 */
     const source = stripComments(await readFile(new URL(name, dir), "utf8"));
     source.split("\n").forEach((line, index) => {
-      if (noReason.test(line)) offenders.push(`${name}:${index + 1} — 사유 없음 — ${line.trim()}`);
-      noReason.lastIndex = 0;
-      for (const hit of line.matchAll(call)) {
-        if (!/^(?:"[^"]+"|'[^']+')\s*$/.test((hit[1] || "").trim())) {
-          offenders.push(`${name}:${index + 1} — 사유가 글자 리터럴이 아님 — ${line.trim()}`);
-        }
-      }
+      if (/readTextSettled\(/.test(line)) offenders.push(`${name}:${index + 1} — ${line.trim()}`);
     });
   }
-  assert.deepEqual(offenders, [], "readTextSettled 에는 왜 기대값이 없는지 사유 문자열이 있어야 합니다:\n" + offenders.join("\n"));
+  assert.deepEqual(offenders, [], "없음을 확인하는 자리는 expectTextGone, 값 비교는 readText(sel, pattern) 이다:\n" + offenders.join("\n"));
 });
 
 test("카톡 목 픽스처 상한은 제품 상수에서 파생한다", async () => {

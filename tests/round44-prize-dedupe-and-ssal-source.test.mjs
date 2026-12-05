@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusBody } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -121,35 +121,16 @@ async function startServer() {
   return { server, port: server.address().port };
 }
 
-function stubBrain(page, { ssalmeokStatus = 200, eventsStatus = 200 } = {}) {
-  return page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    const json = (body, status = 200) => route.fulfill({
-      status, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body)
-    });
-    if (pathname.endsWith("/api/office/ssalmeok")) {
-      return ssalmeokStatus === 200 ? json(SSALMEOK) : json({ ok: false, error: "state_read_failed" }, ssalmeokStatus);
+async function stubBrain(page, { ssalmeokStatus = 200, eventsStatus = 200, tasks = [], delayMs = 0 } = {}) {
+  return mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    ssalmeok: ssalmeokStatus === 200 ? SSALMEOK : { httpStatus: ssalmeokStatus, body: { ok: false, error: "state_read_failed" } },
+    events: eventsStatus === 200 ? EVENTS : { httpStatus: eventsStatus, body: { ok: false, error: "state_read_failed" } },
+    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } },
+    appsScript: async () => {
+      if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
+      return { ok: true, tasks };
     }
-    if (pathname.endsWith("/api/office/events")) {
-      return eventsStatus === 200 ? json(EVENTS) : json({ ok: false, error: "state_read_failed" }, eventsStatus);
-    }
-    if (pathname.endsWith("/api/office/status")) return json({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS });
-    if (pathname.endsWith("/api/office/dashboard")) return json({ ok: true, found: false, updated_at: "" });
-    if (pathname.endsWith("/api/office/briefings")) return json({ ok: true, items: [] });
-    if (pathname.endsWith("/api/office/automations")) return json({ ok: true, routines: [] });
-    if (pathname.endsWith("/api/office/open-memos")) return json({ ok: true, items: [] });
-    return json({ ok: false, error: "not_found" }, 404);
-  });
-}
-
-function stubTasks(page, rows, { delayMs = 0 } = {}) {
-  return page.route("https://script.google.com/**", async route => {
-    if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
-    return route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: rows })
-    });
   });
 }
 
@@ -187,8 +168,7 @@ test("다른 기기에서도 작업함에 접수된 마감은 '접수됨(비활�
         try { posts.push(JSON.parse(req.postData() || "{}")); } catch { /* form */ }
       }
     });
-    await stubBrain(page);
-    await stubTasks(page, [taskRow({ status: "done", id: "880" })]);
+    await stubBrain(page, { tasks: [taskRow({ status: "done", id: "880" })] });
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
@@ -207,8 +187,7 @@ test("다른 기기에서도 작업함에 접수된 마감은 '접수됨(비활�
 
 test("취소된 일정 행은 다시 접수할 수 있다", async () => {
   await withPage({ width: 390, height: 844 }, async (page, port) => {
-    await stubBrain(page);
-    await stubTasks(page, [taskRow({ status: "canceled", id: "881" })]);
+    await stubBrain(page, { tasks: [taskRow({ status: "canceled", id: "881" })] });
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
@@ -222,8 +201,7 @@ test("취소된 일정 행은 다시 접수할 수 있다", async () => {
 
 test("작업함이 늦게 도착해도 접수된 마감 버튼이 뒤늦게 잠긴다", async () => {
   await withPage({ width: 1440, height: 900 }, async (page, port) => {
-    await stubBrain(page);
-    await stubTasks(page, [taskRow({ status: "pending", id: "882" })], { delayMs: 1200 });
+    await stubBrain(page, { tasks: [taskRow({ status: "pending", id: "882" })], delayMs: 1200 });
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
@@ -237,8 +215,7 @@ test("작업함이 늦게 도착해도 접수된 마감 버튼이 뒤늦게 잠�
 
 test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json 이 실패하면 그 파일을 알린다", async () => {
   await withPage({ width: 390, height: 844 }, async (page, port) => {
-    await stubBrain(page, { ssalmeokStatus: 500 });
-    await stubTasks(page, []);
+    await stubBrain(page, { ssalmeokStatus: 500, tasks: [] });
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
@@ -255,8 +232,7 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
   });
 
   await withPage({ width: 390, height: 844 }, async (page, port) => {
-    await stubBrain(page, { eventsStatus: 500 });
-    await stubTasks(page, []);
+    await stubBrain(page, { eventsStatus: 500, tasks: [] });
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
@@ -273,8 +249,7 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
 for (const [label, viewport] of [["모바일 390×844", { width: 390, height: 844 }], ["데스크톱 1440×900", { width: 1440, height: 900 }]]) {
   test(`${label} 에서 가로 스크롤이 없다`, async () => {
     await withPage(viewport, async (page, port) => {
-      await stubBrain(page);
-      await stubTasks(page, [taskRow({ status: "done", id: "883" })]);
+      await stubBrain(page, { tasks: [taskRow({ status: "done", id: "883" })] });
       await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => !!(window.__office && window.__office.ready));
       await drain(page);

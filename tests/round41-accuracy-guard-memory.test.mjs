@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -365,21 +365,16 @@ async function routeOffice(page, handlers) {
     status: 200, contentType: "application/json; charset=utf-8",
     body: JSON.stringify(encryptedStatus(TEST_PASS, { agent: { state: "가동 중" }, updatedAt: "2026-12-05 08:10:00" }))
   }));
-  await page.route("https://ai-debate-room-us.onrender.com/**", async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    const cors = { "access-control-allow-origin": "*" };
-    if (pathname.endsWith("/api/office/status")) {
-      return route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: cors,
-        body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS }) });
+  await mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    newsAnalyses: { ok: true, items: [] },
+    fallback: { ok: true, items: [] },
+    handlers: {
+      "/api/office/news-analyses": handlers.analyses
+        ? (ctx) => handlers.analyses(ctx.route, { "access-control-allow-origin": "*" })
+        : { ok: true, items: [] }
     }
-    if (pathname.endsWith("/api/office/news-analyses") && handlers.analyses) {
-      return handlers.analyses(route, cors);
-    }
-    return route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: cors,
-      body: JSON.stringify({ ok: true, items: [] }) });
   });
-  await page.route("https://accounts.google.com/**", (route) => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */" }));
 }
 
 async function unlock(page, url) {

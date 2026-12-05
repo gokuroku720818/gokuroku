@@ -1,7 +1,7 @@
 /* H3(숨은 스테이지 이동 중 고정)·M5(작업함 읽기 레이스)·M6(에이전트 방 표기) 회귀 검사.
    세 검사 모두 잠금 해제 뒤에만 도는 코드라 최소 픽스처로 브라우저에서 직접 확인한다. */
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -85,6 +85,24 @@ async function startServer() {
 
 async function mockRoutes(page, options = {}) {
   const ctl = { armSlow: false, listCount: 0, methods: [] };
+  await mockOfficeRoutes(page, {
+    status: {
+      ok: true, pin_required: false, pin_valid: true,
+      gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS
+    },
+    handlers: {
+      /* 응답도 없고 끊지도 않는 서버 — 타임아웃이 없으면 버튼이 영구 잠긴다(M-3) */
+      "/api/office/market-quotes": () => (options.hangMarket ? new Promise(() => {}) : { ok: true, quotes: [] }),
+      "/api/office/group-chat": () => ({
+        contentType: "application/x-ndjson; charset=utf-8",
+        body: [
+          JSON.stringify({ type: "context", search_count: 1, obsidian_count: 0, participants: [] }),
+          JSON.stringify({ type: "reply", speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.8-pro", text: "**한 줄 결론**: 이번 주는 발행 리듬을 유지하세요." }),
+          JSON.stringify({ type: "done", participants: 1 })
+        ].join("\n") + "\n"
+      })
+    }
+  });
   await page.route("https://script.google.com/**", async route => {
     const req = route.request();
     const u = new URL(req.url());
@@ -114,26 +132,6 @@ async function mockRoutes(page, options = {}) {
     if (cb) await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: `${cb}(${json});` });
     else await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" }, body: json });
   });
-  await page.route("https://ai-debate-room-us.onrender.com/**", route => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (options.hangMarket && pathname.endsWith("/api/office/market-quotes")) {
-      /* 응답도 없고 끊지도 않는 서버 — 타임아웃이 없으면 버튼이 영구 잠긴다(M-3) */
-      return new Promise(() => {});
-    }
-    if (pathname.endsWith("/api/office/group-chat")) {
-      const ndjson = [
-        JSON.stringify({ type: "context", search_count: 1, obsidian_count: 0, participants: [] }),
-        JSON.stringify({ type: "reply", speaker: "gemini", name: "제미나이", role: "전략 설계", emoji: "💎", model: "gemini-3.8-pro", text: "**한 줄 결론**: 이번 주는 발행 리듬을 유지하세요." }),
-        JSON.stringify({ type: "done", participants: 1 })
-      ].join("\n") + "\n";
-      return route.fulfill({ status: 200, contentType: "application/x-ndjson; charset=utf-8", headers: { "access-control-allow-origin": "*" }, body: ndjson });
-    }
-    return route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS })
-    });
-  });
-  await page.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */" }));
   return ctl;
 }
 

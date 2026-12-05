@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusBody } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -194,23 +194,13 @@ async function startServer() {
   return { server, port: server.address().port };
 }
 
-function stubBrain(page, { ssalmeokStatus = 200 } = {}) {
-  return page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    const json = (body, status = 200) => route.fulfill({
-      status, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body)
-    });
-    if (pathname.endsWith("/api/office/ssalmeok")) {
-      return ssalmeokStatus === 200 ? json(SSALMEOK) : json({ ok: false, error: "state_read_failed" }, ssalmeokStatus);
-    }
-    if (pathname.endsWith("/api/office/events")) return json(EVENTS);
-    if (pathname.endsWith("/api/office/status")) return json({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS });
-    if (pathname.endsWith("/api/office/dashboard")) return json({ ok: true, found: false, updated_at: "" });
-    if (pathname.endsWith("/api/office/briefings")) return json({ ok: true, items: [] });
-    if (pathname.endsWith("/api/office/automations")) return json({ ok: true, routines: [] });
-    if (pathname.endsWith("/api/office/open-memos")) return json({ ok: true, items: [] });
-    return json({ ok: false, error: "not_found" }, 404);
+async function stubBrain(page, { ssalmeokStatus = 200, appsScript } = {}) {
+  return mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    ssalmeok: ssalmeokStatus === 200 ? SSALMEOK : { httpStatus: ssalmeokStatus, body: { ok: false, error: "state_read_failed" } },
+    events: EVENTS,
+    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } },
+    appsScript: appsScript || (() => ({ ok: true, tasks: [] }))
   });
 }
 
@@ -229,11 +219,6 @@ test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러�
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   await stubBrain(page, { ssalmeokStatus: 500 });
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/json; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: [] })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, body: "" }));
   try {
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
@@ -264,12 +249,7 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
       try { posts.push(JSON.parse(req.postData() || "{}")); } catch { /* form */ }
     }
   });
-  await stubBrain(page);
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/json; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, id: 1 })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, body: "" }));
+  await stubBrain(page, { appsScript: () => ({ ok: true, id: 1 }) });
   try {
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
@@ -304,11 +284,6 @@ test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로�
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   await stubBrain(page);
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/json; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: [] })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, body: "" }));
   try {
     /* ① 저장된 임의 주소는 로드에서 기본값으로 되돌린다 */
     await page.addInitScript(() => {
@@ -345,11 +320,6 @@ test("로컬 페이지(127.0.0.1)에서는 localhost 업무 서버를 그대로 
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   await stubBrain(page);
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/json; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: [] })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, body: "" }));
   try {
     const local = new URL(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }));
     local.searchParams.set("brain_api", `http://localhost:${port}`);

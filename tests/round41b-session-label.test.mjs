@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { MOBILE_VIEWPORT, openOffice, startStaticServer } from "./lib/office-page.mjs";
 
 /* Round 41 (이어서) — 서버 `/api/office/status` 의 `pin_required` 는 이제 "세션 **또는** PIN 이
@@ -50,17 +51,10 @@ test("status 응답의 `pin_configured` 를 화면이 다시 해석하지 않는
 /* ── e2e — 세션 승인 판정 ───────────────────────────────────────────── */
 
 async function routeStatus(page, payload) {
-  /* 넓은 규칙을 **먼저** 건다 — Playwright 는 나중에 건 규칙을 먼저 본다(구체 규칙이 이겨야 한다). */
-  await page.route("https://ai-debate-room-us.onrender.com/**", (route) => route.fulfill({
-    status: 404, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" },
-    body: JSON.stringify({ ok: false, error: "not_found" })
-  }));
-  await page.route("https://ai-debate-room-us.onrender.com/api/office/status", (route) => route.fulfill({
-    status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" },
-    body: JSON.stringify(payload)
-  }));
-  await page.route("https://accounts.google.com/**", (route) => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */" }));
+  await mockOfficeRoutes(page, {
+    status: () => payload,
+    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } }
+  });
   await page.route("**/data/status.enc.json*", (route) => route.fulfill({
     status: 404, contentType: "application/json; charset=utf-8", body: "{}" }));
 }

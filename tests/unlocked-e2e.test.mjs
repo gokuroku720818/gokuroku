@@ -1,5 +1,5 @@
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
@@ -213,7 +213,9 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       });
     }
   });
-  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
+  await mockOfficeRoutes(page, {
+    appsScript: false,   /* 이 파일은 Apps Script POST 계약을 직접 흉내 낸다(위에서 등록). */
+    office: async ({ route }) => {
     const req = route.request();
     const pathname = new URL(req.url()).pathname;
     if (pathname.endsWith("/api/office/council")) {
@@ -436,11 +438,8 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
       headers: { "access-control-allow-origin": "*" },
       body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS })
     });
+    }
   });
-  /* 테스트 origin은 Google OAuth 허용 목록에 없다. GSI 스크립트는 빈 스텁으로 대체한다. */
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
   return seen;
 }
 

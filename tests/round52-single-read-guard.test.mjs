@@ -47,14 +47,14 @@ test("모든 e2e 가 textContent 단일 읽기 대신 readText 를 쓴다", asyn
   assert.deepEqual(offenders, [], "단일 읽기는 경합에서 이전 값을 읽습니다. readText(page, selector, 기대값) 로 바꾸세요:\n" + offenders.join("\n"));
 });
 
-test("readText 는 기대 패턴이 필수이고, 패턴 없는 읽기는 readTextSettled 로 사유와 함께만 쓴다", async () => {
+test("readText 는 기대 패턴이 필수이고, 기대값 없는 안정 읽기 헬퍼는 남아 있지 않다", async () => {
   const lib = await readFile(new URL("./lib/stable-text.mjs", import.meta.url), "utf8");
   assert.match(lib, /export async function readText\(page, selector, pattern, options = \{\}\)/);
   assert.match(lib, /if \(pattern === undefined \|\| pattern === null \|\| pattern === ""\)/, "패턴 없이 부르면 던진다");
-  assert.match(lib, /export async function readTextSettled\(page, selector, why, options = \{\}\)/);
-  assert.match(lib, /if \(typeof why !== "string" \|\| !why\.trim\(\)\)/, "사유 없는 안정 읽기는 던진다");
-  assert.match(lib, /requestAnimationFrame/);
-  assert.match(lib, /now === last/, "그리기 중간 값을 읽지 않도록 같은 값이 두 번 나올 때까지 기다린다");
+  /* Round 55 — 호출 0곳이 된 `readTextSettled` 는 삭제했다. 다시 생기면 기대값 없는 읽기가
+     슬그머니 돌아오는 것이다. */
+  assert.doesNotMatch(lib, /export async function readTextSettled/, "기대값 없는 안정 읽기 헬퍼는 Round 55 에 삭제됐습니다");
+  assert.match(lib, /requestAnimationFrame|waitForFunction/, "그리기 중간 값을 읽지 않도록 기다린다");
 });
 
 test("카톡 목록 상한은 한 상수에서만 나온다", () => {

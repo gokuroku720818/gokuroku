@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 
 /* Round 34 — 단순화·효율 9사이클.
    1) 뉴스 화면 동기화 타이머 3벌(취소 단계표·결과 단계표·30초 interval)을 **일정표 하나 +
@@ -272,41 +273,12 @@ test("모바일 390×844 — 거절된 작업 카드는 '중단 불가', 대기 
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
-    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname.endsWith("/api/office/status")) {
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, items: [], updated_at: "2026-12-05 03:10:00" })
-      });
+    await mockOfficeRoutes(page, {
+      statusKey: TEST_PASS,
+      newsAnalyses: { ok: true, items: [], updated_at: "2026-12-05 03:10:00" },
+      tasks: () => tasks,
+      postId: 905
     });
-    await page.route("https://script.google.com/**", async route => {
-      const req = route.request();
-      const u = new URL(req.url());
-      let body = {};
-      if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} }
-      const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
-      const payload = authorized
-        ? (req.method() === "POST" && body.action !== "list" ? { ok: true, id: 905 } : { ok: true, tasks })
-        : { ok: false, error: "unauthorized" };
-      await route.fulfill({
-        status: 200, contentType: "application/javascript; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
-          JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "")
-      });
-    });
-    await page.route("https://accounts.google.com/**", route => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-    }));
 
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {
