@@ -11,6 +11,7 @@
 */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { waitText, waitTextEquals } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -326,7 +327,7 @@ test("오프라인 A 복구 replace 가 그사이 B 가 추가한 메모를 지�
     assert.ok(titles.includes("장보기") && titles.includes("회의 준비"), "서버에 원래 있던 메모도 남아야 합니다");
     assert.match(await listText(page), /A 오프라인/);
     assert.match(await listText(page), /B 온라인/);
-    assert.match(await page.textContent("#dash-open-count"), /6건/);
+    assert.match(await waitText(page, "#dash-open-count", /6건/), /6건/);
     assert.ok(server.state.ops.some(op => op.op === "replace" && Array.isArray(op.deleted)), "tombstone 동봉 replace");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
@@ -415,7 +416,7 @@ test("깨진 메모 payload 에도 화면이 죽지 않고 정상 행만 그린�
     const text = await listText(page);
     assert.match(text, /정상 메모/);
     assert.doesNotMatch(text, /나쁜 id|중복|버림|broken/);
-    assert.match(await page.textContent("#dash-open-count"), /3건/, "정상 메모 1 + 숨기지 않은 상태 항목 2");
+    assert.match(await waitText(page, "#dash-open-count", /3건/), /3건/, "정상 메모 1 + 숨기지 않은 상태 항목 2");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
@@ -460,7 +461,7 @@ test("저장·완료 연타에도 요청이 중복되지 않고 메모가 하나
     assert.equal(dones.length, 1, "연타로 done 요청이 중복됐거나 둘 다 나갔습니다");
     assert.equal(dones[0].id, "m-1");
     assert.ok(server.state.items.some(item => item.id === "m-2"), "연타 중 두 번째 변경이 사라지면 안 됩니다(다시 누를 수 있음)");
-    assert.match(await page.textContent("#toast"), /저장 중|완료|저장했어요/);
+    assert.match(await waitText(page, "#toast", /저장 중|완료|저장했어요/), /저장 중|완료|저장했어요/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();
@@ -500,7 +501,7 @@ test("2열 KPI·목록은 200건·6,000자·XSS 문자열에도 넘치지 않는
   }
   const { context, page, errors } = await openPage({ items: many, expectedMemos: 200 });
   try {
-    assert.match(await page.textContent("#dash-open-count"), /202건/);
+    assert.match(await waitText(page, "#dash-open-count", /202건/), /202건/);
     const grid = await page.evaluate(() => getComputedStyle(document.querySelector(".dash-kpis")).gridTemplateColumns.split(" ").filter(Boolean));
     assert.equal(grid.length, 2, "KPI 가 2열이 아닙니다: " + grid.join(" "));
     assert.ok(Math.abs(parseFloat(grid[0]) - parseFloat(grid[1])) <= 1, "두 KPI 열 폭이 다릅니다");
