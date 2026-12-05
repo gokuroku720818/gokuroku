@@ -175,11 +175,13 @@ test("경품 마감 날짜가 백엔드·검사기와 같은 규칙으로 꼬리
 });
 
 test("버전 표시는 gc122 / sw v222 이상이다", () => {
-  const gc = Number((html.match(/app\.js\?v=20261205gc(\d+)/) || [])[1]);
+  /* 날짜 접두사(빌드 날짜)는 라운드마다 바뀐다 — 고정 문자열 대신 지금 파일이 가리키는 자산을 읽는다. */
+  const asset = (html.match(/app\.js\?v=(\d{8}gc\d+)/) || [])[1] || "";
+  const gc = Number((asset.match(/gc(\d+)$/) || [])[1]);
   const swv = Number((sw.match(/CACHE_PREFIX \+ "v(\d+)"/) || [])[1]);
   assert.ok(gc >= 122, `gc${gc} — gc122 이상이어야 합니다`);
   assert.ok(swv >= 222, `v${swv} — v222 이상이어야 합니다`);
-  assert.match(sw, new RegExp(`app\\.js\\?v=20261205gc${gc}`));
+  assert.match(sw, new RegExp(`app\\.js\\?v=${asset}`));
 });
 
 /* ── 2. 실측 하네스 ───────────────────────────────────────────────── */

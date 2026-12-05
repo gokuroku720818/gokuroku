@@ -6525,6 +6525,8 @@
   var ssal = {
     loaded: false, loading: false, at: 0, error: "",
     summary: {}, codes: [], income: [], surveys: [], routines: [], updated: "", source: "",
+    /* 🛒 쿠팡 파트너스(AF6947767) — 계약의 선택 필드. 응답에 없으면 null('기록 없음'). */
+    coupang: null,
     /* 설문 '미완료만' 토글 — 기본은 전체. 탭을 닫으면 다시 전체로 돌아간다(저장하지 않는다). */
     surveyTodoOnly: false
   };
@@ -6538,6 +6540,11 @@
   var SSAL_SURVEYS_MAX = 14;
   var SSAL_ROUTINES_MAX = 12;
   var SSAL_PRIZE_ROWS_MAX = 3;
+  /* 🛒 쿠팡 파트너스 — 계약(`contracts/ssalmeok.contract.json` `coupang_partners`)과 같은 값이어야 한다.
+     기준액(누적 판매 15만 원)은 서버가 파일 값으로 내려 주지만, 값이 비거나 0 이면 이 기본값으로
+     진행률을 그린다(0 으로 나누면 NaN). 계약 자가 검사가 이 두 상수를 계약과 대조한다(Round 54). */
+  var SSAL_CP_TARGET_DEFAULT = 150000;
+  var SSAL_CP_CHANNELS_MAX = 8;
   /* 🎁 경품 마감 '일정 등록' 기억 — 한 번 접수한 마감은 버튼을 '접수됨(비활성)'으로 바꾸어
      연타·새로고침으로 같은 일정을 두 번 접수하지 않게 한다(Round 43). 60일 뒤 지운다. */
   var PRIZE_CAL_KEY = "jabis-office-prize-cal-v1";
@@ -6667,8 +6674,33 @@
     }).filter(function (row) { return row.name; });
     ssal.updated = ssalText(j && j.updated_at, 40);
     ssal.source = ssalText(j && j.source, 80);
+    ssal.coupang = ssalCoupangApply(j && j.coupang_partners);
     ssal.loaded = true;
     ssal.error = "";
+  }
+
+  /* 쿠팡 파트너스 블록 — 응답이 낯설거나(배열·문자열) 없으면 null 로 두고 화면은 '기록 없음'.
+     금액·횟수는 다른 수치와 같은 정수 규칙(ssalAmount)을 쓰고, 기준액이 0 이면 계약 기본값으로
+     되돌린다. 승인은 불리언·"true" 만 참으로 읽는다(문자열 "false" 가 참이 되는 함정 회피). */
+  function ssalCoupangApply(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    var channels = [];
+    (Array.isArray(raw.channels) ? raw.channels : []).forEach(function (item) {
+      if (channels.length >= SSAL_CP_CHANNELS_MAX) return;
+      var text = ssalText(item, 100);
+      if (text && channels.indexOf(text) < 0) channels.push(text);
+    });
+    return {
+      partner_id: ssalText(raw.partner_id, 20),
+      clicks: ssalAmount(raw.clicks),
+      orders: ssalAmount(raw.orders),
+      sales: ssalAmount(raw.sales_amount),
+      commission: ssalAmount(raw.commission),
+      target: ssalAmount(raw.approval_target) || SSAL_CP_TARGET_DEFAULT,
+      approved: raw.approved === true || raw.approved === "true",
+      channels: channels,
+      updated: ssalText(raw.updated_at, 40)
+    };
   }
 
   function loadSsalmeok(force) {
@@ -6720,6 +6752,60 @@
       ssalTileHTML("추천 적립", ssalMoney(s.referral_total), "원"),
       ssalTileHTML("경품", ssalMoney(s.prize_count) + "건", "응모·당첨")
     );
+  }
+
+  function ssalCoupangPct(cp) {
+    if (!cp) return 0;
+    if (cp.approved) return 100;
+    var target = ssalAmount(cp.target) || SSAL_CP_TARGET_DEFAULT;
+    var pct = (ssalAmount(cp.sales) / target) * 100;
+    return Math.max(0, Math.min(100, Math.round(pct * 10) / 10));
+  }
+  /* 진행 문구·남은 금액 — 화면 문자열은 빌더에서 esc() 한 번만 거치도록 여기서 완성한다. */
+  function ssalCoupangLine(cp) {
+    var target = ssalAmount(cp.target) || SSAL_CP_TARGET_DEFAULT;
+    var sales = ssalAmount(cp.sales);
+    if (cp.approved) return "누적 판매 " + ssalMoney(sales) + "원 · 최종 승인 완료";
+    return "누적 판매 " + ssalMoney(sales) + "원 / " + ssalMoney(target) + "원 · 남은 " +
+      ssalMoney(Math.max(0, target - sales)) + "원";
+  }
+  function ssalCoupangHeadline(cp) {
+    if (cp.approved) return "최종 승인 완료 🎉";
+    return "최종 승인까지 " + String(ssalCoupangPct(cp)) + "%";
+  }
+  function ssalCoupangChannels(cp) {
+    return cp.channels.length ? cp.channels.join(" · ") : "등록된 활동 채널이 없습니다";
+  }
+  function ssalCoupangKpiHTML(label, value, foot) {
+    return '<li class="ssal-cp-kpi"><span class="ssal-cp-kpi-label">' + esc(label) + '</span>' +
+      '<b class="ssal-cp-kpi-value">' + esc(value) + '</b>' +
+      '<span class="ssal-cp-kpi-foot">' + esc(foot) + '</span></li>';
+  }
+  /* 🛒 쿠팡 파트너스 — 클릭·구매·합산 판매액·예상 수익과 '누적 판매 15만 원 최종 승인' 진행률.
+     네이버페이·약사몰과 달리 이 값은 원 단위 실적이 따로 쌓이는 별도 계정(AF6947767)이다. */
+  function ssalCoupangHTML() {
+    var cp = ssal.coupang;
+    if (!cp) return '<li class="ssal-empty">쿠팡 파트너스 기록이 아직 없습니다</li>';
+    var width = Math.round(ssalCoupangPct(cp));
+    return '<li class="ssal-cp">' +
+      '<div class="ssal-cp-head"><span class="ssal-cp-id">쿠팡 파트너스 ' + esc(cp.partner_id || "—") + '</span>' +
+        (cp.approved
+          ? '<span class="ssal-cp-badge is-on">최종 승인</span>'
+          : '<span class="ssal-cp-badge">승인 대기</span>') + '</div>' +
+      '<ul class="ssal-cp-kpis">' +
+        ssalCoupangKpiHTML("클릭", ssalMoney(cp.clicks), "회") +
+        ssalCoupangKpiHTML("구매", ssalMoney(cp.orders), "건") +
+        ssalCoupangKpiHTML("합산 판매액", ssalMoney(cp.sales), "원") +
+        ssalCoupangKpiHTML("예상 수익", ssalMoney(cp.commission), "원") +
+      '</ul>' +
+      '<div class="ssal-cp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"' +
+        ' aria-valuenow="' + esc(String(width)) + '" aria-label="쿠팡 파트너스 최종 승인 진행률">' +
+        '<span class="ssal-cp-fill' + (cp.approved ? " is-on" : "") + '" style="width:' +
+          esc(String(width)) + '%"></span></div>' +
+      '<p class="ssal-cp-note"><b>' + esc(ssalCoupangHeadline(cp)) + '</b> · ' + esc(ssalCoupangLine(cp)) + '</p>' +
+      '<p class="ssal-cp-channels">채널 · ' + esc(ssalCoupangChannels(cp)) + '</p>' +
+      (cp.updated ? '<p class="ssal-cp-stamp">기준 ' + esc(shortWhen(cp.updated)) + '</p>' : "") +
+      '</li>';
   }
 
   function ssalCodesHTML() {
@@ -6887,6 +6973,8 @@
     if (surveysBox) setHTML(surveysBox, ssalSectionHTML(ssalSurveysHTML));
     var routinesBox = document.getElementById("dash-ssal-routines");
     if (routinesBox) setHTML(routinesBox, ssalSectionHTML(ssalRoutinesHTML));
+    var coupangBox = document.getElementById("dash-ssal-coupang");
+    if (coupangBox) setHTML(coupangBox, ssalSectionHTML(ssalCoupangHTML));
     paintSsalPrizes();
     var done = ssal.surveys.filter(function (row) { return row.done; }).length;
     var todo = ssal.surveys.length - done;

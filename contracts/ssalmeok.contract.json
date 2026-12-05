@@ -1,7 +1,7 @@
 {
   "name": "ssalmeok",
-  "version": 2,
-  "updated": "2026-12-05",
+  "version": 3,
+  "updated": "2026-12-06",
   "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49).",
   "summary_keys": [
     "total_earned",
@@ -93,9 +93,43 @@
       "text_limits",
       "url_max",
       "draw_date",
-      "deadline"
+      "deadline",
+      "coupang_partners"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "0dadecad769c99216e3c621d3856f370814a4e2ad1feb8d9776d80041e7e25c5"
+    "value": "3cff22402eab238ed1986d2b8deb180fc747c0a96329b23f2d365752c7fe79a1"
+  },
+  "coupang_partners": {
+    "field": "coupang_partners",
+    "optional": true,
+    "partner_id": "AF6947767",
+    "channels_max": 8,
+    "text_limits": {
+      "partner_id": 20,
+      "channel": 100,
+      "updated_at": 40
+    },
+    "counters": [
+      "clicks",
+      "orders"
+    ],
+    "amounts": [
+      "sales_amount",
+      "commission"
+    ],
+    "approval_target": 150000,
+    "defaults": {
+      "clicks": 0,
+      "orders": 0,
+      "sales_amount": 0,
+      "commission": 0,
+      "approval_target": 150000,
+      "approved": false,
+      "channels": [
+        "threads.com/@javispickle",
+        "blog.naver.com/5g6ong6gong"
+      ]
+    },
+    "note": "쿠팡 파트너스 현황은 **선택(optional)** 필드다 — 없는 파일(예전 정본)도 검증을 통과해야 한다. clicks·orders 는 횟수, sales_amount·commission 은 원 단위 정수 합계이고, approval_target 은 최종 승인 기준 누적 판매액(150,000원)이다. approved 는 최종 승인 여부(불리언), channels 는 활동 채널 목록, updated_at 은 KST 타임스탬프다. 화면은 sales_amount/approval_target 으로 진행률을 그린다(승인되면 100%)."
   }
 }

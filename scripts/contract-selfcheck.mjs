@@ -71,6 +71,13 @@ export function readAppIncomeDetailMax(source) {
   return match ? Number.parseInt(match[1], 10) : null;
 }
 
+/** `app.js` 의 숫자 상수 하나 — `var 이름 = 123;` (Round 54, 쿠팡 파트너스 기준액·채널 한도). */
+export function readAppNumberConst(source, name) {
+  const escaped = String(name || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = String(source || "").match(new RegExp("var\\s+" + escaped + "\\s*=\\s*(\\d+)\\s*;"));
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
 export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   const problems = [];
   const path = join(repo, CONTRACT_REL);
@@ -171,6 +178,31 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       problems.push("app.js 에서 SSAL_INCOME_DETAIL_MAX 를 찾지 못했습니다 — 화면 상한을 계약과 대조할 수 없습니다");
     } else if (appDetailMax !== detailMax) {
       problems.push(`app.js SSAL_INCOME_DETAIL_MAX(${appDetailMax}) 가 계약 text_limits.daily_income.detail(${detailMax}) 과 다릅니다`);
+    }
+  }
+  // 쿠팡 파트너스 기준액·채널 한도 — 계약 `coupang_partners` 가 정본이고, 화면은 그 값이 없을 때
+  // 기본값으로 진행률을 그린다. 두 숫자가 갈리면 서버가 보내는 값과 화면 폴백이 다른 진행률을 만든다.
+  const coupang = contract?.coupang_partners || {};
+  const cpTarget = coupang.approval_target;
+  const cpChannels = coupang.channels_max;
+  const appTarget = appSource == null ? null : readAppNumberConst(appSource, "SSAL_CP_TARGET_DEFAULT");
+  const appChannels = appSource == null ? null : readAppNumberConst(appSource, "SSAL_CP_CHANNELS_MAX");
+  info.coupang_target = cpTarget;
+  info.app_coupang_target = appTarget;
+  info.coupang_channels_max = cpChannels;
+  info.app_coupang_channels_max = appChannels;
+  for (const [label, contractValue, appValue] of [
+    ["SSAL_CP_TARGET_DEFAULT", cpTarget, appTarget],
+    ["SSAL_CP_CHANNELS_MAX", cpChannels, appChannels],
+  ]) {
+    if (!Number.isInteger(contractValue) || contractValue <= 0) {
+      problems.push(`계약 coupang_partners 에 ${label} 기준 값이 없습니다`);
+      continue;
+    }
+    if (!Number.isInteger(appValue)) {
+      problems.push(`app.js 에서 ${label} 를 찾지 못했습니다 — 쿠팡 파트너스 값을 계약과 대조할 수 없습니다`);
+    } else if (appValue !== contractValue) {
+      problems.push(`app.js ${label}(${appValue}) 가 계약 coupang_partners(${contractValue}) 와 다릅니다`);
     }
   }
   if (Array.isArray(placeholders) && screen) {

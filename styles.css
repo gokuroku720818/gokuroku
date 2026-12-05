@@ -2598,6 +2598,50 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
 .ssal-prize-name { flex: 1 1 110px; min-width: 0; color: var(--text); font-size: 10.5px; overflow-wrap: anywhere; }
 .ssal-prize-due { color: var(--warn, #ffd166); font: 700 9.5px var(--mono); white-space: nowrap; }
 
+/* 🛒 쿠팡 파트너스 (Round 54) — 클릭·구매·합산 판매액·예상 수익 + '누적 판매 15만 원 최종 승인' 진행률.
+   진행률 폭은 `style="width:N%"` 한 번만 쓰고 값은 서버가 정리한 0~100 정수다(가로 스크롤 없음). */
+/* 쿠팡 파트너스 섹션은 .ssal-grid 밖의 전폭 블록이다 — 패널 클래스를 빌리지 않는다(그리드 열 수 계산에
+   섞이지 않게). 테두리·배경만 패널과 같은 톤을 쓴다. */
+.ssal-coupang {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2);
+}
+.ssal-coupang h3 {
+  display: flex; align-items: center; gap: 6px; margin: 0;
+  font: 700 10.5px var(--mono); color: var(--muted); letter-spacing: .02em;
+}
+.ssal-cp { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ssal-cp-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ssal-cp-id { font: 700 11px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.ssal-cp-badge {
+  flex: 0 0 auto; padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 999px;
+  font-size: 9.5px; color: var(--muted);
+}
+.ssal-cp-badge.is-on { border-color: rgba(126, 231, 178, .6); background: rgba(126, 231, 178, .12); color: #7ee7b2; }
+.ssal-cp-kpis {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px;
+  margin: 0; padding: 0; list-style: none;
+}
+.ssal-cp-kpi {
+  display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 7px 9px;
+  border: 1px solid var(--line); border-radius: 9px; background: rgba(127, 212, 255, .04);
+}
+.ssal-cp-kpi-label { font: 700 9px var(--mono); color: var(--muted-2); letter-spacing: .02em; }
+.ssal-cp-kpi-value { font: 800 14px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.ssal-cp-kpi-foot { font-size: 9px; color: var(--muted-2); }
+.ssal-cp-track {
+  height: 8px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card-2); overflow: hidden;
+}
+.ssal-cp-fill {
+  display: block; width: 0; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #69b9ed, #7ee7b2); transition: width .3s ease;
+}
+.ssal-cp-fill.is-on { background: linear-gradient(90deg, #7ee7b2, #b7f5cf); }
+.ssal-cp-note { margin: 0; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.ssal-cp-note b { color: var(--text); }
+.ssal-cp-channels, .ssal-cp-stamp { margin: 0; font-size: 9.5px; color: var(--muted-2); overflow-wrap: anywhere; }
+
 /* 넓은 화면에서는 긴 설문 목록만 상자 안에서 스크롤한다 — 다섯 패널이 한 줄에 서고
    카드 전체가 지나치게 길어지지 않는다. 모바일은 페이지 스크롤 하나로 둔다. */
 @media (min-width: 900px) {
@@ -2610,4 +2654,5 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
   .ssal-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ssal-grid { grid-template-columns: minmax(0, 1fr); }
   .ssal-tile-value { font-size: 14px; }
+  .ssal-cp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
