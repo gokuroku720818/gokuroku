@@ -6,6 +6,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
+import { readText } from "./lib/stable-text.mjs";
 
 /* Round 35 — 실전성·완성도 9사이클.
    1) 잠금 해제·네트워크 복구 때 뉴스 동기화(취소 접수·결과 확인)가 스스로 다시 걸리는지.
@@ -463,7 +464,7 @@ test("브라우저 — 취소 대기 중 세션이 끊기면 일정이 비고, �
     });
     await page.waitForFunction(() => window.__office.news().jobs > 0, null, { timeout: 8000 });
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
-    assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /취소 요청됨/);
+    assert.match(await readText(page, '#news-period-list details[data-period="1m"]', /취소 요청됨/), /취소 요청됨/);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

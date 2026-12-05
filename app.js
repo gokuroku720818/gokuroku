@@ -153,7 +153,7 @@
     if (!failed || !failed.length) return false;
     var names = failed.join(" · ");
     var stale = opts && opts.staleText ? String(opts.staleText) : "";
-    pushToast("⚠️ " + names + "을(를) 갱신하지 못했습니다" + (stale ? " · " + stale : ""));
+    pushToast("⚠️ " + names + "을(를) 갱신하지 못했습니다" + (stale ? " · " + stale : ""), "status-names-stale");
     addLive(scope + " 일부 실패 · " + names, "warn");
     return true;
   }
@@ -575,7 +575,7 @@
     if (statusLoad.mode === "cached") {
       paintFreshness();
       if (!muteToast) {
-        pushToast("최신 현황을 받지 못해 저장된 화면을 보여드려요");
+        pushToast("최신 현황을 받지 못해 저장된 화면을 보여드려요", "status-cached-fallback");
         addLive("현황 새로고침 실패 · 저장된 화면 표시", "warn");
       }
       return;
@@ -660,14 +660,14 @@
 
   /* 새로고침 */
   $("refresh-btn").addEventListener("click", function () {
-    pushToast("현황을 새로 불러오는 중…");
+    pushToast("현황을 새로 불러오는 중…", "status-refreshing");
     loadStatus(getPass()).then(function () {
       paintData();
       reportStatusLoad(true);
       loadTasks(function (ok) {
-        if (statusLoad.mode === "cached") pushToast("최신 현황을 받지 못해 저장된 화면을 봅니다");
-        else if (statusLoad.mode === "empty") pushToast(statusReasonText(statusLoad.reason));
-        else pushToast(ok ? "현황 · 작업함 갱신 완료" : "현황 갱신 완료 (작업함 연결 지연)");
+        if (statusLoad.mode === "cached") pushToast("최신 현황을 받지 못해 저장된 화면을 봅니다", "status-cached");
+        else if (statusLoad.mode === "empty") pushToast(statusReasonText(statusLoad.reason), "status-empty");
+        else pushToast(ok ? "현황 · 작업함 갱신 완료" : "현황 갱신 완료 (작업함 연결 지연)", ok ? "status-refreshed" : "status-partial");
       });
       blip(720, 0.07);
     });
@@ -683,7 +683,7 @@
         endBusy();
         paintData();
         if (d) { reportStatusLoad(true); pushToast("현황 자료를 다시 불러왔습니다"); }
-        else { reportStatusLoad(true); pushToast(statusReasonText(statusLoad.reason)); }
+        else { reportStatusLoad(true); pushToast(statusReasonText(statusLoad.reason), "status-retry-empty"); }
       });
     });
   }
@@ -1949,7 +1949,7 @@
         blip(880, 0.06);
       })
       .catch(function (err) {
-        pushToast("❌ 복사하지 못했습니다 · " + String((err && err.message) || "브라우저 권한").slice(0, 90));
+        pushToast("❌ 복사하지 못했습니다 · " + String((err && err.message) || "브라우저 권한").slice(0, 90), "result-copy-fail");
       })
       .finally(function () { if (btn) btn.removeAttribute("data-busy"); });
   }
@@ -1978,7 +1978,7 @@
       })
       .catch(function (err) {
         var msg = String((err && err.message) || "네트워크 오류");
-        pushToast("❌ 옵시디언 업로드 실패 · " + msg.slice(0, 120));
+        pushToast("❌ 옵시디언 업로드 실패 · " + msg.slice(0, 120), "obsidian-upload-fail");
         addLive("옵시디언 업로드 실패 · " + msg.slice(0, 80), "error");
       })
       .finally(function () { if (btn) { btn.removeAttribute("data-busy"); btn.disabled = false; } });
@@ -2091,7 +2091,7 @@
 
   function cancelTask(id, key, btn) {
     var t = cancelTargetRow(id, key);
-    if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요"); return; }
+    if (!t) { pushToast("작업을 찾지 못했습니다 · 새로고침해 주세요", "task-cancel-missing"); return; }
     /* 워커가 이미 중단 불가로 답한 행 — TASK_CANCEL 행을 또 만들지 않는다(버튼을 숨겨도
        옛 화면·연타로 들어올 수 있어 마지막에 한 번 더 막는다). */
     if (cancelRefusalAt(t)) {
@@ -2122,7 +2122,7 @@
         saveCancelRequested();
         renderPanel();
         refreshTasksSoon();
-        pushToast("🛑 취소 요청을 이미 접수했어요 · 워커가 곧 취소합니다");
+        pushToast("🛑 취소 요청을 이미 접수했어요 · 워커가 곧 취소합니다", "task-cancel-accepted");
         return;
       }
       if (!ok) {
@@ -2134,7 +2134,7 @@
       saveCancelRequested();
       renderPanel();
       refreshTasksSoon();
-      pushToast("🛑 취소 요청을 접수했어요 · 워커가 곧 취소합니다");
+      pushToast("🛑 취소 요청을 접수했어요 · 워커가 곧 취소합니다", "task-cancel-accepted");
       addLive("🛑 작업 취소 요청 · " + taskTitle(t).slice(0, 40), "warn");
     });
   }
@@ -2330,6 +2330,9 @@
   }
   function ktWrite(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
 
+  /* 카톡 목록 한 번에 받는 건수 — 첫 페이지와 '이전 대화'가 같은 상한을 쓰도록 한 곳에서 정한다.
+     (Round 52 — 두 URL 에 `limit=300` 이 각각 적혀 있어 한쪽만 고치면 페이지 경계가 어긋났다.) */
+  var KT_INBOX_LIMIT = 300;
   var ktState = {
     loading: false, error: "", listError: "", status: null, messages: [], loadedAt: "",
     room: "", roomMessages: [], roomLoading: false, roomError: "", olderLoading: false, olderError: "", hasMore: false,
@@ -2863,7 +2866,7 @@
     ktState.olderError = "";
     ktPaint();
     ktState.hasMore = false;
-    return ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=300&include_archive=1")
+    return ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=" + KT_INBOX_LIMIT + "&include_archive=1")
       .then(function (res) {
         if (ktState.room !== room) return;
         ktState.roomMessages = Array.isArray(res.messages) ? res.messages : [];
@@ -2904,7 +2907,7 @@
     ktState.olderLoading = true;
     ktState.olderError = "";
     ktPaint();
-    ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=300&include_archive=1&before=" + (oldest + 1))
+    ktApi("/api/office/kakao/inbox?room=" + encodeURIComponent(room) + "&limit=" + KT_INBOX_LIMIT + "&include_archive=1&before=" + (oldest + 1))
       .then(function (res) {
         if (ktState.room !== room) return;
         var known = {}, merged = [];
@@ -2928,7 +2931,7 @@
         ktState.olderError = ktErrText(err, "이전 대화를 불러오지 못했습니다");
         ktState.hasMore = true;
         ktPaint();
-        pushToast("❌ " + ktState.olderError.slice(0, 90));
+        pushToast("❌ " + ktState.olderError.slice(0, 90), "kakao-history-fail");
       });
   }
 
@@ -2963,7 +2966,7 @@
             .then(function (out) { ktMergeOutbox(out); ktPaint(); }).catch(function () {});
         }, 2500);
       })
-      .catch(function (err) { pushToast("❌ " + ktErrText(err, "전송 예약에 실패했습니다").slice(0, 90)); })
+      .catch(function (err) { pushToast("❌ " + ktErrText(err, "전송 예약에 실패했습니다").slice(0, 90), "kakao-send-schedule-fail"); })
       .then(function () {
         ktState.sending = false;
         var b = document.getElementById("kt-send");
@@ -3020,7 +3023,7 @@
     }).catch(function (err) {
       ktState.summaryBusy = false;
       ktPaint();
-      pushToast("❌ " + String((err && err.message) || "요약하지 못했습니다").slice(0, 90));
+      pushToast("❌ " + String((err && err.message) || "요약하지 못했습니다").slice(0, 90), "kakao-summary-fail");
     });
   }
 
@@ -3119,7 +3122,7 @@
     postTask(text, taskPostRoom(pick.key, "ceo"), function (ok) {
       ktDraft.busy = "";
       if (!ok) {
-        pushToast("❌ 작업함 등록 실패 · 연결을 확인해 주세요");
+        pushToast("❌ 작업함 등록 실패 · 연결을 확인해 주세요", "task-send-fail");
         ktPaint();
         return;
       }
@@ -3678,6 +3681,32 @@
      "무슨 일이 있었나"를 지속 신호로 본다(화면 동작·문구는 그대로, 읽기 전용 진단만 추가). */
   var toastState = { seq: 0, last: null, log: [] };
   var TOAST_LOG_MAX = 5;
+  /* Round 52 — 토스트 프라이버시 경계·사건 코드.
+     Round 51 의 `__office.toast()` 는 실사용 화면에도 남는 읽기 전용 진단인데, 최근 5개 토스트의
+     **문구 원문**을 그대로 돌려주었다. 토스트에는 서버 응답·커밋 오류·업로드 실패 사유가 섞이므로
+     확장·주입 스크립트가 `window.__office` 를 훑어 화면에 3.2초만 뜨는 문구를 계속 읽어 갈 수 있었다.
+     지금은 문구(`text`)를 `?e2e=1` 로 연 테스트 표면에서만 돌려주고, 실사용에는 사건 코드
+     (`kind`·`code`)만 남긴다. 문구가 바뀌어도 e2e·진단이 같은 사건을 가리킨다.
+     문구에 섞이는 자격 증명 모양(질의 token=·Bearer·API 키)은 화면에도 남기지 않는다. */
+  var TOAST_TEXT_MAX = 240;
+  function toastKindOf(message) {
+    var s = String(message || "");
+    if (s.indexOf("❌") === 0) return "error";
+    if (s.indexOf("⚠") === 0) return "warn";
+    if (s.indexOf("✅") === 0) return "ok";
+    if (s.indexOf("🛑") === 0) return "action";
+    return "info";
+  }
+  function toastDetail(text) {
+    var s = String(text == null ? "" : text)
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    s = s.replace(/([?&](?:token|key|code|secret|password|pw|access_token|refresh_token)=)[^&\s]*/gi, "$1***");
+    s = s.replace(/\b(Bearer|token|apikey|api_key)\s+[A-Za-z0-9._~+\/-]{12,}/gi, "$1 ***");
+    s = s.replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,})\b/g, "***");
+    return s.length > TOAST_TEXT_MAX ? s.slice(0, TOAST_TEXT_MAX - 1) + "…" : s;
+  }
 
   function addLive(text, kind) {
     var li = document.createElement("li");
@@ -3687,16 +3716,20 @@
     while (liveEl.children.length > 3) liveEl.removeChild(liveEl.lastChild);
   }
 
-  function pushToast(text) {
-    var message = String(text == null ? "" : text);
+  /* `code` 는 사건 코드(선택) — 문구 대신 안정된 이름으로 e2e·진단이 같은 일을 가리킨다. */
+  function pushToast(text, code) {
+    var message = toastDetail(text);
+    var kind = toastKindOf(message);
     toastState.seq += 1;
-    toastState.last = { text: message, seq: toastState.seq, at: Date.now() };
+    toastState.last = { text: message, seq: toastState.seq, at: Date.now(), kind: kind, code: String(code || "") };
     toastState.log.push(toastState.last);
     if (toastState.log.length > TOAST_LOG_MAX) toastState.log.splice(0, toastState.log.length - TOAST_LOG_MAX);
     toastEl.textContent = message;
-    /* 상태 속성 — DOM 만 보는 e2e·디버깅이 "몇 번째·보이는 중"을 읽는다(문구가 바뀌어도 안정). */
+    /* 상태 속성 — DOM 만 보는 e2e·디버깅이 "몇 번째·보이는 중·무슨 사건"을 읽는다(문구가 바뀌어도 안정). */
     toastEl.setAttribute("data-toast-seq", String(toastState.seq));
     toastEl.setAttribute("data-toast-state", "shown");
+    toastEl.setAttribute("data-toast-kind", kind);
+    toastEl.setAttribute("data-toast-code", toastState.last.code);
     toastEl.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
@@ -4416,12 +4449,12 @@
       if (!ok) {
         item.failed = true;
         addLive("릴레이 작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
-        pushToast("작업함 전송 실패 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증 확인)" : ""));
+        pushToast("작업함 전송 실패 · 연결을 확인해 주세요" + (payload && payload.error === "unauthorized" ? " (인증 확인)" : ""), "task-send-fail");
         gcPaint();
         return;
       }
       addLive("🔄 릴레이 접수 · Room=relay (우현 프롬프트 변환 대기)", "task");
-      pushToast("🔄 릴레이를 시작했어요 · 우현(프롬프트) → 자비스(초안) → 서브봇(팩트체크·실전팁) → 자비스(최종) 순서로 이 방에 쌓입니다");
+      pushToast("🔄 릴레이를 시작했어요 · 우현(프롬프트) → 자비스(초안) → 서브봇(팩트체크·실전팁) → 자비스(최종) 순서로 이 방에 쌓입니다", "relay-started");
       loadTasks();
       setTimeout(function () { loadTasks(); }, 6000);
       setTimeout(function () { loadTasks(); }, 20000);
@@ -4654,7 +4687,7 @@
       if (!ok) {
         item.failed = true;
         addLive("옵시디언 검색 접수 실패 · 잠시 뒤 다시 시도합니다", "warn");
-        pushToast("작업함에 넣지 못했어요 · 연결을 확인해 주세요");
+        pushToast("작업함에 넣지 못했어요 · 연결을 확인해 주세요", "obsidian-ask-fail");
         paintObsidianFeed();
         return;
       }
@@ -4907,7 +4940,7 @@
       if (!ok) {
         item.failed = true;
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
-        pushToast("작업함 전송 실패 · 연결을 확인해 주세요");
+        pushToast("작업함 전송 실패 · 연결을 확인해 주세요", "task-send-fail");
         gcPaint();
         return;
       }
@@ -5232,7 +5265,7 @@
     }
     if (j.markdown) downloadMarkdownFile(j.filename || "brain-note.md", j.markdown);
     if (j.commit_error) {
-      pushToast("⚠ GitHub 커밋 실패 · " + String(j.commit_error).slice(0, 100) + " (Markdown으로 내려받음)");
+      pushToast("⚠ GitHub 커밋 실패 · " + String(j.commit_error).slice(0, 100) + " (Markdown으로 내려받음)", "obsidian-commit-fail");
       addLive("옵시디언 커밋 실패 · " + String(j.commit_error).slice(0, 80), "error");
     } else {
       pushToast("💾 저장소 토큰이 없어 Markdown 파일로 내려받았습니다");
@@ -5244,7 +5277,7 @@
   function handleOfficeSessionExpired() {
     try { sessionStorage.removeItem(OFFICE_SESSION_KEY); } catch (e) {}
     try { sessionStorage.removeItem(PASS_KEY); } catch (e) {}
-    pushToast("🔐 로그인 세션이 만료됐습니다. 다시 로그인해 주세요");
+    pushToast("🔐 로그인 세션이 만료됐습니다. 다시 로그인해 주세요", "auth-expired");
     addLive("로그인 세션 만료 · 다시 로그인해 주세요", "error");
     setTimeout(function () { location.reload(); }, 1400);
   }
@@ -5835,7 +5868,7 @@
     } else if (isOffline()) {
       pushToast("📴 오프라인 · 기기에 저장했어요. 연결되면 서버에 함께 저장합니다");
     } else {
-      pushToast("기기에 저장했어요 · 서버에 못 보냈습니다(" + String((err && err.message) || "연결").slice(0, 60) + ")");
+      pushToast("기기에 저장했어요 · 서버에 못 보냈습니다(" + String((err && err.message) || "연결").slice(0, 60) + ")", "memo-save-fail");
     }
   }
 
@@ -8303,6 +8336,24 @@
      만 보아, 자동화 브라우저로 열린 실사용 화면(확장·주입 스크립트)에서도 제어 훅이 열렸다.
      e2e 테스트는 주소에 `e2e=1` 을 붙여 같은 훅을 쓴다. 돌려주는 값은 얼려 호출자가 내부
      배열·객체를 바꾸지 못하게 한다. */
+  /* 문구 원문은 테스트 표시(`?e2e=1`)에서만 — 실사용 진단은 사건 코드만 돌려준다(Round 52). */
+  function toastView(includeText) {
+    var last = toastState.last;
+    var view = {
+      seq: toastState.seq,
+      kind: last ? last.kind : "",
+      code: last ? last.code : "",
+      at: last ? last.at : 0,
+      visible: toastEl.classList.contains("show"),
+      recent: Object.freeze(toastState.log.map(function (t) {
+        return Object.freeze(includeText
+          ? { text: t.text, seq: t.seq, kind: t.kind, code: t.code }
+          : { seq: t.seq, kind: t.kind, code: t.code });
+      }))
+    };
+    if (includeText) view.text = last ? last.text : "";
+    return Object.freeze(view);
+  }
   var dbgSurface = {
     ready: true,
     /* 뉴스 동기화 일정표 — 테스트가 "지금 몇 개의 일정이 걸렸나"를 직접 본다(브라우저 순서까지 확인). */
@@ -8322,22 +8373,13 @@
     loadState: function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); },
     /* 토스트 상태 — 읽기 전용 진단(Round 51). e2e 는 "문구가 떠 있었나"(일시적) 대신
        "무슨 토스트가 몇 번째로 났나"(지속)를 본다. 최근 5개까지만 돌려준다. */
-    toast: function () {
-      return Object.freeze({
-        seq: toastState.seq,
-        text: toastState.last ? toastState.last.text : "",
-        at: toastState.last ? toastState.last.at : 0,
-        visible: toastEl.classList.contains("show"),
-        recent: Object.freeze(toastState.log.map(function (t) {
-          return Object.freeze({ text: t.text, seq: t.seq });
-        }))
-      });
-    }
+    toast: function () { return toastView(dbgText); }
   };
   var dbgControls = false;
   try {
     dbgControls = new URLSearchParams(location.search).get("e2e") === "1";
   } catch (e) { dbgControls = false; }
+  var dbgText = dbgControls;
   if (dbgControls) {
     dbgSurface.chars = chars;
     dbgSurface.subject = subject;

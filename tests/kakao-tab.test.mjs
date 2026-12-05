@@ -93,7 +93,10 @@ test("보낸 말풍선은 서버 발신 이력으로 발송 예약→전송 중�
 });
 
 test("버퍼를 넘어선 과거 대화는 아카이브 페이징으로 이어 읽는다", () => {
-  assert.match(app, /inbox\?room=" \+ encodeURIComponent\(room\) \+ "&limit=300&include_archive=1"/);
+  /* 상한은 화면 상수 한 곳이 정본 — 두 URL 이 같은 값을 쓰는지 본다(Round 52). */
+  assert.match(app, /var KT_INBOX_LIMIT = 300;/);
+  const inboxUrls = app.match(/inbox\?room=" \+ encodeURIComponent\(room\) \+ "&limit=" \+ KT_INBOX_LIMIT \+ "&include_archive=1/g) || [];
+  assert.equal(inboxUrls.length, 2, "첫 페이지·이전 페이지 모두 같은 상한을 씁니다");
   assert.match(app, /function ktLoadOlder/, "위로 더 로더가 있어야 합니다");
   assert.match(app, /id="kt-older"/, "이전 대화 더 보기 버튼");
   assert.match(app, /before=" \+ \(oldest \+ 1\)/, "가장 오래된 시각을 커서로 씁니다");

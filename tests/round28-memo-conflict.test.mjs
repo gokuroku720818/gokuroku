@@ -11,7 +11,7 @@
 */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { waitText, waitTextEquals } from "./lib/stable-text.mjs";
+import { readText, waitText, waitTextEquals } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -299,8 +299,8 @@ async function openPage(options = {}) {
   return { context, page, errors, server };
 }
 
-const noteText = page => page.textContent("#dash-memo-note");
-const listText = page => page.textContent("#dash-open-tasks");
+const noteText = page => readText(page, "#dash-memo-note");
+const listText = page => readText(page, "#dash-open-tasks");
 
 async function addMemo(page, title, body) {
   await page.click("#dash-memo-add");

@@ -6,6 +6,8 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { readText } from "./lib/stable-text.mjs";
+import { officeUrl } from "./lib/office-page.mjs";
 
 /* Round 42 — 🪙 쌀먹 대시보드 인터랙티브 강화.
    1. 추천코드 원클릭 📋 복사 (navigator.clipboard + 폴백, 완료 피드백)
@@ -156,7 +158,7 @@ async function openDashboard(browser, url, viewport) {
   await page.route("https://accounts.google.com/**", route => route.fulfill({
     status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
   }));
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.goto(officeUrl(url, { e2e: true }), { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     sessionStorage.setItem("jabis-office-google-session", "round42-token");
     sessionStorage.setItem("jabis-office-pass", "google-session");
@@ -228,7 +230,7 @@ for (const viewport of [MOBILE, DESKTOP]) {
       await page.waitForSelector("#cal-modal:not([hidden]) #cal-summary");
       assert.match(await page.inputValue("#cal-summary"), /크리스마스 경품 마감/);
       assert.equal(await page.inputValue("#cal-date"), "2026-12-09");
-      assert.match(await page.textContent("#cal-chip"), /경품/);
+      assert.match(await readText(page, "#cal-chip", /경품/), /경품/);
       await page.click("#cal-submit");
       await page.waitForFunction(() => document.getElementById("cal-modal").hidden === true);
       const sent = posts.find(p => String(p.task || p["0"] || p.text || "").includes("CALENDAR_ADD"));

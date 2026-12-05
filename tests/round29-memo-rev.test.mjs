@@ -17,6 +17,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { readText } from "./lib/stable-text.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_PASS = "round29-rev-pass";
@@ -288,8 +289,8 @@ async function openPage(options = {}) {
   return { context, page, errors, server };
 }
 
-const listText = page => page.textContent("#dash-open-tasks");
-const noteText = page => page.textContent("#dash-memo-note");
+const listText = page => readText(page, "#dash-open-tasks");
+const noteText = page => readText(page, "#dash-memo-note");
 const waitSaved = page => page.waitForFunction(() => /서버에 저장되어/.test(document.getElementById("dash-memo-note").textContent));
 
 async function editMemo(page, id, title, body) {

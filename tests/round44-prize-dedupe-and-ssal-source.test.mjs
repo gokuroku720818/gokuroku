@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
+import { readText } from "./lib/stable-text.mjs";
 
 /* Round 44 — 레드팀 11사이클: 경품 일정 중복 접수(서버 정본) · 쌀먹 실패 출처 구분.
    1) localStorage 기억이 없는 다른 기기·시크릿 창에서도, 작업함에 같은 마감의
@@ -200,7 +201,7 @@ test("다른 기기에서도 작업함에 접수된 마감은 '접수됨(비활�
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
-    assert.match(await page.textContent(".ssal-prize-cal.is-done"), /접수됨/);
+    assert.match(await readText(page, ".ssal-prize-cal.is-done", /접수됨/), /접수됨/);
     assert.equal(await page.locator("[data-prize-cal]").count(), 0, "서버에 접수된 마감의 버튼이 남아 있습니다");
     assert.match(await page.getAttribute(".ssal-prize-cal.is-done", "title"), /작업함에 이미 접수/);
     const before = posts.length;
@@ -254,11 +255,11 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
         box => /ssalmeok\.json/.test((document.getElementById(box) || {}).textContent || ""),
         id, { timeout: 8000 }
       );
-      const text = await page.textContent(`#${id}`);
+      const text = await readText(page, `#${id}`);
       assert.match(text, /불러오지 못했어요/, `${id}`);
       assert.match(text, /서버 응답 오류|연결을 확인|Google 세션/, `${id} 가 실패 이유를 알리지 않습니다`);
     }
-    const note = await page.textContent("#dash-ssal-note");
+    const note = await readText(page, "#dash-ssal-note");
     assert.match(note, /ssalmeok\.json 을 불러오지 못했어요/);
   });
 
@@ -269,10 +270,10 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
     await page.waitForFunction(() => /events\.json/.test((document.getElementById("dash-ssal-prizes") || {}).textContent || ""), { timeout: 8000 });
-    const prizes = await page.textContent("#dash-ssal-prizes");
+    const prizes = await readText(page, "#dash-ssal-prizes");
     assert.match(prizes, /경품 이벤트\(events\.json\)을 불러오지 못했어요/);
     assert.match(prizes, /서버 응답 오류|연결을 확인|Google 세션/);
-    const note = await page.textContent("#dash-ssal-note");
+    const note = await readText(page, "#dash-ssal-note");
     assert.match(note, /events\.json 도 불러오지 못했어요/);
   });
 });
