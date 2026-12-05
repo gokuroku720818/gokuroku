@@ -7251,7 +7251,242 @@
       ? "기준 " + evState.updated + " · 시트 Events 탭(읽기 전용)"
       : "시트 Events 탭 · 읽기 전용");
     bindEventsControls();
+    paintSsalPrizes();   /* 🪙 쌀먹 카드의 경품 패널도 같은 목록을 쓴다 — 함께 갱신 */
   }
+
+  /* 🪙 쌀먹 대시보드 — 본폰 자비스(@ajiu1)가 미니앱으로 모아 볼트 state 브랜치
+     `06_Archive/_system/ssalmeok.json` 에 올린 설문 패널·추천코드·수익 내역·루틴을
+     백엔드(`/api/office/ssalmeok`)가 정리해 내려준다. 경품 '목록'은 기존
+     `/api/office/events`(evState)를 그대로 함께 쓴다 — 두 파일은 서로를 모르고 따로
+     갱신되므로 한 응답에 억지로 합치지 않고 화면에서 나란히 보여 준다.
+     응답 계약: { ok, updated_at, source, summary{11}, referral_codes[], daily_income[],
+                  surveys[], routines[], counts{} } — 낯선 모양도 여기서 한 번 더 다듬는다. */
+  var ssal = {
+    loaded: false, loading: false, at: 0, error: "",
+    summary: {}, codes: [], income: [], surveys: [], routines: [], updated: "", source: ""
+  };
+  var SSAL_AMOUNT_MAX = 999999999;
+  var SSAL_CODES_MAX = 20;
+  var SSAL_INCOME_MAX = 12;
+  var SSAL_SURVEYS_MAX = 14;
+  var SSAL_ROUTINES_MAX = 12;
+  var SSAL_PRIZE_ROWS_MAX = 3;
+  var SSAL_SUMMARY_KEYS = [
+    "total_earned", "today_earned", "naverpay_total", "referral_total",
+    "pharma_points", "pharma_pending", "survey_points", "survey_joined",
+    "survey_total", "prize_count", "coupang_points"
+  ];
+
+  function ssalAmount(v) {
+    var n = Number(v);
+    if (!isFinite(n) || n < 0) return 0;
+    return Math.min(SSAL_AMOUNT_MAX, Math.floor(n));
+  }
+  function ssalMoney(v) {
+    return ssalAmount(v).toLocaleString("ko-KR");
+  }
+  function ssalText(v, max) {
+    if (v == null || typeof v === "object") return "";
+    return String(v).replace(/\s+/g, " ").trim().slice(0, max || 80);
+  }
+  function ssalRows(raw, max) {
+    return (Array.isArray(raw) ? raw : []).slice(0, max).filter(function (x) {
+      return x && typeof x === "object" && !Array.isArray(x);
+    });
+  }
+  /* 수익 날짜 — 서버가 `MM/DD` 로 주지만 응답이 낯설어도 화면이 깨지지 않게 한 번 더 접는다. */
+  function ssalDay(v) {
+    var s = ssalText(v, 20);
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[2] + "/" + m[3];
+    m = s.match(/^(\d{1,2})\/(\d{1,2})$/);
+    if (m) return pad2(Number(m[1])) + "/" + pad2(Number(m[2]));
+    return "";
+  }
+
+  function ssalApply(j) {
+    var raw = j && j.summary && typeof j.summary === "object" ? j.summary : {};
+    var summary = {};
+    SSAL_SUMMARY_KEYS.forEach(function (key) { summary[key] = ssalAmount(raw[key]); });
+    ssal.summary = summary;
+    ssal.codes = ssalRows(j && j.referral_codes, SSAL_CODES_MAX).map(function (row) {
+      return {
+        panel: ssalText(row.panel, 40),
+        code: ssalText(row.code, 40),
+        rule: ssalText(row.rule, 120)
+      };
+    }).filter(function (row) { return row.code; });
+    ssal.income = ssalRows(j && j.daily_income, 60).map(function (row) {
+      return { date: ssalDay(row.date), amount: ssalAmount(row.amount), detail: ssalText(row.detail, 200) };
+    }).filter(function (row) { return row.date || row.detail; });
+    ssal.surveys = ssalRows(j && j.surveys, 60).map(function (row) {
+      return {
+        name: ssalText(row.name, 40), url: safeUrl(row.url), status: ssalText(row.status, 60),
+        done: row.done === true || row.done === "true", note: ssalText(row.note, 200)
+      };
+    }).filter(function (row) { return row.name; });
+    ssal.routines = ssalRows(j && j.routines, 60).map(function (row) {
+      return {
+        name: ssalText(row.name || row.title, 40), schedule: ssalText(row.schedule, 120),
+        state: ssalText(row.state, 10).toLowerCase(), status: ssalText(row.status, 120),
+        note: ssalText(row.note, 200)
+      };
+    }).filter(function (row) { return row.name; });
+    ssal.updated = ssalText(j && j.updated_at, 40);
+    ssal.source = ssalText(j && j.source, 80);
+    ssal.loaded = true;
+    ssal.error = "";
+  }
+
+  function loadSsalmeok(force) {
+    if (!dashViewStart(ssal, force)) return;
+    fetchDashJson("/api/office/ssalmeok", function (j) {
+      ssal.loading = false;
+      if (j && j.ok === true) {
+        ssal.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
+        ssalApply(j);
+      } else {
+        ssal.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
+        ssal.error = "load";
+      }
+      paintSsalmeok();
+    });
+  }
+
+  function ssalTileHTML(label, value, foot) {
+    return '<li class="ssal-tile"><span class="ssal-tile-label">' + esc(label) + '</span>' +
+      '<strong class="ssal-tile-value">' + esc(value) + '</strong>' +
+      '<span class="ssal-tile-foot">' + esc(foot) + '</span></li>';
+  }
+
+  function ssalSummaryHTML() {
+    var s = ssal.summary;
+    var joined = ssalAmount(s.survey_joined), total = ssalAmount(s.survey_total);
+    return "".concat(
+      ssalTileHTML("총 누적", ssalMoney(s.total_earned), "원·P 합산"),
+      ssalTileHTML("오늘", ssalMoney(s.today_earned), "오늘 실적"),
+      ssalTileHTML("네이버페이", ssalMoney(s.naverpay_total), "원"),
+      ssalTileHTML("쿠팡", ssalMoney(s.coupang_points), "P"),
+      ssalTileHTML("약사몰", ssalMoney(s.pharma_points), "예정 " + ssalMoney(s.pharma_pending)),
+      ssalTileHTML("설문 가입", joined + "/" + total, ssalMoney(s.survey_points) + "P"),
+      ssalTileHTML("추천 적립", ssalMoney(s.referral_total), "원"),
+      ssalTileHTML("경품", ssalMoney(s.prize_count) + "건", "응모·당첨")
+    );
+  }
+
+  function ssalCodesHTML() {
+    if (!ssal.codes.length) return '<li class="ssal-empty">등록된 추천코드가 없습니다</li>';
+    return ssal.codes.map(function (row) {
+      return '<li class="ssal-code"><span class="ssal-code-panel">' + esc(row.panel || "—") + '</span>' +
+        '<b class="ssal-code-value">' + esc(row.code) + '</b>' +
+        (row.rule ? '<span class="ssal-code-rule">' + esc(row.rule) + '</span>' : "") + '</li>';
+    }).join("");
+  }
+
+  function ssalIncomeHTML() {
+    if (!ssal.income.length) return '<li class="ssal-empty">수익 내역이 아직 없습니다</li>';
+    return ssal.income.slice(0, SSAL_INCOME_MAX).map(function (row) {
+      return '<li class="ssal-income"><span class="ssal-income-date">' + esc(row.date || "—") + '</span>' +
+        '<b class="ssal-income-amount">+' + esc(ssalMoney(row.amount)) + '</b>' +
+        '<span class="ssal-income-detail">' + esc(row.detail || "") + '</span></li>';
+    }).join("");
+  }
+
+  function ssalSurveysHTML() {
+    if (!ssal.surveys.length) return '<li class="ssal-empty">설문 패널 기록이 없습니다</li>';
+    return ssal.surveys.map(function (row) {
+      var name = row.url
+        ? '<a class="ssal-panel-link" href="' + esc(safeUrl(row.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(row.name) + '</a>'
+        : '<span class="ssal-panel-name">' + esc(row.name) + '</span>';
+      return '<li class="ssal-survey' + (row.done ? " is-done" : "") + '">' +
+        '<span class="ssal-survey-state">' + (row.done ? "완료" : "대기") + '</span>' +
+        '<span class="ssal-survey-main">' + name +
+        (row.status ? '<span class="ssal-survey-status">' + esc(row.status) + '</span>' : "") + '</span>' +
+        (row.note ? '<span class="ssal-survey-note">' + esc(row.note) + '</span>' : "") + '</li>';
+    }).join("");
+  }
+
+  function ssalRoutinesHTML() {
+    if (!ssal.routines.length) return '<li class="ssal-empty">쌀먹 루틴 기록이 없습니다</li>';
+    return ssal.routines.slice(0, SSAL_ROUTINES_MAX).map(function (row) {
+      var paused = row.state === "paused" || row.state === "off";
+      return '<li class="ssal-routine">' +
+        '<span class="ssal-routine-state ' + (paused ? "off" : "on") + '">' + (paused ? "정지" : "가동") + '</span>' +
+        '<span class="ssal-routine-main"><span class="ssal-routine-name">' + esc(row.name) + '</span>' +
+        (row.schedule ? '<span class="ssal-routine-schedule">' + esc(row.schedule) + '</span>' : "") + '</span>' +
+        (row.status || row.note ? '<span class="ssal-routine-note">' + esc(row.status || row.note) + '</span>' : "") + '</li>';
+    }).join("");
+  }
+
+  /* 🎁 경품 — 목록은 이미 불러 둔 evState(/api/office/events)를 그대로 쓴다. 상태별 건수와
+     '앞으로 올' 마감 가까운 3건만 골라 보여 주고, 전체 필터·목록은 경품 카드가 맡는다. */
+  function ssalPrizesHTML() {
+    if (!evState.loaded && !evState.error) return '<li class="ssal-empty">경품 이벤트를 불러오는 중…</li>';
+    if (!evState.loaded) return '<li class="ssal-empty">경품 이벤트를 불러오지 못했어요</li>';
+    if (!evState.items.length) return '<li class="ssal-empty">등록된 경품 이벤트가 없습니다</li>';
+    var chips = EV_STATUS_ORDER.filter(function (status) { return status !== "기타"; }).map(function (status) {
+      var count = ssalAmount(evState.counts[status]);
+      return '<span class="ssal-prize-chip st-' + esc(status) + '">' + esc(status) + ' <b>' + esc(count) + '</b></span>';
+    }).join("");
+    var today = ymd(new Date());
+    var soon = evState.items.filter(function (item) {
+      var due = evDueDate(item && item.deadline);
+      return !!due && due >= today;
+    }).sort(function (a, b) {
+      return evDueDate(a && a.deadline).localeCompare(evDueDate(b && b.deadline));
+    }).slice(0, SSAL_PRIZE_ROWS_MAX).map(function (item) {
+      return '<li class="ssal-prize-row"><span class="ssal-prize-name">' + esc(ssalText(item.event, 60) || "—") + '</span>' +
+        '<span class="ssal-prize-due">마감 ' + esc(shortWhen(String(item.deadline || ""))) + '</span></li>';
+    }).join("");
+    return '<li class="ssal-prize-chips" aria-label="경품 상태별 건수">' + chips + '</li>' +
+      (soon || '<li class="ssal-empty">예정된 마감이 없습니다</li>');
+  }
+
+  function ssalWaitingHTML() {
+    return '<li class="ssal-empty">불러오는 중…</li>';
+  }
+  function ssalFailedHTML() {
+    return '<li class="ssal-empty">쌀먹 현황을 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요</li>';
+  }
+  function paintSsalPrizes() {
+    var box = document.getElementById("dash-ssal-prizes");
+    if (box) setHTML(box, ssalPrizesHTML());
+  }
+
+  function paintSsalmeok() {
+    var summaryBox = document.getElementById("dash-ssal-summary");
+    if (!summaryBox) return;
+    if (!ssal.loaded && ssal.error) setHTML(summaryBox, ssalFailedHTML());
+    else if (!ssal.loaded) setHTML(summaryBox, ssalWaitingHTML());
+    else setHTML(summaryBox, ssalSummaryHTML());
+    var codesBox = document.getElementById("dash-ssal-codes");
+    if (codesBox) setHTML(codesBox, ssal.loaded ? ssalCodesHTML() : ssalWaitingHTML());
+    var incomeBox = document.getElementById("dash-ssal-income");
+    if (incomeBox) setHTML(incomeBox, ssal.loaded ? ssalIncomeHTML() : ssalWaitingHTML());
+    var surveysBox = document.getElementById("dash-ssal-surveys");
+    if (surveysBox) setHTML(surveysBox, ssal.loaded ? ssalSurveysHTML() : ssalWaitingHTML());
+    var routinesBox = document.getElementById("dash-ssal-routines");
+    if (routinesBox) setHTML(routinesBox, ssal.loaded ? ssalRoutinesHTML() : ssalWaitingHTML());
+    paintSsalPrizes();
+    var done = ssal.surveys.filter(function (row) { return row.done; }).length;
+    dashText("dash-ssal-surveys-count", ssal.surveys.length ? done + "/" + ssal.surveys.length : "—");
+    dashText("dash-ssal-tag", !ssal.loaded ? "—" : ssal.surveys.length ? "설문 " + done + "/" + ssal.surveys.length : "총 " + ssalMoney(ssal.summary.total_earned));
+    dashText("dash-ssal-note", !ssal.loaded
+      ? (ssal.error ? "쌀먹 현황을 불러오지 못했어요 · state 브랜치 ssalmeok.json" : "state 브랜치 ssalmeok.json · 읽기 전용")
+      : (ssal.updated ? "기준 " + shortWhen(ssal.updated) + " · " : "") + "state 브랜치 ssalmeok.json · 읽기 전용");
+  }
+  (function bindSsalmeok() {
+    var btn = document.getElementById("dash-ssal-refresh");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var end = beginBusyButton(btn, "…", "⟳");
+      ssal.error = "";
+      paintSsalmeok();
+      loadSsalmeok(true);
+      loadEvents(true);
+      setTimeout(end, 400);
+    });
+  })();
 
   /* 📓 옵시디언 퀵 메모 인박스 — 본폰이 볼트 `state` 브랜치 `06_Archive/_system/dashboard.json`
      에 올린 현황을 백엔드(`/api/office/dashboard`)가 정리해 준다(볼트 토큰은 브라우저로 오지 않는다).
@@ -8358,6 +8593,7 @@
     loadAutomations(false);
     loadBriefings(false);
     loadEvents(false);
+    loadSsalmeok(false);
     loadObsidianInbox(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
   }
@@ -8479,7 +8715,8 @@
       addLive("피클 · 비서실 준비가 끝났습니다. 편하게 말씀해 주세요", "agent");
       buildMobileStatus();
       loadTasks(function () { rearmNewsSync({ resetBackoff: false }); });   /* 작업함을 받은 뒤 멈춘 뉴스 취소·결과 동기화를 다시 건다(대기 여부는 목록이 있어야 안다) — 진행 중인 백오프는 건드리지 않는다 */
-      loadOpenMemos(false);   /* 현황(status.enc.json)을 못 받아도 기기·서버 메모는 바로 보여 준다 */
+      loadOpenMemos(false);   /* 현황(status.enc.json)을 못 풀어도 기기·서버 메모는 바로 보여 준다 */
+      loadSsalmeok(false);
       loadObsidianInbox(false);
       pingBrainStatus();
       startTaskPolling();
