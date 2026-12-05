@@ -6279,8 +6279,21 @@
      화면만 `0000`~`9999` 를 받아, 서버가 '—'로 내보내는 `0050-01-01` 같은 값이 화면에서는
      성한 마감으로 정렬됐다(같은 파일을 두 화면이 다르게 해석). */
   var EV_DUE_YEAR_MIN = 1900, EV_DUE_YEAR_MAX = 2100;
-  function evDueDate(value) {
+  /* 시트에서 사람이 적은 날짜의 꼬리 주석·점·한국어 표기를 백엔드(`_date_note_free`·`_human_date`)와
+     같은 규칙으로 접는다(Round 45). 예전에는 화면만 `2026-12-31(회차)`·`2026.12.31`·`2026년 12월 31일`
+     을 읽지 못해, 백엔드가 정상으로 내보내는 마감을 '마감 없음'으로 밀어냈다(같은 값을 세 곳이
+     다르게 해석). 일정 등록 키(`prizeCalKey`)도 여기서 나온 날짜를 쓰므로 함께 정확해진다. */
+  function evDateClean(value) {
     var s = String(value == null ? "" : value).trim().replace(/^["']|["']$/g, "");
+    s = s.replace(/\s*[\(\[（【][^()\[\]（）【】]{0,20}[\)\]）】]\s*$/, "").trim();
+    var dot = s.match(/^(\d{4})\.(\d{1,2})\.(\d{1,2})$/);
+    if (dot) s = dot[1] + "-" + pad2(Number(dot[2])) + "-" + pad2(Number(dot[3]));
+    var ko = s.match(/^(\d{4})년\s*(\d{1,2})월(?:\s*(\d{1,2})일)?\s*(?:호|초|중|말)?$/);
+    if (ko) s = ko[1] + "-" + pad2(Number(ko[2])) + (ko[3] ? "-" + pad2(Number(ko[3])) : "");
+    return s;
+  }
+  function evDueDate(value) {
+    var s = evDateClean(value);
     var m = s.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=[ T]|$)/);
     if (!m) return "";
     var y = Number(m[1]);

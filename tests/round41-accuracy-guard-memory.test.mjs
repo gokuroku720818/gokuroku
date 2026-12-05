@@ -239,7 +239,7 @@ test("밀려난 칸도 기억의 수명으로 잘린다 — 저장소가 낡은 
 
 function dueHelpers() {
   return new Function("pad2", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX",
-    extractFn("evDueDate") + "\n" + extractFn("evDueRank") +
+    extractFn("evDateClean") + "\n" + extractFn("evDueDate") + "\n" + extractFn("evDueRank") +
     "\nreturn { date: evDueDate, rank: evDueRank };")(pad2, 1900, 2100);
 }
 

@@ -149,11 +149,35 @@ test("작업함 행 판정 — 키가 있으면 제목이 달라도 막고, 키 
   assert.equal(done(PRIZE_DUE, PRIZE_NAME, PRIZE_KEY), "done");
 });
 
-test("버전 표시는 gc121 / sw v221 이상이다", () => {
+test("경품 마감 날짜가 백엔드·검사기와 같은 규칙으로 꼬리 주석·점·한국어 표기를 읽는다", () => {
+  const ev = new Function(
+    [
+      "var EV_DUE_YEAR_MIN = 1900, EV_DUE_YEAR_MAX = 2100;",
+      'var pad2 = function (n) { return (n < 10 ? "0" : "") + n; };',
+      extractFn("evDateClean"), extractFn("evDueDate")
+    ].join("\n") + "\nreturn evDueDate;"
+  )();
+  const cases = [
+    ["2026-12-31", "2026-12-31"],
+    ["2026-12-31(회차)", "2026-12-31"],     // 시트 꼬리 주석
+    ["2026-12-06 24:00", "2026-12-06"],     // 그날의 끝
+    ["2026.12.31", "2026-12-31"],           // 점 표기
+    ["2026년 12월 31일", "2026-12-31"],     // 한국어 표기
+    ["2027년 1월호", "2027-01-31"],          // 연-월은 그 달 말일
+    ["2027-01 초", "2027-01-31"],
+    ["2101-01-01", ""],                     // 백엔드·검사기와 같은 1900~2100
+    ["1899-12-31", ""],
+    ["2026-02-29", ""],                     // 달력에 없는 날
+    ["아무말", ""]
+  ];
+  for (const [raw, want] of cases) assert.equal(ev(raw), want, raw);
+});
+
+test("버전 표시는 gc122 / sw v222 이상이다", () => {
   const gc = Number((html.match(/app\.js\?v=20261205gc(\d+)/) || [])[1]);
   const swv = Number((sw.match(/CACHE_PREFIX \+ "v(\d+)"/) || [])[1]);
-  assert.ok(gc >= 121, `gc${gc} — gc121 이상이어야 합니다`);
-  assert.ok(swv >= 221, `v${swv} — v221 이상이어야 합니다`);
+  assert.ok(gc >= 122, `gc${gc} — gc122 이상이어야 합니다`);
+  assert.ok(swv >= 222, `v${swv} — v222 이상이어야 합니다`);
   assert.match(sw, new RegExp(`app\\.js\\?v=20261205gc${gc}`));
 });
 
