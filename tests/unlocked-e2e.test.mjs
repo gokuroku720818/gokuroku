@@ -1,6 +1,6 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { waitText } from "./lib/stable-text.mjs";
+import { readText, waitText } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -809,13 +809,13 @@ test("대화 비우기(🧹)는 한 번 더 누를 때만 실행된다 (M6)", as
     const before = await page.locator("#b-thread-wrap .gc-task-turn").count();
     await page.click("#b-clear-btn");
     assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), before, "첫 탭으로는 지워지면 안 됩니다");
-    assert.equal(await page.textContent("#b-clear-btn"), "⚠️");
+    assert.equal(await readText(page, "#b-clear-btn", "⚠️"), "⚠️");
     assert.match(await waitText(page, "#toast", /한 번 더 누르면/), /한 번 더 누르면/);
 
     await page.click("#b-clear-btn");
     await page.waitForFunction(() => document.getElementById("toast")?.textContent.includes("대화를 비웠습니다"));
     assert.equal(await page.locator("#b-thread-wrap .gc-task-turn").count(), 0, "두 번째 탭에서 이 방의 기록이 가려져야 합니다");
-    assert.equal(await page.textContent("#b-clear-btn"), "🧹", "비운 뒤 버튼 표시가 돌아와야 합니다");
+    assert.equal(await readText(page, "#b-clear-btn", "🧹", "비운 뒤 버튼 표시가 돌아와야 합니다"), "🧹", "비운 뒤 버튼 표시가 돌아와야 합니다");
     /* 작업함 보드에는 그대로 남는다 — 비우기는 대화 피드만 가린다 */
     assert.equal(await page.locator("#gc-board-list .gc-task-card[data-task='301']").count(), 1);
     assert.deepEqual(errors, []);
@@ -941,7 +941,7 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     await unlockPage(page);
     await page.click("#tasks-btn");
     await page.waitForSelector("#panel-body [data-task='101']");
-    const first = await page.textContent("#tasks-foot");
+    const first = await readText(page, "#tasks-foot");
     assert.match(first, /작업함 1건 · \d{2}:\d{2} 갱신$/);
 
     const failHandler = route => route.fulfill({
@@ -955,14 +955,14 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     await page.waitForTimeout(400);
     await page.click("#refresh-btn");
     await page.waitForFunction(() => /기준 · 연결 지연/.test(document.getElementById("tasks-foot").textContent), null, { timeout: 5000 });
-    const stalled = await page.textContent("#tasks-foot");
+    const stalled = await readText(page, "#tasks-foot");
     assert.match(stalled, /작업함 1건 · \d{2}:\d{2} 기준 · 연결 지연$/);
-    assert.match(await page.textContent("#panel-body .p-state"), /작업함 연결 지연/);
+    assert.match(await readText(page, "#panel-body .p-state", /작업함 연결 지연/), /작업함 연결 지연/);
 
     await page.unroute("https://script.google.com/**", failHandler);
     await page.click("#refresh-btn");
     await page.waitForFunction(() => /작업함 연결됨/.test(document.querySelector("#panel-body .p-state").textContent), null, { timeout: 5000 });
-    assert.match(await page.textContent("#tasks-foot"), /작업함 1건 · \d{2}:\d{2} 갱신$/);
+    assert.match(await readText(page, "#tasks-foot", /작업함 1건 · \d{2}:\d{2} 갱신$/), /작업함 1건 · \d{2}:\d{2} 갱신$/);
     /* 500 응답은 이 테스트가 일부러 주입한 실패라 콘솔 오류에서 제외한다. */
     assert.deepEqual(errors.filter(message => !/status of 500/.test(message)), []);
   } finally {
@@ -979,11 +979,11 @@ test("작업함 담당 필터가 비었을 때 '작업 없음'이라고 잘못 �
     /* 픽스처에는 자비스 작업 1건뿐 — 릴레이 필터는 0건이다. */
     await page.click('#panel-body [data-task-filter="relay"]');
     await page.waitForSelector('#panel-body [data-task-filter="relay"].is-on');
-    const all = await page.textContent('#panel-body [data-task-filter="all"]');
+    const all = await readText(page, '#panel-body [data-task-filter="all"]');
     assert.match(all, /1/, "전체 건수는 그대로 보여야 합니다");
-    const relay = await page.textContent('#panel-body [data-task-filter="relay"]');
+    const relay = await readText(page, '#panel-body [data-task-filter="relay"]');
     assert.match(relay, /0/);
-    const body = await page.textContent("#panel-body");
+    const body = await readText(page, "#panel-body");
     assert.match(body, /이 담당의 처리 중 작업은 없습니다/, body.slice(0, 400));
     assert.match(body, /이 담당의 완료된 작업은 없습니다/);
     /* 진짜 작업이 없을 때(전체)의 문구는 그대로 남는다 */
@@ -1001,7 +1001,7 @@ test("대시보드 수동 새로고침은 실제 결과대로 알린다 — 실�
   try {
     await unlockPage(page);
     await page.waitForSelector("#dash-refresh-btn");
-    const before = await page.textContent("#dash-open-count");
+    const before = await readText(page, "#dash-open-count");
 
     /* 현황(status.enc.json)과 작업함(Apps Script)을 모두 실패시킨다. */
     const failStatus = route => route.fulfill({
@@ -1017,16 +1017,16 @@ test("대시보드 수동 새로고침은 실제 결과대로 알린다 — 실�
       () => /새로고침 일부 실패/.test(document.getElementById("live-log").textContent),
       null, { timeout: 8000 }
     );
-    const feed = await page.textContent("#live-log");
+    const feed = await readText(page, "#live-log");
     assert.match(feed, /현황/);
     assert.match(feed, /작업함/);
 
     /* 거짓 성공 문구를 쓰지 않는다 */
-    const toast = await page.textContent("#toast");
+    const toast = await readText(page, "#toast");
     assert.doesNotMatch(toast, /대시보드 · 작업함 · 시세를 갱신했습니다/, toast);
 
     /* 실패한 새로고침이 기존 KPI 값을 지우지 않는다(마지막 값 유지) */
-    assert.equal(await page.textContent("#dash-open-count"), before);
+    assert.equal(await readText(page, "#dash-open-count"), before);
 
     /* 버튼은 다시 눌릴 수 있는 상태로 풀린다 */
     await page.waitForFunction(() => !document.getElementById("dash-refresh-btn").disabled, null, { timeout: 8000 });
@@ -1057,7 +1057,7 @@ test("작업함 읽기는 스크립트가 알려 오면 비밀번호를 URL에 �
     assert.ok(listPosts.every(item => !item.url.includes("pw=")), "POST 읽기 URL에는 비밀번호가 없어야 합니다");
     assert.equal(seen.get.length, getsAfterUnlock, "POST 읽기로 바뀐 뒤에는 GET ?pw=를 다시 보내지 않습니다");
     await page.waitForSelector("#panel-body [data-task='101']");
-    assert.match(await page.textContent("#tasks-foot"), /\d{2}:\d{2} 갱신$/);
+    assert.match(await readText(page, "#tasks-foot", /\d{2}:\d{2} 갱신$/), /\d{2}:\d{2} 갱신$/);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -1080,7 +1080,7 @@ test("POST 읽기가 실패하면 이번 세션은 예전 GET 경로로 돌아�
     assert.ok(seen.post.some(item => item.body.action === "list"), "먼저 POST 읽기를 시도합니다");
     assert.ok(seen.get.length > getsAfterUnlock, "실패하면 GET ?pw=로 폴백해야 합니다");
     await page.waitForSelector("#panel-body [data-task='101']");
-    assert.doesNotMatch(await page.textContent("#tasks-foot"), /연결 지연/);
+    assert.doesNotMatch(await readText(page, "#tasks-foot"), /연결 지연/);
     /* POST 실패는 일부러 주입한 것이므로 콘솔 오류에서 제외한다. */
     assert.deepEqual(errors.filter(message => !/unknown_action|status of 500/.test(message)), []);
   } finally {
@@ -1098,7 +1098,7 @@ test("연결 설정에는 서버 주소만 있고 PIN 입력란은 없다 (Round
     await page.waitForSelector("#b-cfg-box:not([hidden]) #b-api-url");
     assert.equal(await page.locator("#b-pin").count(), 0, "폐기된 PIN 입력란이 남아 있습니다");
     assert.equal(await page.locator("button[data-pin-clear]").count(), 0);
-    const box = await page.textContent("#b-cfg-box");
+    const box = await readText(page, "#b-cfg-box");
     assert.doesNotMatch(box, /PIN/);
     assert.deepEqual(errors, []);
   } finally {
@@ -1168,20 +1168,20 @@ test("💬 피클 대화 — 5개 전용 방이 기록·입력창을 분리하�
       await page.waitForSelector('#b-thread-wrap .gc-task-turn[data-task="401"]');
       assert.equal(await page.locator(".gc-subtab").count(), 5, "방은 5개여야 합니다");
       for (const [tab, name] of [["chat", "자비스"], ["uwon", "우현"], ["servant", "서브봇"], ["agents", "릴레이 채팅방"], ["obsidian", "옵시디언 검색방"]]) {
-        assert.match(await page.textContent(`[data-gc-tab-btn="${tab}"]`), new RegExp(name), `${name} 방 버튼이 없습니다`);
+        assert.match(await readText(page, `[data-gc-tab-btn="${tab}"]`), new RegExp(name), `${name} 방 버튼이 없습니다`);
       }
       /* 기본 방(자비스)에는 자비스 작업만 보인다 */
       assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 1);
       assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="402"]').count(), 0);
       assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="403"]').count(), 0);
-      assert.match(await page.textContent("#panel-body .gc-app-bar h2"), /자비스/);
+      assert.match(await readText(page, "#panel-body .gc-app-bar h2", /자비스/), /자비스/);
 
       /* 우현 방 — 우현 작업만, 입력창·안내도 그 방 */
       await page.click('[data-gc-tab-btn="uwon"]');
       await page.waitForFunction(() => document.querySelector(".gc-shell").getAttribute("data-gc-tab") === "uwon");
       assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="402"]').count(), 1);
       assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 0);
-      assert.match(await page.textContent("#panel-body .gc-app-bar h2"), /우현/);
+      assert.match(await readText(page, "#panel-body .gc-app-bar h2", /우현/), /우현/);
       assert.match(await page.getAttribute("#gc-input", "placeholder"), /우현/);
 
       /* 방을 옮겨도 초안은 그 방에 남는다 */
@@ -1228,11 +1228,11 @@ test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=re
     /* 파이프라인은 4단계 — 가장 최근 pending(211, 담당 자비스)의 바통은 2단계 자비스에 있다 */
     assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
     assert.match(await page.getAttribute('[data-pipe-agent="uwon"]', "class"), /is-past/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /1단계 프롬프트 변환/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /2단계 초안/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /3단계 팩트체크·실전팁/);
-    assert.match(await page.textContent("#gc-agent-pipe"), /4단계 최종 정리/);
-    assert.equal((await page.textContent("#gc-agents-count")).trim(), "1/3");
+    assert.match(await readText(page, "#gc-agent-pipe", /1단계 프롬프트 변환/), /1단계 프롬프트 변환/);
+    assert.match(await readText(page, "#gc-agent-pipe", /2단계 초안/), /2단계 초안/);
+    assert.match(await readText(page, "#gc-agent-pipe", /3단계 팩트체크·실전팁/), /3단계 팩트체크·실전팁/);
+    assert.match(await readText(page, "#gc-agent-pipe", /4단계 최종 정리/), /4단계 최종 정리/);
+    assert.equal((await readText(page, "#gc-agents-count", "1/3")).trim(), "1/3");
 
     /* 211 — 1단계 완료, 2단계 바통, 3·4단계 대기. 옛 3단계 행(213)은 옛 순서로 보인다. */
     assert.deepEqual(
@@ -1245,7 +1245,7 @@ test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=re
       ["완료", "기록 없음", "완료"],
       "옛 3단계 행은 3단계로 보여야 합니다"
     );
-    assert.match(await page.textContent('.gc-relay-thread[data-task="211"] [data-relay-stage="1"] .gc-relay-text'), /무등산/);
+    assert.match(await readText(page, '.gc-relay-thread[data-task="211"] [data-relay-stage="1"] .gc-relay-text', /무등산/), /무등산/);
     assert.equal(await page.locator('.gc-relay-thread[data-task="211"] details.gc-relay-more').count(), 1,
       "긴 결과 본문은 접었다 펼 수 있어야 합니다");
     /* 진행 중인 릴레이 스레드에는 취소 버튼이 있다(확인 단계는 기존 규칙 그대로) */
@@ -1271,7 +1271,7 @@ test("🔄 릴레이 채팅방이 4단계 스레드·바통을 그리고 Room=re
     /* 전체 에이전트 작업으로 바꾸면 옛 릴레이·담당자만 지정된 작업도 보인다 */
     await page.click('[data-gc-agent-scope="all"]');
     await page.waitForFunction(() => document.querySelectorAll(".gc-relay-thread").length === 4);
-    assert.equal((await page.textContent("#gc-agents-total")).trim(), "4건");
+    assert.equal((await readText(page, "#gc-agents-total", "4건")).trim(), "4건");
 
     /* 새 주제 → 작업함에 Room=relay 로 접수(Task 에는 접두사를 붙이지 않는다) */
     await page.fill("#gc-agent-input", "광주 주말 코스 조사해줘");
@@ -1368,7 +1368,7 @@ test("📚 옵시디언 검색방은 Room=obsidian 작업함 행으로 접수·�
     assert.equal(await page.locator(".gc-chat-col").isVisible(), false);
     assert.equal(await page.locator(".gc-board-col").isVisible(), false);
     assert.equal(await page.locator('[data-obs-task="301"]').count(), 1, "Room=obsidian 행이 피드에 보여야 합니다");
-    assert.equal((await page.textContent("#gc-obs-count")).trim(), "2");
+    assert.equal((await readText(page, "#gc-obs-count", "2")).trim(), "2");
 
     /* 완료 행 — 접두사를 걷어 낸 질문, Reply/Result 본문, [[노트]] 칩 */
     const done = page.locator('[data-obs-task="301"]');
@@ -1401,7 +1401,7 @@ test("📚 옵시디언 검색방은 Room=obsidian 작업함 행으로 접수·�
     assert.equal(sent.room, "obsidian", "Room=obsidian 으로 접수해야 자비스가 집습니다");
     assert.match(sent.task, /^\[자비스\] \[옵시디언 검색\] 내가 최근에 적은 메모 요약해줘$/);
     assert.equal(await page.inputValue("#gc-obs-input"), "");
-    assert.equal((await page.textContent("#gc-obs-count")).trim(), "3", "접수 중인 질문도 세야 합니다");
+    assert.equal((await readText(page, "#gc-obs-count", "3", "접수 중인 질문도 세야 합니다")).trim(), "3", "접수 중인 질문도 세야 합니다");
     /* 모바일 390×844 — 긴 질문·답변·칩이 가로로 넘치지 않는다 */
     const docW = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(docW <= 1, `문서 가로 넘침 ${docW}px`);
@@ -1473,8 +1473,8 @@ test("작업함 결과물 모달의 📋 전문 복사·💾 옵시디언 업로
     await page.waitForSelector("#panel-body [data-task='101']");
     await page.click("#panel-body [data-task='101']");
     await page.waitForSelector("#task-modal #tm-copy");
-    assert.equal((await page.textContent("#tm-copy")).trim(), "📋 전문 복사");
-    assert.equal((await page.textContent("#tm-obsidian")).trim(), "💾 옵시디언 업로드");
+    assert.equal((await readText(page, "#tm-copy", "📋 전문 복사")).trim(), "📋 전문 복사");
+    assert.equal((await readText(page, "#tm-obsidian", "💾 옵시디언 업로드")).trim(), "💾 옵시디언 업로드");
     assert.equal(await page.isDisabled("#tm-copy"), false, "결과물이 있는데 복사 버튼이 꺼져 있습니다");
     assert.equal(await page.isDisabled("#tm-obsidian"), false);
 
@@ -1499,7 +1499,7 @@ test("작업함 결과물 모달의 📋 전문 복사·💾 옵시디언 업로
     assert.ok(payload.entries.some(e => e.includes("[피클 답변]") && e.includes("테스트 확인 완료")));
     assert.ok(payload.entries.some(e => e.includes("[결과물]") && e.includes("결과물 본문")));
     await page.waitForFunction(() => /00_Inbox/.test(document.getElementById("tm-saved").textContent));
-    assert.match(await page.textContent("#tm-saved"), /00_Inbox\/2026-12-03 모의 작업함 결과물\.md/);
+    assert.match(await readText(page, "#tm-saved", /00_Inbox\/2026-12-03 모의 작업함 결과물\.md/), /00_Inbox\/2026-12-03 모의 작업함 결과물\.md/);
     assert.equal(await page.locator("#tm-saved a").count(), 1, "저장한 노트 링크가 없습니다");
 
     /* 다시 열어도 저장 경로가 남아 있다 */
@@ -1566,8 +1566,8 @@ test("📰 뉴스 탭 — 기간별 분석 버튼이 Room=news-analysis 로 접�
 
     /* 결과가 있는 기간은 펼친 아코디언으로, 본문은 마크다운이 HTML로 변환돼 보인다 */
     await page.waitForSelector('#news-period-list details[data-period="1w"][open]');
-    assert.match(await page.textContent('#news-period-list details[data-period="1w"] .news-acc-body'), /반도체 수요가 강합니다/);
-    assert.match(await page.textContent('#news-period-list details[data-period="1w"]'), /분석 완료/);
+    assert.match(await readText(page, '#news-period-list details[data-period="1w"] .news-acc-body', /반도체 수요가 강합니다/), /반도체 수요가 강합니다/);
+    assert.match(await readText(page, '#news-period-list details[data-period="1w"]', /분석 완료/), /분석 완료/);
     assert.ok(await page.locator('#news-period-list details[data-period="1w"] .news-acc-body h4').count() >= 1,
       "마크다운 제목이 HTML로 변환돼야 합니다");
     assert.equal(await page.locator('#news-period-list details[data-period="1w"] .news-acc-body li').count(), 2,
@@ -1580,7 +1580,7 @@ test("📰 뉴스 탭 — 기간별 분석 버튼이 Room=news-analysis 로 접�
     /* 기간 버튼 → 앱 안 확인 모달을 거쳐 [접수]를 눌렀을 때만 Room=news-analysis 접수 */
     await page.click('#news-period-btns [data-news-period="6m"]');
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
-    assert.match(await page.textContent("#news-confirm-text"), /^6개월 뉴스 분석을 접수할까요\?$/);
+    assert.match(await readText(page, "#news-confirm-text", /^6개월 뉴스 분석을 접수할까요\?$/), /^6개월 뉴스 분석을 접수할까요\?$/);
     assert.ok(!posts.some(p => p.room === "news-analysis"), "확인 전에 작업함에 접수했습니다");
     await page.click("#news-confirm-yes");
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
@@ -1623,7 +1623,7 @@ test("📰 뉴스 분석 — 확인을 거부하면 접수하지 않고, 대기 
     /* ① 확인 모달에서 취소하면 접수하지 않는다(ESC 로도 닫힌다) */
     await page.click('#news-period-btns [data-news-period="6m"]');
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
-    assert.match(await page.textContent("#news-confirm-text"), /^6개월 뉴스 분석을 접수할까요\?$/);
+    assert.match(await readText(page, "#news-confirm-text", /^6개월 뉴스 분석을 접수할까요\?$/), /^6개월 뉴스 분석을 접수할까요\?$/);
     await page.click("#news-confirm-no");
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
     await page.click('#news-period-btns [data-news-period="6m"]');
@@ -1673,7 +1673,7 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     await page.click('[data-screen="news"]');
     await page.waitForFunction(() => document.documentElement.dataset.view === "news");
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-cancel');
-    assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /요청 접수 · 분석 대기/);
+    assert.match(await readText(page, '#news-period-list details[data-period="1m"]', /요청 접수 · 분석 대기/), /요청 접수 · 분석 대기/);
 
     /* ① 취소 접수 — 같은 기간은 '취소 중'으로 잠기고 확인 버튼이 생긴다.
        기다리는 신호는 **화면과 접수 기록**(버튼·시트로 나간 POST)이다. 토스트 문구는 3.2초 뒤
@@ -1683,10 +1683,10 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     assert.ok(await until(() => posts.some(p => String(p.task || "").startsWith("[서브봇] TASK_CANCEL #640")), 8000),
       "취소 접수가 시트로 나가지 않았습니다");
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
-    assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /취소 요청됨/);
+    assert.match(await readText(page, '#news-period-list details[data-period="1m"]', /취소 요청됨/), /취소 요청됨/);
     assert.equal(await page.isDisabled('#news-period-btns [data-news-period="1m"]'), true,
       "취소 대기 중 같은 기간 버튼으로 새 행을 만들 수 있습니다");
-    assert.match(await page.textContent('#news-period-btns [data-news-period="1m"]'), /취소 중/);
+    assert.match(await readText(page, '#news-period-btns [data-news-period="1m"]', /취소 중/), /취소 중/);
     assert.equal(await page.locator('#news-period-list details[data-period="1m"] .news-acc-request').count(), 0,
       "취소 대기 중인데 같은 기간 재접수 버튼이 있습니다");
 
@@ -1712,7 +1712,7 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     await page.reload({ waitUntil: "networkidle" });
     await page.click('[data-screen="news"]');
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
-    const waitingText = await page.textContent('#news-period-list details[data-period="1m"]');
+    const waitingText = await readText(page, '#news-period-list details[data-period="1m"]');
     assert.match(waitingText, /취소 요청됨 · 12분/);
     assert.match(waitingText, /워커 응답이 늦어지고 있어요/);
 
@@ -1720,14 +1720,14 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
        확인 결과 문구는 두 갈래 중 하나이므로 '어느 쪽이든 떴다'를 기다린 뒤 내용을 본다. */
     await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
     await page.waitForFunction(() => /아직 취소가 반영되지 않았어요|취소가 반영됐어요/.test(document.getElementById("toast")?.textContent || ""));
-    assert.match(await page.textContent("#toast"), /아직 취소가 반영되지 않았어요/);
+    assert.match(await readText(page, "#toast", /아직 취소가 반영되지 않았어요/), /아직 취소가 반영되지 않았어요/);
 
     /* ④ 워커가 canceled 로 바꾸면 확인 한 번에 화면이 따라잡고 재접수를 연다.
        기다리는 신호는 버튼이 아니라 **화면 상태**(재접수 버튼·'취소를 마쳤어요')이다. */
     pendingNews.Status = "canceled";
     await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-request');
-    const doneText = await page.textContent('#news-period-list details[data-period="1m"]');
+    const doneText = await readText(page, '#news-period-list details[data-period="1m"]');
     assert.match(doneText, /취소를 마쳤어요/);
     assert.match(doneText, /분석 다시 요청/);
     assert.equal(await page.isDisabled('#news-period-btns [data-news-period="1m"]'), false,
@@ -1736,7 +1736,7 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     /* ⑤ 같은 기간 재접수 — 확인 모달을 거쳐 새 행 1개만 만든다 */
     await page.click('#news-period-list details[data-period="1m"] .news-acc-request');
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === false);
-    assert.match(await page.textContent("#news-confirm-text"), /^1개월 뉴스 분석을 접수할까요\?$/);
+    assert.match(await readText(page, "#news-confirm-text", /^1개월 뉴스 분석을 접수할까요\?$/), /^1개월 뉴스 분석을 접수할까요\?$/);
     await page.click("#news-confirm-yes");
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
     /* 재접수도 토스트가 아니라 시트로 나간 POST 로 확인한다(토스트는 덮일 수 있는 신호). */
@@ -2193,7 +2193,7 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
     await context.setOffline(true);
     await page.click("#kt-refresh");
     await page.waitForSelector(".kt-fail", { timeout: 8000 });
-    assert.match(await page.textContent("#kt-chip"), /오프라인/);
+    assert.match(await readText(page, "#kt-chip", /오프라인/), /오프라인/);
     assert.equal(await page.locator("#kt-wake").isVisible(), false, "끊긴 회선에서 '깨우는 중'이 남으면 안 됩니다");
 
     /* 복귀 순간부터 요청을 센다 — online 자동 재로드 + 수동 새로고침을 거의 동시에 일으킨다.
@@ -2217,7 +2217,7 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
     assert.equal(await page.locator("#kt-rooms .kt-room").count(), 3, "복구 뒤에도 저장된 방 목록은 그대로여야 합니다");
     assert.equal(await page.locator("#kt-chip").evaluate(el => el.classList.contains("is-error")), false, "복구됐는데 오류색 배지가 남았습니다");
     assert.equal(await page.locator("#kt-wake").isVisible(), false, "복구 뒤 '깨우는 중'이 남았습니다");
-    assert.doesNotMatch(await page.textContent("#kt-queue"), /⚠/, "성공한 새로고침 뒤에 오류 문구가 남았습니다");
+    assert.doesNotMatch(await readText(page, "#kt-queue"), /⚠/, "성공한 새로고침 뒤에 오류 문구가 남았습니다");
     assert.deepEqual(errors.filter(message => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_ABORTED|Failed to fetch/.test(message)), []);
   } finally {
     await context.close();
@@ -2258,7 +2258,7 @@ test("🔄 모바일 390×844 — 릴레이 4단계 파이프가 가로 스크�
     assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
     const pipeBox = await pipe.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
     assert.ok(pipeBox.sw <= pipeBox.cw + 1, `파이프 가로 넘침 ${pipeBox.sw - pipeBox.cw}px`);
-    const texts = (await page.textContent("#gc-agent-pipe")).replace(/\s+/g, "");
+    const texts = (await readText(page, "#gc-agent-pipe")).replace(/\s+/g, "");
     for (const label of ["1단계프롬프트변환", "2단계초안", "3단계팩트체크·실전팁", "4단계최종정리"]) {
       assert.ok(texts.includes(label), `${label} 가 모바일에 보이지 않습니다`);
     }
@@ -2318,7 +2318,7 @@ test("긴 제목·본문 속 '릴레이 4단계'에 속지 않고 바통 단계�
     );
 
     /* 접두사는 화면에서 걷어 내고, 긴 제목은 레이아웃을 밀지 않는다. */
-    const title = await page.textContent('.gc-relay-thread[data-task="214"] .gc-relay-user-bubble');
+    const title = await readText(page, '.gc-relay-thread[data-task="214"] .gc-relay-user-bubble');
     assert.ok(!title.includes("[릴레이 3단계"), "접두사가 제목에 남아 있습니다");
     assert.match(title, /광주 주말 나들이 코스 비교/);
     const thread = await page.locator('.gc-relay-thread[data-task="214"]').evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
@@ -2457,8 +2457,8 @@ test("옵시디언 답변 칩은 코드 안 링크를 빼고, 같은 질문의 �
     await page.click('[data-obs-chip="지난 회의에서 정한 것 찾아줘"]');
     await page.waitForSelector(".gc-obs-pending");
     assert.equal(await page.locator(".gc-obs-pending").count(), 1, "옛 답이 새 접수 말풍선을 지웠습니다");
-    assert.match(await page.textContent(".gc-obs-pending"), /지난 회의에서 정한 것 찾아줘/);
-    assert.equal((await page.textContent("#gc-obs-count")).trim(), "3", "접수 중인 질문도 세야 합니다");
+    assert.match(await readText(page, ".gc-obs-pending", /지난 회의에서 정한 것 찾아줘/), /지난 회의에서 정한 것 찾아줘/);
+    assert.equal((await readText(page, "#gc-obs-count", "3", "접수 중인 질문도 세야 합니다")).trim(), "3", "접수 중인 질문도 세야 합니다");
     const sent = posts.filter(p => String(p.task || "").includes("[옵시디언 검색]")).pop();
     assert.ok(sent, "작업함 POST 가 없습니다");
     assert.equal(sent.room, "obsidian");

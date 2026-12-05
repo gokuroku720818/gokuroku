@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { officeUrl } from "./lib/office-page.mjs";
 
 /* Round 32 레드팀 — 작업함/뉴스 취소가 **옛 DOM(그린 시점 키)에서도** 같은 일을 하는가.
    버튼은 그린 시점의 행 키(`index~Id~CreatedAt`)를 들고 있다. 뒤로가기 캐시(bfcache)로
@@ -154,7 +155,7 @@ test("모바일 390×844 — 옛 키를 든 취소 버튼도 Id 로 찾아 접�
       status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
     }));
 
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.goto(officeUrl(url, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {
       sessionStorage.setItem("jabis-office-google-session", "round32-stale-token");
       sessionStorage.setItem("jabis-office-pass", "google-session");

@@ -41,6 +41,28 @@ export async function waitTextEquals(page, selector, expected, options = {}) {
   return waitText(page, selector, new RegExp(`^${escapeRegExp(expected)}$`), options);
 }
 
+/* `page.textContent()` 한 번 읽기는 금지하고 이 함수만 쓴다 (Round 52).
+
+   기다림은 두 층이다.
+   - `pattern` 을 주면 그 글자가 나타날 때까지 기다린다(가장 정확 — 단언과 같은 식을 넘긴다).
+   - 주지 않으면 엘리먼트 글자가 **두 프레임 연속 같아질 때까지** 기다린다(그리기 중간 값을 읽지 않는다).
+   두 경우 모두 마지막 값은 `page.textContent` 로 한 번 더 읽어 돌려준다 — 반환값은 예전과 같은 문자열이다. */
+export async function readText(page, selector, pattern, options = {}) {
+  if (pattern !== undefined) return waitText(page, selector, pattern, options);
+  await page.waitForFunction(({ sel }) => Boolean(document.querySelector(sel)), { sel: selector }, { timeout: options.timeout || 8000 });
+  await page.evaluate(async (sel) => {
+    const el = document.querySelector(sel);
+    let last = el ? el.textContent || "" : null;
+    for (let i = 0; i < 30; i += 1) {
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 16)));
+      const now = el ? el.textContent || "" : null;
+      if (now !== null && now === last) return;
+      last = now;
+    }
+  }, selector);
+  return page.textContent(selector);
+}
+
 export async function waitTextGone(page, selector, pattern, { timeout = 8000 } = {}) {
   const re = asRegExp(pattern);
   await page.waitForFunction(

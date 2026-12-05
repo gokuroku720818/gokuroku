@@ -180,11 +180,11 @@ test("모바일 390×844 — 대기 건수·최근 커밋·최근 제목을 카�
   });
   try {
     await page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent.includes("대기 3건"));
-    assert.equal(await page.textContent("#dash-obsidian-tag"), "대기 3건");
-    const list = await page.textContent("#dash-obsidian-list");
+    assert.equal(await readText(page, "#dash-obsidian-tag", "대기 3건"), "대기 3건");
+    const list = await readText(page, "#dash-obsidian-list");
     assert.match(list, /약국 재고 정리/);
     assert.match(list, /12월 카드값 확인/);
-    const note = await page.textContent("#dash-obsidian-note");
+    const note = await readText(page, "#dash-obsidian-note");
     assert.match(note, /최근 커밋 12\/05 09:58/);
     assert.match(note, /누적 128건/);
     /* 주입 시도는 텍스트로만 남는다 — 요소가 만들어지지 않고 스크립트도 실행되지 않는다. */
@@ -209,8 +209,8 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
   let opened = await openDashboard(browser, url, { ok: true, found: false, updated_at: "" });
   try {
     await opened.page.waitForFunction(() => document.getElementById("dash-obsidian-note")?.textContent.includes("본폰이 올리면"));
-    assert.equal(await opened.page.textContent("#dash-obsidian-tag"), "기록 없음");
-    assert.match(await opened.page.textContent("#dash-obsidian-list"), /아직 퀵 메모 동기화 기록이 없습니다/);
+    assert.equal(await readText(opened.page, "#dash-obsidian-tag", "기록 없음"), "기록 없음");
+    assert.match(await readText(opened.page, "#dash-obsidian-list", /아직 퀵 메모 동기화 기록이 없습니다/), /아직 퀵 메모 동기화 기록이 없습니다/);
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
@@ -223,8 +223,8 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
   });
   try {
     await opened.page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent === "대기 0건");
-    assert.match(await opened.page.textContent("#dash-obsidian-list"), /대기 중인 퀵 메모가 없습니다/);
-    assert.doesNotMatch(await opened.page.textContent("#dash-obsidian-note"), /최근 커밋/);
+    assert.match(await readText(opened.page, "#dash-obsidian-list", /대기 중인 퀵 메모가 없습니다/), /대기 중인 퀵 메모가 없습니다/);
+    assert.doesNotMatch(await readText(opened.page, "#dash-obsidian-note"), /최근 커밋/);
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
@@ -234,7 +234,7 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
   opened = await openDashboard(browser, url, { __status: 500 });
   try {
     await opened.page.waitForFunction(() => document.getElementById("dash-obsidian-list")?.textContent.includes("불러오지 못했어요"));
-    assert.equal(await opened.page.textContent("#dash-obsidian-tag"), "—");
+    assert.equal(await readText(opened.page, "#dash-obsidian-tag", "—"), "—");
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
@@ -246,6 +246,7 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
 /* ── status.enc.json 경로(본폰이 현황에 함께 실어 보내는 경우) ───────── */
 
 import { pbkdf2Sync, randomBytes, createCipheriv } from "node:crypto";
+import { readText } from "./lib/stable-text.mjs";
 
 function encryptStatus(pass, payload) {
   const salt = randomBytes(16);
@@ -327,9 +328,9 @@ test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
     await page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent.includes("대기 3건"));
-    assert.equal(await page.textContent("#dash-obsidian-tag"), "대기 3건");
-    assert.match(await page.textContent("#dash-obsidian-list"), /빈돈이 산책/);
-    assert.match(await page.textContent("#dash-obsidian-note"), /최근 커밋 12\/05 00:58/);
+    assert.equal(await readText(page, "#dash-obsidian-tag", "대기 3건"), "대기 3건");
+    assert.match(await readText(page, "#dash-obsidian-list", /빈돈이 산책/), /빈돈이 산책/);
+    assert.match(await readText(page, "#dash-obsidian-note", /최근 커밋 12\/05 00:58/), /최근 커밋 12\/05 00:58/);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

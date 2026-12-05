@@ -9,7 +9,7 @@
 */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { waitText, waitTextEquals } from "./lib/stable-text.mjs";
+import { readText, waitText, waitTextEquals } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -198,7 +198,7 @@ async function openPage(options = {}) {
 test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장된다 (390×844)", async () => {
   const { context, page, errors, server } = await openPage();
   try {
-    const listText = () => page.textContent("#dash-open-tasks");
+    const listText = () => readText(page, "#dash-open-tasks");
     await page.waitForFunction(() => document.querySelectorAll("#dash-open-tasks li.memo").length === 2);
     assert.match(await listText(), /장보기/);
     assert.match(await listText(), /회의 준비/);

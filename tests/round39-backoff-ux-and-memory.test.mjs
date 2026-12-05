@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
+import { readText } from "./lib/stable-text.mjs";
 
 /* Round 39 — 3단계 [실전성·완성도] 10사이클 · 2) 백오프 실사용 UX 와 저장 기억 실측.
  *
@@ -266,7 +267,7 @@ test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주
       const text = (box && box.textContent) || "";
       return /자동 재시도/.test(text) && /약 \d+분/.test(text);
     }, null, { timeout: 5000 });
-    const text = await page.textContent("#news-backoff");
+    const text = await readText(page, "#news-backoff");
     assert.match(text, /자동 재시도/);
     assert.match(text, /약 \d+분/);
     const info = await page.evaluate(() => window.__office.news());

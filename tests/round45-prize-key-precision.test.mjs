@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
+import { readText } from "./lib/stable-text.mjs";
 
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
@@ -392,7 +393,7 @@ test("시트를 연 사이 다른 기기가 먼저 접수하면 보내지 않고
     await page.click("#cal-submit");
     await page.waitForTimeout(300);
     assert.equal(tasks.posts.length, before, "이미 접수된 마감인데 POST 가 나갔습니다");
-    const err = await page.textContent("#cal-err");
+    const err = await readText(page, "#cal-err");
     assert.match(err, /이미 접수/);
   });
 });
