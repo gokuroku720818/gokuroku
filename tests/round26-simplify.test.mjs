@@ -102,7 +102,10 @@ test("app.js 를 고쳤으면 index.html ?v= 와 sw.js CACHE 가 같거나 더 �
   const qv = index.match(/app\.js\?v=([A-Za-z0-9]+)/);
   const cache = sw.match(/var CACHE = CACHE_PREFIX \+ "v([0-9]+)"/);
   assert.ok(qv && cache, "버전 표기를 찾지 못했습니다");
-  const day = "20261205";
-  assert.ok(qv[1].startsWith(day), "index.html ?v= 가 이번 변경 날짜가 아닙니다: " + qv[1]);
+  /* 날짜 접두사는 빌드 날짜다 — 날짜를 고정하면 다음 날 변경이 거짓 실패가 된다(Round 54).
+     모양(여덟 자리 날짜 + gc번호)과 번호가 뒤로 가지 않았는지만 본다. */
+  const gc = (qv[1].match(/^(\d{8})gc(\d+)$/) || [])[2];
+  assert.ok(gc, "index.html ?v= 가 날짜+gc 표기가 아닙니다: " + qv[1]);
+  assert.ok(Number(gc) >= 120, "app.js 캐시 번호가 뒤로 갔습니다: " + qv[1]);
   assert.ok(Number(cache[1]) >= 181, "sw.js CACHE 가 올라가지 않았습니다: " + cache[1]);
 });
