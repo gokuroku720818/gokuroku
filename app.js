@@ -6361,6 +6361,16 @@
     });
   }
 
+  /* 추첨일 자리 표기 — 시트가 `미공지`·`미정`·`없음`·`-`·`—`·`–` 로 적은 값은 '아직 안 정해짐'이다.
+     백엔드(`_safe_date_text(placeholders=…)`)가 이 표기를 그대로 내려 주고 검사기도 같은 목록을
+     받으므로 세 곳이 같은 값을 본다(Round 48). 화면은 뜻이 같은 표기를 한 문구('미공지')로 모아
+     보여 주되, 빈 값(기록 없음)과는 구분한다 — 예전에는 둘 다 아무것도 안 보였다. */
+  var EV_DRAW_PLACEHOLDERS = ["미공지", "미정", "없음", "-", "—", "–"];
+  function evDrawText(value) {
+    var s = String(value == null ? "" : value).trim();
+    if (!s) return "";
+    return EV_DRAW_PLACEHOLDERS.indexOf(s) >= 0 ? "미공지" : shortWhen(s);
+  }
   function evRowHTML(item) {
     var status = evStatusOf(item);
     var owner = evOwnerOf(item);
@@ -6370,7 +6380,7 @@
       '<div class="ev-main"><strong class="ev-name">' + esc(item.event || "—") + '</strong>' +
       '<span class="ev-meta">' + esc(owner +
         (item.deadline ? " · 마감 " + shortWhen(String(item.deadline)) : "") +
-        (item.draw_date ? " · 발표 " + shortWhen(String(item.draw_date)) : "")) + '</span>' +
+        (item.draw_date ? " · 발표 " + evDrawText(item.draw_date) : "")) + '</span>' +
       (item.note ? '<span class="ev-note">' + esc(item.note) + '</span>' : "") + '</div>' +
       (url ? '<a class="ev-link" href="' + esc(safeUrl(item.link)) + '" target="_blank" rel="noopener noreferrer">응모 링크 ↗</a>' : "") +
       '</li>';

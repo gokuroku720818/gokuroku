@@ -433,8 +433,12 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
     /* 예전에는 이 자리에서 20초가 지나도 라벨·비활성이 멈춰 있었다(다시 그리는 타이머가 없었다). */
     await page.waitForSelector("#news-backoff:not([hidden]) [data-news-retry]:not([disabled])", { timeout: 26000 });
     assert.equal(state.analyses, reads, "다시 그리기만으로 요청이 나갔습니다");
-    const opened = await page.textContent("#news-backoff [data-news-retry]");
-    assert.match(opened, /⟳ 지금 다시/, opened);
+    /* 라벨은 한 번에 읽지 않는다 (Round 48) — 부하가 큰 CI 에서는 다시 그리기 사이로
+       `다시 시도 중` 상태가 한 번 스칠 수 있다. "열린 채로 안정되는가"를 기다린다. */
+    await page.waitForFunction(() => {
+      const btn = document.querySelector("#news-backoff [data-news-retry]");
+      return !!btn && !btn.disabled && /⟳ 지금 다시/.test(btn.textContent || "");
+    }, null, { timeout: 5000 });
 
     /* 정말 열렸는가 — 누르면 요청이 한 번 나간다. */
     await page.click("#news-backoff [data-news-retry]");
