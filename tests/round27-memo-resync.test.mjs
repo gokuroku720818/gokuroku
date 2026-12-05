@@ -7,9 +7,9 @@
    4. 안내 줄을 누르면 지금 다시 동기화를 시도한다.
 */
 import test, { before, after } from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -24,15 +24,7 @@ const mime = {
   ".svg": "image/svg+xml", ".png": "image/png"
 };
 
-function encryptStatusFixture(payload, password = TEST_PASS) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const iter = 150000;
-  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter, salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), generatedAt: payload.generatedAt };
-}
+const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture() {
   return {

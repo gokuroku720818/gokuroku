@@ -1,7 +1,7 @@
 import test from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
@@ -191,13 +191,7 @@ const TEST_PASS = "round39-pass";
 /* 현황(status.enc.json)을 이 테스트의 비밀번호로 암호화한다 — 대시보드가 현황을 받아야
    `paintData()` 가 뉴스 보드를 세우고 결과 재읽기가 시작된다(실사용과 같은 경로).
    앱의 decryptStatus 와 같은 규격: PBKDF2-SHA256 → AES-256-GCM, ct 뒤에 16바이트 인증 태그. */
-function encryptedStatus(pass, payload) {
-  const salt = randomBytes(16), iv = randomBytes(12), iter = 150000;
-  const key = pbkdf2Sync(pass, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), iter };
-}
+const encryptedStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
 test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주고, [지금 다시]가 즉시 재시도한다", async () => {
   const { server, url, close } = await startStaticServer();

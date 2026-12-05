@@ -10,14 +10,14 @@
    7. replace payload 에 항목별 rev·hidden_rev 가 실려 서버가 번호로 판정한다.
 */
 import test, { before, after } from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { expectText } from "./lib/stable-text.mjs";
 import assert from "node:assert/strict";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { readText } from "./lib/stable-text.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_PASS = "round29-rev-pass";
@@ -27,15 +27,7 @@ const mime = {
   ".svg": "image/svg+xml", ".png": "image/png"
 };
 
-function encryptStatusFixture(payload, password = TEST_PASS) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const iter = 150000;
-  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter, salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), generatedAt: payload.generatedAt };
-}
+const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture(tasks = [
   { title: "세금 신고", note: "12월 마감", tone: "warn", status: "확인", due: "12-10" },
@@ -289,7 +281,6 @@ async function openPage(options = {}) {
   return { context, page, errors, server };
 }
 
-const listText = (page, pattern) => readText(page, "#dash-open-tasks", pattern);
 const waitSaved = page => page.waitForFunction(() => /서버에 저장되어/.test(document.getElementById("dash-memo-note").textContent));
 
 async function editMemo(page, id, title, body) {
@@ -312,7 +303,7 @@ test("뒤처진 시계(2020)의 오프라인 수정도 서버가 안 고쳤으�
     assert.equal(item.rev, 8, "새 수정에는 다음 리비전(8)이 발급돼야 합니다");
     assert.match(item.updated_at, /^2020-/, "뒤처진 시계 값은 임의로 앞당기지 않습니다");
     assert.equal(server.state.rev, 8);
-    assert.match(await listText(page, /2020 시계 수정/), /2020 시계 수정/);
+    await expectText(page, "#dash-open-tasks", /2020 시계 수정/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();
@@ -385,7 +376,7 @@ test("서버에서 지운 메모를 옛 기기 사본이 되살리지 못한다"
     await context.setOffline(false);
     await waitSaved(page);
     assert.ok(!server.state.items.some(item => item.id === "m-1"), "지운 메모가 앞선 시계 사본으로 되살아났습니다");
-    assert.match(await listText(page, /A 수정/), /A 수정/);
+    await expectText(page, "#dash-open-tasks", /A 수정/);
   } finally {
     await context.close();
   }

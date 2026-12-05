@@ -1,4 +1,5 @@
 import test from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -245,22 +246,9 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
 
 /* ── status.enc.json 경로(본폰이 현황에 함께 실어 보내는 경우) ───────── */
 
-import { pbkdf2Sync, randomBytes, createCipheriv } from "node:crypto";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 
-function encryptStatus(pass, payload) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const key = pbkdf2Sync(pass, salt, 150000, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const body = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return {
-    v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter: 150000,
-    salt: salt.toString("base64"), iv: iv.toString("base64"),
-    ct: Buffer.concat([body, tag]).toString("base64")
-  };
-}
+const encryptStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
 test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬다", async () => {
   const { server, url } = await startServer();

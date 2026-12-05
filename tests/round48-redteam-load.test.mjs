@@ -14,8 +14,8 @@
 */
 
 import test from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -154,16 +154,7 @@ function buildStatus() {
   };
 }
 
-function encryptStatus(payload, password = TEST_PASS) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const iter = 150000;
-  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const plaintext = JSON.stringify(payload);
-  const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter, salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), generatedAt: payload.generatedAt };
-}
+const encryptStatus = (payload, password = TEST_PASS) => encryptStatusEnvelope(payload, password);
 
 async function startFixtureServer() {
   const envelope = JSON.stringify(encryptStatus(buildStatus()));

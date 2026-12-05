@@ -1,8 +1,8 @@
 /* H3(숨은 스테이지 이동 중 고정)·M5(작업함 읽기 레이스)·M6(에이전트 방 표기) 회귀 검사.
    세 검사 모두 잠금 해제 뒤에만 도는 코드라 최소 픽스처로 브라우저에서 직접 확인한다. */
 import test, { before, after } from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -18,15 +18,7 @@ const mime = {
   ".svg": "image/svg+xml", ".png": "image/png"
 };
 
-function encryptStatusFixture(payload, password = TEST_PASS) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const iter = 150000;
-  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter, salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), generatedAt: payload.generatedAt };
-}
+const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture() {  const now = new Date().toISOString();
   return {
