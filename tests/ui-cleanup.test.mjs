@@ -87,6 +87,7 @@ test("오피스 대화는 피클 한 사람만 부른다 (8인 페르소나·모
   assert.doesNotMatch(app, /직설적이고 장난기|차분하고 신중한 조언자|현실적인 해결사/,
     "제거한 다중 페르소나 프롬프트가 남아 있습니다");
   assert.doesNotMatch(app, /openrouter|nemotron|command-a|cerebras/i, "공급자 이름이 화면 코드에 남아 있습니다");
-  assert.match(app, /api\/office\/group-chat/);
   assert.match(app, /api\/office\/chat/);
+  /* 한 사람(피클) 대화는 채팅 라우트 하나로만 — NDJSON 그룹 스트림 헬퍼는 Round 42 에서 제거됐다. */
+  assert.doesNotMatch(app, /streamGroupChat/);
 });

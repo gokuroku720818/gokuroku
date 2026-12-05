@@ -8,11 +8,6 @@
 
   /* ===================== 0. 기본 유틸 ===================== */
 
-  var TILE = 16;
-  var COLS = 36;
-  var ROWS = 24;
-  var SCENE_W = COLS * TILE;   // 576
-  var SCENE_H = ROWS * TILE;   // 384
 
   /* 앱 이름은 이 한 곳에서만 정한다 — 탭 제목 · index.html · manifest.json · README가 같은 이름을 쓴다 (M2). */
   var APP_NAME = "피클 비서실 · Pickle Office";
@@ -25,7 +20,6 @@
   /* 옛 임시 주소(404/Failed to fetch) — 저장된 설정에 남아 있으면 자동으로 새 주소로 이관 */
   var LEGACY_BRAIN_APIS = ["https://ai-debate-room.onrender.com", "https://ai-debate-room-lm4j.onrender.com"];
   var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
-  var BRAIN_PIN_KEY = "jabis-office-brain-pin-v1";
   var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;
@@ -206,7 +200,6 @@
     try {
       sessionStorage.removeItem(PASS_KEY);
       sessionStorage.removeItem(OFFICE_SESSION_KEY);
-      sessionStorage.removeItem(BRAIN_PIN_KEY);
       sessionStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
     try {
@@ -382,278 +375,45 @@
   }
   function hhmm() { var k = kst(); return pad2(k.h) + ":" + pad2(k.mi); }
 
-  /* ===================== 1. 지도 · 격자 ===================== */
+  /* ===================== 1. 비서 명부 =====================
+     캔버스 맵·가구·길찾기(BFS)·3D 벡터 캐릭터 렌더러는 화면 밖 1×1 숨김 호스트에만 남아
+     있던 폐기 잔재라 2026-12-05 Round 42 에서 걷어 냈다. 화면은 대시보드 카드와 패널이
+     전부이므로, 패널이 쓰는 최소 명부(이름·역할·방·상태 문구)만 남긴다.
+     — 방 표시(MAP)는 패널 제목이 방 이름을 찾을 때만 쓴다. */
+  var MAP = { ceo: { name: "① 대표실" } };
 
-  /* 방은 대표실 하나만 남긴다 — 피클 대화의 5개 방은 별도 화면(gc-shell)이 맡는다. */
-  var MAP = {
-    ceo: { name: "① 대표실", cols: [1, 16], rows: [1, 9], floor: "wood", accent: "#8fd3ff" }
-  };
-  var CORRIDOR = { cols: [1, 34], rows: [11, 12] };
-  var DOORS = [[8, 10], [9, 10], [25, 10], [26, 10], [6, 13], [7, 13], [24, 13], [25, 13]];
-
-  var solid = new Uint8Array(COLS * ROWS);
-
-  function idx(c, r) { return r * COLS + c; }
-  function carve(c0, c1, r0, r1) {
-    for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) solid[idx(c, r)] = 0;
-  }
-  function blockRect(x, y, w, h) {
-    var c0 = Math.floor(x / TILE), c1 = Math.floor((x + w - 1) / TILE);
-    var r0 = Math.floor(y / TILE), r1 = Math.floor((y + h - 1) / TILE);
-    for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
-      if (c >= 0 && r >= 0 && c < COLS && r < ROWS) solid[idx(c, r)] = 1;
+  var AGENTS = [
+    {
+      id: "jarvis", name: "자비스", role: "비서실장 · 총괄", room: "ceo",
+      bubbles: ["🫡 보고 대기", "📋 지시 정리", "📊 보고 취합"]
     }
-  }
-  function isWall(c, r) {
-    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
-    return solid[idx(c, r)] === 1;
-  }
-
-  /* ===================== 2. 가구 ===================== */
-
-  var BLOCKING = {
-    desk: 1, cabinet: 1, plant: 1, sofa: 1, table: 1, counter: 1,
-    vending: 1, cooler: 1, server: 1, bookshelf: 1, shelf: 1,
-    board: 1, whiteboard: 1, calendar: 1, rack: 1
-  };
-
-  var FURNITURE = [
-    /* ---------- 대표실 ---------- */
-    { t: "rug", x: 64, y: 96, w: 96, h: 48, c: "#3f6178" },
-    { t: "desk", x: 96, y: 64, w: 80, h: 32 },
-    { t: "chair", x: 112, y: 48, w: 32, h: 16, c: "#243447" },
-    { t: "monitor", x: 120, y: 68, w: 32, h: 12, accent: "#8fd3ff" },
-    { t: "papers", x: 104, y: 74, w: 14, h: 8 },
-    { t: "cabinet", x: 208, y: 32, w: 48, h: 16 },
-    { t: "cabinet", x: 208, y: 140, w: 56, h: 16 },
-    { t: "plant", x: 16, y: 120, s: 0 },
-    { t: "plant", x: 24, y: 24, s: 0 },
-    { t: "chair", x: 32, y: 104, w: 24, h: 16, c: "#4a6b86" },
-    { t: "chair", x: 32, y: 128, w: 24, h: 16, c: "#4a6b86" },
-    { t: "frame", x: 176, y: 2, w: 32, h: 11, c: "#c9a227" },
-    { t: "clock", x: 42, y: 2, w: 11, h: 11 },
-    { t: "poster", x: 112, y: 2, w: 24, h: 12, c: "#e8ecf2" },
-    { t: "lamp", x: 24, y: 64, w: 12, h: 30 },
-    { t: "bookshelf", x: 232, y: 96, w: 24, h: 44 },
-    { t: "roundtable", x: 30, y: 120, w: 24, h: 10 },
-    { t: "poster", x: 330, y: 162, w: 30, h: 12, c: "#dfe7f2" },
-    { t: "poster", x: 176, y: 162, w: 26, h: 12, c: "#e8e2d2" },
-    { t: "runner", x: 70, y: 186, w: 436, h: 14, c: "#46587a" },
-
-    /* ---------- 리서치·자료조사실 ---------- */
-    { t: "bookshelf", x: 304, y: 16, w: 80, h: 16 },
-    { t: "bookshelf", x: 400, y: 16, w: 64, h: 16 },
-    { t: "board", x: 464, y: 16, w: 80, h: 16 },
-    { t: "desk", x: 320, y: 64, w: 80, h: 32 },
-    { t: "chair", x: 336, y: 48, w: 32, h: 16, c: "#2b3d52" },
-    { t: "monitor", x: 328, y: 68, w: 24, h: 12, accent: "#6fe3c0" },
-    { t: "monitor", x: 356, y: 68, w: 24, h: 12, accent: "#6fe3c0" },
-    { t: "desk", x: 432, y: 64, w: 80, h: 32 },
-    { t: "chair", x: 448, y: 48, w: 32, h: 16, c: "#2b3d52" },
-    { t: "monitor", x: 440, y: 68, w: 20, h: 11, accent: "#9ee6ff" },
-    { t: "monitor", x: 462, y: 68, w: 20, h: 11, accent: "#9ee6ff" },
-    { t: "monitor", x: 484, y: 68, w: 20, h: 11, accent: "#9ee6ff" },
-    { t: "server", x: 504, y: 96, w: 24, h: 48 },
-    { t: "server", x: 528, y: 96, w: 24, h: 48 },
-    { t: "rug", x: 368, y: 112, w: 80, h: 32, c: "#38465a" },
-    { t: "plant", x: 296, y: 128, s: 0 },
-    { t: "desk", x: 320, y: 240, w: 48, h: 32 },
-    { t: "chair", x: 328, y: 224, w: 32, h: 16, c: "#243a2f" },
-    { t: "monitor", x: 330, y: 244, w: 28, h: 12, accent: "#3ddc97" },
-    { t: "papers", x: 350, y: 252, w: 12, h: 7 },
-    { t: "desk", x: 512, y: 64, w: 48, h: 32 },
-    { t: "chair", x: 520, y: 48, w: 32, h: 16, c: "#3d2b22" },
-    { t: "monitor", x: 516, y: 68, w: 26, h: 12, accent: "#e79b6a" },
-    { t: "papers", x: 542, y: 76, w: 12, h: 7 },
-
-    /* ---------- 일정·통신실 ---------- */
-    { t: "whiteboard", x: 24, y: 232, w: 48, h: 32 },
-    { t: "calendar", x: 144, y: 232, w: 48, h: 40 },
-    { t: "desk", x: 48, y: 288, w: 80, h: 32 },
-    { t: "chair", x: 64, y: 272, w: 32, h: 16, c: "#3a3326" },
-    { t: "monitor", x: 74, y: 292, w: 28, h: 12, accent: "#ffd166" },
-    { t: "phone", x: 50, y: 292, w: 12, h: 8 },
-    { t: "chair", x: 56, y: 328, w: 24, h: 16, c: "#33415a" },
-    { t: "cabinet", x: 160, y: 336, w: 64, h: 24 },
-    { t: "shelf", x: 168, y: 264, w: 64, h: 16 },
-    { t: "plant", x: 208, y: 312, s: 0 },
-    { t: "clock", x: 200, y: 232, w: 11, h: 11 },
-
-    /* ---------- 휴게실 ---------- */
-    { t: "vending", x: 264, y: 232, w: 32, h: 48 },
-    { t: "plant", x: 536, y: 336, s: 0 },
-    { t: "shelf", x: 416, y: 232, w: 64, h: 16 },
-    { t: "cooler", x: 456, y: 232, w: 16, h: 32 },
-    { t: "counter", x: 496, y: 240, w: 56, h: 40 },
-    { t: "coffee", x: 504, y: 244, w: 24, h: 28 },
-    { t: "rug", x: 304, y: 272, w: 128, h: 80, c: "#7a4a3a" },
-    { t: "sofa", x: 312, y: 304, w: 96, h: 32 },
-    { t: "table", x: 336, y: 344, w: 48, h: 16 },
-    { t: "plant", x: 480, y: 328, s: 1 },
-    { t: "poster", x: 300, y: 210, w: 28, h: 12, c: "#f0e6d2" },
-    { t: "clock", x: 444, y: 210, w: 11, h: 11 },
-    { t: "lamp", x: 420, y: 300, w: 12, h: 30 },
-    { t: "roundtable", x: 396, y: 268, w: 24, h: 12 }
   ];
 
-  /* 격자 만들기 */
-  (function buildGrid() {
-    solid.fill(1);
-    carve(CORRIDOR.cols[0], CORRIDOR.cols[1], CORRIDOR.rows[0], CORRIDOR.rows[1]);
-    Object.keys(MAP).forEach(function (k) {
-      var m = MAP[k];
-      carve(m.cols[0], m.cols[1], m.rows[0], m.rows[1]);
-    });
-    DOORS.forEach(function (d) { solid[idx(d[0], d[1])] = 0; });
-    FURNITURE.forEach(function (f) {
-      if (BLOCKING[f.t]) blockRect(f.x, f.y, f.w, f.h);
-    });
-  })();
+  var chars = AGENTS.map(function (a) {
+    return { id: a.id, name: a.name, role: a.role, room: a.room, bubbles: a.bubbles };
+  });
 
-  /* ===================== 3. 정적 장면 그리기 ===================== */
-
-  var sceneCanvas = document.createElement("canvas");
-  sceneCanvas.width = SCENE_W;
-  sceneCanvas.height = SCENE_H;
-  var sg = sceneCanvas.getContext("2d");
-
-  function px(g, x, y, w, h, color) { g.fillStyle = color; g.fillRect(x, y, w, h); }
-
-  function floorRect(r, kind, seed) {
-    var x0 = r.cols[0] * TILE, y0 = r.rows[0] * TILE;
-    var w = (r.cols[1] - r.cols[0] + 1) * TILE;
-    var h = (r.rows[1] - r.rows[0] + 1) * TILE;
-    var rnd = mulberry32(seed || 7);
-    var i, j;
-
-    if (kind === "wood") {
-      px(sg, x0, y0, w, h, "#a97642");
-      for (i = 0; i < h; i += 8) {
-        px(sg, x0, y0 + i, w, 7, ((i / 8) % 2 === 0) ? "#b3814a" : "#a4713b");
-        px(sg, x0, y0 + i + 7, w, 1, "#8a5c30");
-        var off = ((i / 8) % 2 === 0) ? 12 : 30;
-        for (j = off; j < w; j += 40) px(sg, x0 + j, y0 + i, 1, 7, "#95662f");
-      }
-      /* 나뭇결 */
-      for (i = 0; i < 26; i++) {
-        var kx = x0 + Math.floor(rnd() * (w - 12)) + 3;
-        var ky = y0 + Math.floor(rnd() * (h - 8)) + 3;
-        px(sg, kx, ky, 5, 1, "rgba(120,80,40,.35)");
-      }
-    } else if (kind === "cool") {
-      px(sg, x0, y0, w, h, "#78838f");
-      for (j = 0; j < h; j += TILE) {
-        for (i = 0; i < w; i += TILE) {
-          var tone = (((i + j) / TILE) % 2 === 0) ? "#828d9a" : "#78838f";
-          px(sg, x0 + i + 1, y0 + j + 1, TILE - 2, TILE - 2, tone);
-          px(sg, x0 + i + 1, y0 + j + 1, TILE - 3, 1, "#8d98a5");
-        }
-      }
-    } else if (kind === "check") {
-      for (j = 0; j < h; j += 8) {
-        for (i = 0; i < w; i += 8) {
-          var mm = (((i / 8) + (j / 8)) % 2 === 0);
-          px(sg, x0 + i, y0 + j, 8, 8, mm ? "#74bcae" : "#83c9bb");
-        }
-      }
-      for (j = 0; j < h; j += TILE) px(sg, x0, y0 + j, w, 1, "rgba(70,140,128,.35)");
-      for (i = 0; i < w; i += TILE) px(sg, x0 + i, y0, 1, h, "rgba(70,140,128,.35)");
-    } else if (kind === "warm") {
-      for (j = 0; j < h; j += 8) {
-        for (i = 0; i < w; i += 8) {
-          var wm = (((i / 8) + (j / 8)) % 2 === 0);
-          px(sg, x0 + i, y0 + j, 8, 8, wm ? "#c9906a" : "#d29c76");
-        }
-      }
-      for (j = 0; j < h; j += TILE) px(sg, x0, y0 + j, w, 1, "rgba(160,110,80,.30)");
-      for (i = 0; i < w; i += TILE) px(sg, x0 + i, y0, 1, h, "rgba(160,110,80,.30)");
-    } else {
-      /* 복도 */
-      px(sg, x0, y0, w, h, "#8b95a3");
-      for (j = 0; j < h; j += 8) {
-        for (i = 0; i < w; i += 8) {
-          px(sg, x0 + i, y0 + j, 8, 8, (((i / 8) + (j / 8)) % 2 === 0) ? "#8f99a7" : "#8792a0");
-        }
-      }
-      for (i = 0; i < 140; i++) {
-        var sx = x0 + Math.floor(rnd() * w), sy = y0 + Math.floor(rnd() * h);
-        px(sg, sx, sy, 1, 1, rnd() > 0.5 ? "rgba(255,255,255,.14)" : "rgba(40,50,65,.16)");
-      }
-    }
+  function charById(id) {
+    for (var i = 0; i < chars.length; i++) if (chars[i].id === id) return chars[i];
+    return null;
   }
 
-  function wallPass() {
-    var r, c, x, y;
-    /* 벽 기본 */
-    for (r = 0; r < ROWS; r++) {
-      for (c = 0; c < COLS; c++) {
-        if (!solid[idx(c, r)]) continue;
-        x = c * TILE; y = r * TILE;
-        px(sg, x, y, TILE, TILE, "#3c4757");
-        px(sg, x + 1, y + 1, TILE - 2, TILE - 2, "#4a5568");
-        /* 벽돌 이음새 */
-        px(sg, x + 1, y + 7, TILE - 2, 1, "rgba(38,46,58,.55)");
-        px(sg, x + 1, y + 15, TILE - 2, 1, "rgba(38,46,58,.55)");
-        var joint = (r % 2 === 0) ? 5 : 11;
-        px(sg, x + joint, y + 1, 1, 6, "rgba(38,46,58,.4)");
-        px(sg, x + 16 - joint, y + 8, 1, 7, "rgba(38,46,58,.4)");
-      }
-    }
-    /* 바닥과 맞닿는 모서리 */
-    for (r = 0; r < ROWS; r++) {
-      for (c = 0; c < COLS; c++) {
-        if (!solid[idx(c, r)]) continue;
-        x = c * TILE; y = r * TILE;
-        if (!isWall(c, r + 1)) {
-          px(sg, x, y + TILE - 3, TILE, 2, "#66768d");
-          px(sg, x, y + TILE - 1, TILE, 1, "#2b3442");
-          px(sg, x, y + TILE, TILE, 3, "rgba(8,12,20,.28)");
-        }
-        if (!isWall(c, r - 1)) px(sg, x, y, TILE, 2, "#5f6f86");
-        if (!isWall(c - 1, r)) px(sg, x, y, 2, TILE, "#55647a");
-        if (!isWall(c + 1, r)) px(sg, x + TILE - 2, y, 2, TILE, "#3a4657");
-      }
-    }
+  /* 패널 상태 문구 — 진행 중인 작업이 있으면 그 상태, 없으면 시계에 맞춰 도는 문구.
+     걷기·말풍선 연출이 사라져 mode 개념 없이 시간만 본다. */
+  function bubbleText(ch, tSec) {
+    var active = activeTaskIn(ch.room);
+    if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
+    if (!ch.bubbles || !ch.bubbles.length) return "대기";
+    return ch.bubbles[Math.floor(tSec / 11) % ch.bubbles.length];
   }
 
-  function doorPass() {
-    DOORS.forEach(function (d) {
-      var x = d[0] * TILE, y = d[1] * TILE;
-      /* 문턱 */
-      px(sg, x, y, TILE, TILE, "#93a0af");
-      px(sg, x + 1, y + 1, TILE - 2, TILE - 2, "#a4b0be");
-      px(sg, x, y + TILE - 3, TILE, 3, "#798594");
-      px(sg, x, y, TILE, 2, "#b2bdc9");
-      /* 문틀 기둥 */
-      px(sg, x, y, 2, TILE, "#2a3442");
-      px(sg, x + TILE - 2, y, 2, TILE, "#2a3442");
-      /* 열린 문짝 */
-      px(sg, x + 1, y + 3, 2, TILE - 6, "#6b4a2f");
-      px(sg, x + 1, y + 3, 1, TILE - 6, "#8a6242");
-      /* 발매트 */
-      px(sg, x + 4, y + 6, TILE - 8, 4, "rgba(58,80,102,.30)");
-    });
+  /* 마지막 글자의 받침 유무로 조사를 고른다 — '명왕서브봇가' 대신 '명왕서브봇이' (M-6) */
+  function josa(word, withFinal, withoutFinal) {
+    var s = String(word || "").split("\n")[0].replace(/[\s"'’”)\]}·.,!?~]+$/, "");
+    var code = s ? s.charCodeAt(s.length - 1) : 0;
+    var final = code >= 0xac00 && code <= 0xd7a3 ? (code - 0xac00) % 28 !== 0 : false;
+    return final ? withFinal : withoutFinal;
   }
-
-  /* ---------- 가구 그리기 ---------- */
-
-  /* 정적 장면 — 바닥·벽·문만 굽는다. 가구 페인터는 2026-12-04 화면 개편으로
-     스테이지가 1×1 숨김 호스트가 된 뒤로 볼 수 없어 Round 30 에서 제거했다. */
-  (function paintScene() {
-    px(sg, 0, 0, SCENE_W, SCENE_H, "#090f17");
-    floorRect(CORRIDOR, "corridor", 21);
-    Object.keys(MAP).forEach(function (k, i) {
-      floorRect(MAP[k], MAP[k].floor, 31 + i * 7);
-    });
-    doorPass();
-    wallPass();
-  })();
-
-  /* ===================== 3-b. 3D 조명 · 그림자 오버레이 ===================== */
-
-  /* 캐릭터와 이질감이 없도록 배경·가구에도 부드러운 빛·그림자를 얹는다.
-     픽셀 바탕은 그대로 두고, 안티앨리어싱된 반투명 레이어를 3배 해상도로 한 번만 구워 쓴다. */
-
   function mdInline(s) {
     var out = esc(s);
     out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -735,105 +495,10 @@
     return html || '<p class="p-hint">기록이 비어 있습니다.</p>';
   }
 
-  /* ===================== 4. 캐릭터 ===================== */
-
-  var PAL = {
-    jarvis: { look: "jarvis", skin: "#ffe2c6", hair: "#8fdcff", hair2: "#4aa8e0", shirt: "#2f6f9e", shirt2: "#22536f", pants: "#26415a", shoe: "#16212e", accent: "#8fdcff", accent2: "#4aa8e0", phase: 0.0 }
-  };
-
-  /* 픽셀 오피스에는 피클(자비스) 한 명만 둔다. 제미나이·그록·클로드·챗GPT 등
-     외부 모델 캐릭터와 리서치/일정/케어 부서는 2026-12-04 정리로 제거했다. */
-  var AGENTS = [
-    {
-      id: "jarvis", name: "자비스", role: "비서실장 · 총괄", room: "ceo",
-      seat: { x: 136, y: 66 }, spawn: { c: 8, r: 6 },
-      bubbles: ["🫡 보고 대기", "📋 지시 정리", "📊 보고 취합"],
-      pal: PAL.jarvis
-    }
-  ];
-
-
-  var chars = [];
-
-  AGENTS.forEach(function (a, i) {
-    var ch = {};
-    Object.keys(a).forEach(function (k) { ch[k] = a[k]; });
-    ch.x = a.spawn.c * TILE + TILE / 2;
-    ch.y = a.spawn.r * TILE + TILE / 2;
-    ch.mode = "idle";
-    ch.dir = "down";
-    ch.bph = i * 1.37 + 0.4;
-    ch.bubble = null;
-    ch.bubbleUntil = 0;
-    ch.nextThink = nowMs() + 700 + i * 450;
-    ch.working = false;
-    chars.push(ch);
-  });
-
-  function charById(id) {
-    for (var i = 0; i < chars.length; i++) if (chars[i].id === id) return chars[i];
-    return null;
-  }
-
-  function setBubble(ch, text, ms) {
-    ch.bubble = { text: text };
-    ch.bubbleUntil = nowMs() + (ms || 3000);
-  }
-
-  function bubbleText(ch, tSec) {
-    if (ch.bubble && nowMs() < ch.bubbleUntil) return ch.bubble.text;
-    var active = activeTaskIn(ch.room);
-    if (active) return active.Status === "running" ? "⚙ 처리 중" : "📥 대기 중";
-    if (ch.mode === "sit") return ch.bubbles[Math.floor(tSec / 7) % ch.bubbles.length];
-    if (ch.mode === "stand") return ch.bubbles[Math.floor(tSec / 9) % ch.bubbles.length];
-    return ch.bubbles[Math.floor(tSec / 11) % ch.bubbles.length];
-  }
-
-  /* 마지막 글자의 받침 유무로 조사를 고른다 — '명왕서브봇가' 대신 '명왕서브봇이' (M-6) */
-  function josa(word, withFinal, withoutFinal) {
-    var s = String(word || "").split("\n")[0].replace(/[\s"'’”)\]}·.,!?~]+$/, "");
-    var code = s ? s.charCodeAt(s.length - 1) : 0;
-    var final = code >= 0xac00 && code <= 0xd7a3 ? (code - 0xac00) % 28 !== 0 : false;
-    return final ? withFinal : withoutFinal;
-  }
   /* 주격 조사 — 이름 뒤에 붙여 쓴다 */
   function subject(word) { return josa(word, "이", "가"); }
 
-  function settleSeat(ch, bubble, holdMs) {
-    if (ch.seatType === "rest") {
-      ch.mode = "stand"; ch.dir = "up"; ch.working = true;
-    } else {
-      ch.mode = "sit"; ch.dir = "up"; ch.working = true;
-    }
-    if (bubble) setBubble(ch, bubble, holdMs || 15000);
-    ch.nextThink = nowMs() + (holdMs || 15000);
-  }
-
-  /* 자리는 바로 앉는다 — 걷기·길찾기(BFS)는 2026-12-04 화면 개편으로 스테이지가
-     화면 밖 1×1 숨김 호스트가 된 뒤로 볼 수 없어 Round 30 에서 제거했다.
-     (숨은 스테이지에서 걷다 '🚶 이동 중'에 굳던 H3 문제도 이 구조로 사라진다.) */
-  function goSeat(ch, bubble, holdMs) {
-    ch.x = ch.seat.x;
-    ch.y = ch.seat.y;
-    settleSeat(ch, bubble, holdMs);
-  }
-
-  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-
-  /* 한 자리에 머물다 가끔 일어나 말풍선을 바꾼다 — 걷지 않으므로 모드만 오간다. */
-  function routine(ch) {
-    if (ch.mode === "sit" || ch.mode === "stand") {
-      ch.mode = "idle";
-      ch.working = false;
-      ch.dir = "down";
-      setBubble(ch, pick(ch.bubbles), 3200);
-      ch.nextThink = nowMs() + 3400 + Math.random() * 2600;
-      return;
-    }
-    goSeat(ch, pick(ch.bubbles), 12000 + Math.random() * 9000);
-  }
-
-  /* 화면 상태 — 캔버스 렌더러와 같은 자리에 있던 선언만 남긴다. */
+  /* 화면 상태 — 패널 선택과 모바일 레이아웃 판정 */
   var sel = null;
   var isMobile = document.documentElement.dataset.layout === "mobile";
 
@@ -2480,11 +2145,10 @@
   var panelBody = $("panel-body");
   var backdrop = $("backdrop");
   var panelOpener = null;   /* 패널을 열기 전 포커스 — 닫을 때 여기로 돌려준다 */
-  var userClosedPanel = false;   /* 사용자가 직접 닫은 적 있는지 — 자동 열림 가드(M7) */
 
   function statusOf(id) {
     var ch = charById(id);
-    if (ch && (ch.mode === "sit" || ch.mode === "stand")) return { dot: "", label: bubbleText(ch, nowSec()) };
+    if (ch) return { dot: "", label: bubbleText(ch, nowSec()) };
     return { dot: "idle", label: "대기" };
   }
 
@@ -3708,9 +3372,6 @@
   function closePanel() {
     var closed = sel;
     var wasOpen = !panel.hidden || panel.classList.contains("open");
-    /* 사용자가 한 번이라도 직접 닫았으면 시작 직후 자동 열림을 취소한다.
-       잠금 해제 뒤 늦게 도는 자동 열림 타이머가 방금 닫은 패널을 되살리던 경합을 막는다. */
-    userClosedPanel = true;
     panel.classList.remove("open");
     panel.classList.remove("brain-wide");
     if (isMobile) {
@@ -3941,73 +3602,13 @@
     }
   }
 
-  /* ===================== 11. 업무 지시 ===================== */
-
-  var RULES = [
-    {
-      agent: "jarvis", room: "ceo",
-      test: /커피|쉬어|쉬자|휴식|힘들|피곤|숨|산책|간식|점심|저녁|밥|충전|컨디션/,
-      label: "휴식·컨디션 정리", workBubble: "☕ 잠깐 정리",
-      reply: "잠깐 쉬고 올게요 ☕"
-    },
-    {
-      agent: "jarvis", room: "ceo",
-      test: /일정|스케줄|캘린더|달력|학사|공지|학교|행정|세금|민원|서류|출석|전화|약속|예약|정산/,
-      label: "일정·통신 정리", workBubble: "📅 일정정리",
-      reply: "오늘 일정 3건, 내일 1건으로 정리해 뒀어요"
-    },
-    {
-      agent: "jarvis", room: "ceo",
-      test: /증시|주가|브리핑|시장|반도체|메모리|리서치|조사|블로그|노출|검색|유튜브|쇼츠|콘텐츠|분석|점검|자료/,
-      label: "자료조사 · 점검", workBubble: "💻 조사중",
-      reply: "확인해서 시트에 정리해 뒀습니다"
-    },
-    {
-      agent: "jarvis", room: "ceo",
-      test: /.*/,
-      label: "보고 · 요약 정리", workBubble: "🫡 보고중",
-      reply: "오늘 진행 상황 정리해서 올렸습니다"
-    }
-  ];
-
-  function matchRule(text) {
-    var t = String(text || "").toLowerCase();
-    for (var i = 0; i < RULES.length; i++) {
-      if (RULES[i].test.test(t)) return RULES[i];
-    }
-    return RULES[RULES.length - 1];
-  }
-
-  /* 지시는 모두 피클(자비스)이 받는다 — RULES 의 agent 는 'jarvis' 하나뿐이라
-     다른 부서로 걸어가 보고하는 분기는 2026-12-04 개편 뒤로 도달하지 않는다(Round 30 제거). */
-  function dispatchCommand(raw) {
-    var text = String(raw || "").trim();
-    if (!text) return;
-    var rule = matchRule(text);
-    var agent = charById(rule.agent) || charById("jarvis");
-    if (!agent) return;
-
-    addLive(text, "user");
-    pushSessionLog(rule.room, rule.label + " 지시 접수", "planned");
-    pushToast(agent.name + "에게 지시 · " + rule.label);
-    blip(880, 0.06);
-
-    agent.bubble = { text: "📥 지시 접수" };
-    agent.bubbleUntil = nowMs() + 2600;
-    if (agent.mode === "sit") setBubble(agent, "🫡 지시 확인 중!", 2400);
-    else goSeat(agent, "🫡 지시 확인 중!", 2400);
-    agent.working = true;
-    setTimeout(function () {
-      setBubble(agent, rule.workBubble, 12000);
-      pushSessionLog(rule.room, rule.label + " · 보고 취합", "active");
-      addLive(agent.name + " · " + rule.reply, "agent");
-      blip(660, 0.07);
-    }, 2400);
-  }
+  /* ===================== 11. 업무 지시 =====================
+     지시는 모두 피클(자비스)이 받는다. 키워드별 연출 규칙(RULES)·가상 연출(dispatchCommand)은
+     실제 작업함 등록과 무관한 화면 흉내였으므로 2026-12-05 Round 42 에서 제거했다. */
 
   /* ===================== 11.5 업무 서버 연결 상태 ===================== */
 
-  var brainStatus = { checked: false, ok: false, pinRequired: false, pinConfigured: false, pinValid: true, msg: "연결 확인 중…" };
+  var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, msg: "연결 확인 중…" };
   var brainCfgOpen = false;
   function normalizeBrainApi(url) {
     var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
@@ -4033,19 +3634,17 @@
   }
 
   function loadBrainCfg() {
-    var cfg = { apiUrl: DEFAULT_BRAIN_API, pin: "" };
+    var cfg = { apiUrl: DEFAULT_BRAIN_API };
     var hadLegacyPin = false;
     try {
       var raw = localStorage.getItem(BRAIN_CFG_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed.apiUrl === "string" && parsed.apiUrl.trim()) cfg.apiUrl = parsed.apiUrl.trim();
-        if (parsed && Object.prototype.hasOwnProperty.call(parsed, "pin")) {
-          hadLegacyPin = true;
-          if (typeof parsed.pin === "string" && parsed.pin) sessionStorage.setItem(BRAIN_PIN_KEY, parsed.pin);
-        }
+        /* 2026-12-05 Round 42 — 접속 PIN 입력 UI 는 폐기됐다(Google 세션 단일 인증).
+           옛 설정에 남은 pin 키는 저장할 때 지운다. */
+        if (parsed && Object.prototype.hasOwnProperty.call(parsed, "pin")) hadLegacyPin = true;
       }
-      cfg.pin = sessionStorage.getItem(BRAIN_PIN_KEY) || "";
     } catch (e) {}
     var normalized = normalizeBrainApi(cfg.apiUrl);
     if (normalized !== cfg.apiUrl || hadLegacyPin) {
@@ -4057,52 +3656,8 @@
 
   function saveBrainCfg(next) {
     var apiUrl = (next && next.apiUrl) || DEFAULT_BRAIN_API;
-    var pin = next && typeof next.pin === "string" ? next.pin : "";
     try { localStorage.setItem(BRAIN_CFG_KEY, JSON.stringify({ apiUrl: apiUrl })); } catch (e) {}
-    try {
-      if (pin) sessionStorage.setItem(BRAIN_PIN_KEY, pin);
-      else sessionStorage.removeItem(BRAIN_PIN_KEY);
-    } catch (e) {}
   }
-
-  /* ── 접속 PIN 입력란 (M5) ─────────────────────────────────────
-     PIN은 sessionStorage에만 두고 DOM에는 절대 값으로 그리지 않는다.
-     저장된 PIN이 있으면 placeholder로만 알리고, 입력란이 비어 있으면 기존 값을 유지한다.
-     (비밀번호 관리자가 저장을 제안하지 않도록 autocomplete도 끈다.) */
-  var PIN_SAVED_TEXT = "저장됨 · 바꾸려면 새 PIN 입력";
-  var PIN_EMPTY_TEXT = "PIN 입력 (없으면 비워두기)";
-
-  function pinFieldHTML(cfg) {
-    var hasPin = !!(cfg && cfg.pin);
-    return '<input id="b-pin" type="password" value="" autocomplete="new-password"' +
-      ' placeholder="' + (hasPin ? PIN_SAVED_TEXT : PIN_EMPTY_TEXT) + '"' +
-      ' data-pin-saved="' + (hasPin ? "1" : "0") + '" />' +
-      (hasPin ? '<button type="button" class="b-mini-btn" data-pin-clear="1">저장된 PIN 지우기</button>' : "");
-  }
-
-  /* 입력란이 비어 있으면 저장된 PIN을 그대로 쓰고, 새로 입력했으면 그것으로 교체한다. */
-  function readPinFromForm() {
-    var pinEl = document.getElementById("b-pin");
-    var typed = pinEl ? String(pinEl.value || "").trim() : "";
-    var nextPin = typed || loadBrainCfg().pin;
-    if (pinEl) {
-      pinEl.value = "";
-      pinEl.placeholder = nextPin ? PIN_SAVED_TEXT : PIN_EMPTY_TEXT;
-      pinEl.setAttribute("data-pin-saved", nextPin ? "1" : "0");
-    }
-    return nextPin;
-  }
-
-  /* 설정 상자가 다시 그려져도 동작하도록 문서 단위로 한 번 맡는다. */
-  document.addEventListener("click", function (e) {
-    var btn = e.target && e.target.closest ? e.target.closest("[data-pin-clear]") : null;
-    if (!btn) return;
-    saveBrainCfg({ apiUrl: loadBrainCfg().apiUrl, pin: "" });
-    var pinEl = document.getElementById("b-pin");
-    if (pinEl) { pinEl.value = ""; pinEl.placeholder = PIN_EMPTY_TEXT; pinEl.setAttribute("data-pin-saved", "0"); }
-    if (btn.parentNode) btn.parentNode.removeChild(btn);
-    pushToast("저장된 PIN을 지웠습니다 · 필요하면 새 PIN을 입력해 저장하세요");
-  });
 
   /* URL 쿼리(?brain_api=...)가 있으면 서버 주소를 1회 저장 후 주소창에서 정리 */
   (function applyQueryBrainApi() {
@@ -4133,13 +3688,8 @@
           checked: true,
           ok: !!(j && j.ok),
           pinRequired: !!(j && j.pin_required),
-          /* PIN 이 설정된 서버인가 — 서버의 `pin_required` 는 '세션 또는 PIN 이 필요하다'는 뜻이라
-             (Round 41 status 정합) 그것만으로 PIN 을 안내하면 구글 로그인 서버에서 틀린 안내가 된다. */
-          pinConfigured: !!(j && j.pin_configured),
           pinValid: j ? j.pin_valid !== false : true,
-          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid)
-            ? (j.pin_configured ? "PIN 입력 필요" : "로그인 세션 필요")
-            : "업무 처리 서버 준비 완료") : "응답 이상"
+          msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "로그인 세션 필요" : "업무 처리 서버 준비 완료") : "응답 이상"
         };
         if (sel && sel.type === "groupchat") gcPaint();
         if (cb) cb(true, brainStatus);
@@ -4238,7 +3788,7 @@
     /* 필요한 것이 PIN 인지(설정에서 입력) 로그인 세션인지(다시 로그인) 구분해 안내한다 —
        구글 로그인만 쓰는 서버에 'PIN 입력'을 권하면 사용자는 없는 설정을 찾게 된다. */
     if (brainStatus.pinRequired && !brainStatus.pinValid) {
-      return { dot: "idle", label: brainStatus.pinConfigured ? "접속 PIN 필요 · ⚙️ 설정에서 입력" : "로그인 세션 필요 · 다시 로그인" };
+      return { dot: "idle", label: "로그인 세션 필요 · 다시 로그인" };
     }
     return { dot: "", label: "업무 서버 연결됨" };
   }
@@ -5015,7 +4565,7 @@
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
       '<span class="gc-workflow"><span>지시 접수</span><i>→</i><span>작업함 처리</span><i>→</i><span>이 방으로 답변</span></span></div>';
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><label>접속 PIN' + pinFieldHTML(cfg) + '</label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
     html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 방 전환">';
     GC_TAB_ORDER.forEach(function (tab) {
       var meta = GC_ROOM_META[tab];
@@ -5205,11 +4755,10 @@
     if (!text) return;
     var kind = gcOwner;
     var meta = OWNER_META[kind] || OWNER_META.jarvis;
-    var rule = matchRule(text);
     var payload = gcTaskPrefix(kind) + text;
-    /* 방 결정은 `taskPostRoom` 한 곳만 한다 — 예전에는 이 화면만 `rule.room` 을 그대로 써,
-       키워드가 붙은 릴레이 지시가 `ceo` 방으로 가 1단계 워커가 집지 못했다(Round 41). */
-    var room = taskPostRoom(kind, rule.room);
+    /* 방 결정은 `taskPostRoom` 한 곳만 한다. 남은 방은 대표실 하나라 키워드 분기(RULES)는
+       2026-12-05 Round 42 에서 제거했다. */
+    var room = taskPostRoom(kind, "ceo");
     if (taskSendBlocked(payload, room)) {
       pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다");
       return;
@@ -5451,8 +5000,7 @@
     if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
       var urlEl = document.getElementById("b-api-url");
       var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
-      var nextPin = readPinFromForm();
-      saveBrainCfg({ apiUrl: nextUrl, pin: nextPin });
+      saveBrainCfg({ apiUrl: nextUrl });
       pushToast("연결 테스트 중…");
       pingBrainStatus(function (ok, st) {
         if (ok && st.pinValid) {
@@ -5461,7 +5009,7 @@
           if (box) box.hidden = true;
           pushToast("✅ 업무 서버 연결 확인!");
         } else if (ok && !st.pinValid) {
-          pushToast(st.pinConfigured ? "⚠ PIN이 일치하지 않습니다" : "⚠ 로그인 세션이 필요합니다 · 다시 로그인해 주세요");
+          pushToast("⚠ 로그인 세션이 필요합니다 · 다시 로그인해 주세요");
         } else {
           pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
         }
@@ -5565,56 +5113,6 @@
     setTimeout(function () { location.reload(); }, 1400);
   }
 
-  /* group-chat NDJSON 스트림 공통 처리 — 🧠 비서 채팅방과 📚 옵시디언 검색방이 함께 쓴다.
-     세션 토큰 헤더·HTTP 상태·NDJSON 줄 분할을 한 곳에 두어 두 방의 파서가 갈라지지 않게 한다. */
-  function streamGroupChat(payload, onEvent) {
-    var cfg = loadBrainCfg();
-    var headers = { "Content-Type": "application/json" };
-    officeAuthHeaders(headers);
-    function dispatch(line) {
-      var s = line.trim();
-      if (!s) return;
-      try { onEvent(JSON.parse(s)); } catch (e) {}
-    }
-    return fetch(cfg.apiUrl.replace(/\/+$/, "") + "/api/office/group-chat", {
-      method: "POST",
-      headers: headers,
-      body: JSON.stringify(payload)
-    })
-      .then(function (resp) {
-        if (!resp.ok) {
-          return resp.json().catch(function () { return {}; }).then(function (errJson) {
-            if (resp.status === 401) {
-              brainCfgOpen = true;
-              throw new Error(errJson.message || "접속 PIN이 필요합니다. 위 ⚙️ 설정에서 PIN을 입력해 주세요.");
-            }
-            throw new Error(errJson.message || ("HTTP " + resp.status + " 오류가 발생했습니다."));
-          });
-        }
-        if (resp.body && resp.body.getReader) {
-          var reader = resp.body.getReader();
-          var decoder = new TextDecoder("utf-8");
-          var buf = "";
-          function pump() {
-            return reader.read().then(function (res) {
-              if (res.done) {
-                buf += decoder.decode();
-                buf.split("\n").forEach(dispatch);
-                return;
-              }
-              buf += decoder.decode(res.value, { stream: true });
-              var parts = buf.split("\n");
-              buf = parts.pop();
-              parts.forEach(dispatch);
-              return pump();
-            });
-          }
-          return pump();
-        }
-        return resp.text().then(function (txt) { txt.split("\n").forEach(dispatch); });
-      });
-  }
-
   /* ===================== 12. 입력 · 칩 · 터치 ===================== */
 
   var form = $("cmd-form");
@@ -5667,37 +5165,6 @@
   }
   paintOwnerUI();
 
-  /* 지시 하나를 화면 연출 + 실제 작업함(시트) 등록으로 보낸다 */
-  function issueCommand(raw) {
-    var text = String(raw || "").trim();
-    if (!text) return;
-    var rule = matchRule(text);
-    var kind = taskOwner;
-    var meta = OWNER_META[kind] || OWNER_META.jarvis;
-    var payload = gcTaskPrefix(kind) + text;
-    if (taskSendBlocked(payload, taskPostRoom(kind, rule.room))) {
-      pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다");
-      return;
-    }
-    dispatchCommand(text);
-    postTask(payload, taskPostRoom(kind, rule.room), function (ok, res) {
-      if (res === "duplicate") { pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다"); return; }
-      if (!ok) {
-        addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
-        pushToast("작업함 전송 실패");
-        return;
-      }
-      var label = kind === "jarvis" ? "작업함" : meta.label + " 작업함";
-      addLive(label + "에 접수됨 (처리 대기 중)", "task");
-      pushSessionLog(rule.room, (kind === "jarvis" ? "작업함 접수" : meta.label + " 작업 접수") + " · 처리 대기 중", "planned");
-      pushToast(kind === "jarvis" ? "작업함 접수 · 처리 대기 중"
-        : kind === "relay" ? "🔄 3대장 릴레이 시작 · 1단계 우현피클 대기 중"
-        : meta.label + "에게 전달 · 처리 대기 중");
-      setTimeout(function () { loadTasks(); }, 3500);
-      setTimeout(function () { loadTasks(); }, 12000);
-    });
-  }
-
   /* 하단 지시창 — 대상에 맞는 피클 대화 방으로 넘겨 작업함에 접수하고 답변을 그 방에서 받는다.
      (예전에는 비서실 숙의(council) 스트림을 직접 불렀지만, 그 화면은 없앴다.) */
   function submitText(raw) {
@@ -5724,10 +5191,6 @@
       gcOwner = "uwon";
       renderPanel();
       gcSendMessage(text);
-      return;
-    }
-    if (/^(커피\s*마시면서\s*쉬어?|잠깐\s*쉬어|휴식해)$/.test(text)) {
-      issueCommand(text);
       return;
     }
     showScreen("chat");
@@ -8308,18 +7771,6 @@
         elBadge.textContent = ag.state || "가동 중";
       }
 
-      /* 캐릭터들이 자기 자리로 */
-      setTimeout(function () {
-        chars.forEach(function (ch, i) {
-          setTimeout(function () { goSeat(ch); }, i * 260);
-        });
-      }, 500);
-
-      setTimeout(function () {
-        if (!sel && !isMobile && !userClosedPanel) {
-          openPanel({ type: "agent", id: "jarvis" });
-        }
-      }, 900);
     });
   }
 
@@ -8476,7 +7927,6 @@
     dbgSurface.chars = chars;
     dbgSurface.subject = subject;
     dbgSurface.map = MAP;
-    dbgSurface.dispatchCommand = dispatchCommand;
     dbgSurface.select = openPanel;
     dbgSurface.state = function () {
       return Object.freeze(chars.map(function (c) {

@@ -331,7 +331,7 @@ test("실환경 표면은 읽기 전용 진단만 남기고 제어 훅은 `?e2e=
   assert.match(block, /loadState: function \(\) \{[\s\S]{0,120}Object\.freeze\(/);
   const gate = block.indexOf("if (dbgControls)");
   assert.ok(gate > 0, "제어 훅은 게이트 안에 있어야 합니다");
-  for (const hook of ["chars", "subject", "map", "dispatchCommand", "select", "state", "notice"]) {
+  for (const hook of ["chars", "subject", "map", "select", "state", "notice"]) {
     assert.ok(block.indexOf("dbgSurface." + hook) > gate, `${hook} 는 게이트 안에 있어야 합니다`);
   }
   assert.match(app, /dbgControls = new URLSearchParams\(location\.search\)\.get\("e2e"\) === "1"/);

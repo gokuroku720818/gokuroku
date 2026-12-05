@@ -33,7 +33,8 @@ const SANITIZERS = new Set(["esc", "safeUrl", "mdToHTML", "mdInline", "brainBody
 /* 반복 인덱스·누적 수 — 화면에 숫자로만 쓰인다. */
 const NUMERIC_NAMES = new Set(["i", "j", "k", "n"]);
 /* 고정 문구만 담은 모듈 상수 (app.js 에서 리터럴로 정의된 것만) */
-const CONST_TEXT = new Set(["PIN_SAVED_TEXT", "PIN_EMPTY_TEXT"]);
+/* Round 42 — 접속 PIN 입력 UI 가 폐기되어 PIN 문구 상수도 사라졌다. */
+const CONST_TEXT = new Set();
 /* 마크업을 만들지 않고 고정 문구/숫자만 돌려주는 헬퍼 */
 const TEXT_HELPERS = new Set([
   "statusOf", "taskOwnerMeta", "tasksStamp", "tasksFootText", "brainStatusSummary",

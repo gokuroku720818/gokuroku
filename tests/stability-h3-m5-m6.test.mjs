@@ -176,19 +176,12 @@ async function openPage(viewport, options) {
   return { context, page, errors, ctl };
 }
 
-test("숨은 스테이지에서도 비서들이 자리에 앉고 '이동 중'에 고정되지 않는다 (H3)", async () => {
+test("모바일 상태 목록에는 '이동 중' 같은 캐릭터 연출 문구가 없다 (H3 · Round 42)", async () => {
   const { context, page, errors } = await openPage({ width: 390, height: 844 });
   try {
-    assert.equal(await page.evaluate(() => window.__office.state().every(c => c.mode !== "walk")), true,
-      "잠금 해제 직후 캐릭터가 걷기 상태에 머뭅니다");
-    /* 자리 배치 타이머(0.5초 + 8명×0.26초)가 끝난 뒤에도 걷기 상태가 남지 않아야 한다 */
-    await page.waitForTimeout(2600);
     const states = await page.evaluate(() => window.__office.state());
-    assert.equal(states.filter(c => c.mode === "walk").length, 0, `걷기 상태로 굳은 비서: ${JSON.stringify(states.filter(c => c.mode === "walk"))}`);
     assert.equal(states.filter(c => /이동 중/.test(c.bubble || "")).length, 0,
-      `'이동 중' 문구가 남은 비서: ${JSON.stringify(states.map(c => c.bubble))}`);
-    /* 모바일 부서 목록의 말풍선도 1초 tick으로 갱신된다 */
-    await page.waitForTimeout(1200);
+      `'이동 중' 문구가 남았습니다: ${JSON.stringify(states.map(c => c.bubble))}`);
     const bubbles = await page.evaluate(() => Array.from(document.querySelectorAll("#mstatus .ms-bubble")).map(el => el.textContent));
     assert.ok(bubbles.every(text => !/이동 중/.test(text)), `모바일 목록에 이동 중이 남았습니다: ${JSON.stringify(bubbles)}`);
     assert.deepEqual(errors, []);
@@ -235,16 +228,16 @@ test("작업함 읽기 경로는 새로고침해도 POST 본문을 유지한다 
   }
 });
 
-test("시작 직후 자동 열림이 사용자가 닫은 패널을 되살리지 않는다 (M7)", async () => {
+test("시작 직후 패널을 자동으로 열지 않는다 (M7 · Round 42)", async () => {
   const { context, page, errors } = await openPage({ width: 1280, height: 800 });
   try {
-    await page.click("#tasks-btn");
-    await page.waitForSelector("#panel-body [data-task='301']");
-    await page.keyboard.press("Escape");
-    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true);
+    /* 잠금이 풀린 뒤 1.5초가 지나도 패널은 사용자가 누르기 전까지 닫혀 있다. */
     await page.waitForTimeout(1500);
     assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), true,
-      "자동 열림이 방금 닫은 패널을 되살렸습니다");
+      "시작 직후 패널이 자동으로 열렸습니다");
+    await page.click("#tasks-btn");
+    await page.waitForSelector("#panel-body [data-task='301']");
+    assert.equal(await page.evaluate(() => document.getElementById("panel").hidden), false);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

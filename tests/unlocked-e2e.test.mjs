@@ -842,7 +842,7 @@ test("창 크기를 바꿔도 사용자가 닫은 패널은 다시 열리지 않
   }
 });
 
-test("PIN migrates to sessionStorage and the lock screen still gates a new session", async () => {
+test("옛 평문 PIN 설정은 청소되고 새 세션은 여전히 잠금 화면으로 막힌다 (Round 42)", async () => {
   const { context, page, errors } = await openContext();
   try {
     await context.addInitScript(() => {
@@ -852,24 +852,18 @@ test("PIN migrates to sessionStorage and the lock screen still gates a new sessi
           apiUrl: "https://ai-debate-room-us.onrender.com",
           pin: "secret-pin"
         }));
-        localStorage.setItem("jabis-office-brain-hist-v1", JSON.stringify([
-          { id: "t1", question: "q", done: true }
-        ]));
       }
     });
     await page.goto(sharedUrl, { waitUntil: "networkidle" });
     await unlockPage(page);
 
-    const afterUnlock = await page.evaluate(() => ({
-      localCfg: JSON.parse(localStorage.getItem("jabis-office-brain-cfg-v1") || "{}"),
-      localHist: localStorage.getItem("jabis-office-brain-hist-v1"),
-      sessionPin: sessionStorage.getItem("jabis-office-brain-pin-v1"),
-      sessionHist: sessionStorage.getItem("jabis-office-brain-hist-v1")
+    const cfg = await page.evaluate(() => ({
+      local: JSON.parse(localStorage.getItem("jabis-office-brain-cfg-v1") || "{}"),
+      sessionPin: sessionStorage.getItem("jabis-office-brain-pin-v1")
     }));
-    assert.equal("pin" in afterUnlock.localCfg, false, "PIN은 localStorage에 남지 않습니다");
-    assert.equal(afterUnlock.sessionPin, "secret-pin");
-    /* 브레인 대화 기록 기능은 삭제했다 — 옛 기록을 새 세션으로 옮기지 않는다. */
-    assert.equal(afterUnlock.sessionHist, null);
+    assert.equal("pin" in cfg.local, false, "폐기한 PIN 이 설정에 남아 있습니다");
+    assert.equal(cfg.local.apiUrl, "https://ai-debate-room-us.onrender.com", "서버 주소는 보존해야 합니다");
+    assert.equal(cfg.sessionPin, null, "PIN 저장 키가 남아 있습니다");
 
     /* 수동 잠금 버튼은 제거됐다(실수 방지). 잠금 자체는 세션이 없는 새 접속에서 그대로 남는다. */
     assert.equal(await page.locator("#lock-btn").count(), 0, "화면 잠금 버튼은 없어진다");
@@ -1081,57 +1075,18 @@ test("POST 읽기가 실패하면 이번 세션은 예전 GET 경로로 돌아�
   }
 });
 
-test("접속 PIN은 DOM 값으로 남지 않고 placeholder로만 알린다 (M5)", async () => {
+test("연결 설정에는 서버 주소만 있고 PIN 입력란은 없다 (Round 42)", async () => {
   const { context, page, errors } = await openContext();
   try {
-    await context.addInitScript(() => {
-      if (!sessionStorage.getItem("__pin_seeded")) {
-        sessionStorage.setItem("__pin_seeded", "1");
-        sessionStorage.setItem("jabis-office-brain-pin-v1", "secret-pin");
-      }
-    });
-    await page.goto(sharedUrl, { waitUntil: "networkidle" });
     await unlockPage(page);
     await page.click('[data-screen="chat"]');
     await page.waitForSelector("#b-cfg-btn");
     await page.click("#b-cfg-btn");
-    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-pin");
-
-    const field = await page.evaluate(() => {
-      const el = document.getElementById("b-pin");
-      return {
-        value: el.value,
-        placeholder: el.placeholder,
-        autocomplete: el.getAttribute("autocomplete"),
-        boxHTML: document.getElementById("b-cfg-box").outerHTML
-      };
-    });
-    assert.equal(field.value, "", "PIN이 입력란 값으로 그려졌습니다");
-    assert.match(field.placeholder, /저장됨/);
-    assert.notEqual(field.autocomplete, "on");
-    assert.doesNotMatch(field.boxHTML, /secret-pin/, "DOM 덤프에 평문 PIN이 남습니다");
-
-    /* 빈 채로 저장하면 기존 PIN이 그대로 유지된다 */
-    await page.click("#b-cfg-save");
-    await page.waitForTimeout(400);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("jabis-office-brain-pin-v1")), "secret-pin");
-
-    /* 새 PIN을 입력하면 그 값으로 교체되고 입력란은 다시 비워진다 */
-    await page.click("#b-cfg-btn");
-    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-pin");
-    await page.fill("#b-pin", "next-pin");
-    await page.click("#b-cfg-save");
-    await page.waitForTimeout(400);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("jabis-office-brain-pin-v1")), "next-pin");
-    assert.equal(await page.inputValue("#b-pin"), "");
-
-    /* 저장된 PIN 지우기 */
-    await page.click("#b-cfg-btn");
-    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-pin");
-    await page.click('button[data-pin-clear]');
-    await page.waitForTimeout(200);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("jabis-office-brain-pin-v1")), null);
-    assert.match(await page.getAttribute("#b-pin", "placeholder"), /PIN 입력/);
+    await page.waitForSelector("#b-cfg-box:not([hidden]) #b-api-url");
+    assert.equal(await page.locator("#b-pin").count(), 0, "폐기된 PIN 입력란이 남아 있습니다");
+    assert.equal(await page.locator("button[data-pin-clear]").count(), 0);
+    const box = await page.textContent("#b-cfg-box");
+    assert.doesNotMatch(box, /PIN/);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
