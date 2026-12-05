@@ -92,8 +92,8 @@ test("목록 정리·취소 판정·카드 렌더가 모두 상태 정본을 쓴
 function makeTab(localStorage) {
   const store = {};
   const api = new Function(
-    "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
-    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") +
+    "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
+    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") +
     "\nreturn { merge: mergePersisted, read: readPersisted };",
   )(
     localStorage,
@@ -102,7 +102,8 @@ function makeTab(localStorage) {
       return /^[0-9]+$/.test(s) ? String(Number(s)) : s;
     },
     24 * 60 * 60 * 1000,
-    200
+    200,
+    400
   );
   api.store = store;   /* 탭의 메모리 — generated 함수 밖에서 붙인다 */
   return api;
@@ -175,9 +176,9 @@ test("깨진 저장 값(배열·문자열·NaN)이 병합을 죽이지 않는다
 function loadAwaiting(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 영속화 블록을 찾지 못했습니다");
-  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n");
+  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n");
   const api = new Function(
-    "localStorage", "Date", "taskIdKey", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
+    "localStorage", "Date", "taskIdKey", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
     helpers + "\nvar newsAwaiting = {};\n" + block[0] + "\n" + extractFn("newsAwaitingResult") +
     "\nreturn { save: saveNewsAwaiting, load: loadNewsAwaiting, result: newsAwaitingResult, store: function () { return newsAwaiting; } };"
   )(
@@ -187,7 +188,8 @@ function loadAwaiting(ls, now) {
     10 * 60 * 1000,
     (key) => (/^(1w|1m|3m)$/.test(String(key)) ? { key } : null),
     24 * 60 * 60 * 1000,
-    200
+    200,
+    400
   );
   return api;
 }

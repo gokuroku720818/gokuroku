@@ -13,8 +13,8 @@ import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
  *    실제로 부른다 — 결과 재읽기만 하고 작업함을 옛 채로 두지 않는다.
  * 2) 월 단위 마감(`2027-01`)은 그 달 말일로 접어 정렬한다. 예전에는 날짜 접두사만 인식해
  *    "마감 없음"으로 맨 뒤로 밀렸다.
- * 3) 지운 표식(tombstone)이 200 상한을 넘어 밀려나도, 밀려난 시각의 바닥값으로 아주 오래된
- *    값의 부활을 막는다.
+ * 3) 지운 표식(tombstone)이 200 상한을 넘어 밀려나도, 밀려난 키를 잃지 않고 아주 오래된 값의
+ *    부활을 막는다(Round 41 에서 시각 바닥값 → 키를 그대로 남기는 칸으로 바뀌었다).
  * 4) 작업함 패널에도 watch 지연 안내를 띄운다(뉴스 화면과 같은 문구·같은 버튼).
  */
 
@@ -38,8 +38,8 @@ function extractFn(name) {
 const pad2 = (n) => (n < 10 ? "0" : "") + n;
 
 function dueHelpers() {
-  return new Function("pad2", extractFn("evDueDate") + "\n" + extractFn("evDueRank") +
-    "\nreturn { date: evDueDate, rank: evDueRank };")(pad2);
+  return new Function("pad2", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX", extractFn("evDueDate") + "\n" + extractFn("evDueRank") +
+    "\nreturn { date: evDueDate, rank: evDueRank };")(pad2, 1900, 2100);
 }
 
 /* ── 1. 월 단위 마감 정렬 ───────────────────────────────────────────── */
@@ -66,9 +66,9 @@ test("월·연 단위 마감을 말일로 접는다 — '2027-01' 이 마감 없
 test("정렬 — 앞으로 올 마감 → 지난 마감 → 마감 없음, 같은 무리에서는 날짜순", () => {
   const EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];
   const evStatusOf = (row) => (EV_STATUS_ORDER.indexOf(row.status) >= 0 ? row.status : "기타");
-  const evSort = new Function("EV_STATUS_ORDER", "evStatusOf", "pad2", "ymd",
+  const evSort = new Function("EV_STATUS_ORDER", "evStatusOf", "pad2", "ymd", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX",
     extractFn("evDueDate") + "\n" + extractFn("evDueRank") + "\n" + extractFn("evSort") +
-    "\nreturn evSort;")(EV_STATUS_ORDER, evStatusOf, pad2, () => "2026-12-05");
+    "\nreturn evSort;")(EV_STATUS_ORDER, evStatusOf, pad2, () => "2026-12-05", 1900, 2100);
   const rows = [
     { event: "없음", status: "응모완료", deadline: "" },
     { event: "지난날", status: "응모완료", deadline: "2000-01-01" },
@@ -86,18 +86,19 @@ function makeRetryHarness(nowRef, opts = {}) {
   const windowStub = { setTimeout(fn) { fn(); return 1; } };
   const source = [
     "var NEWS_RETRY_MIN_MS = 20000;",
-    "var newsRetry = { at: 0, busy: false };",
+    "var newsRetry = { at: 0, busy: false, kind: \"\" };",
     "var newsWatchBackoff = { fails: 0, retryAt: 0 };",
     "var NEWS_WATCH_BASE_MS = 30000, NEWS_WATCH_MAX_MS = 600000;",
     "var newsAnalysesFails = 0; var newsAnalyses = { retryAt: 0 };",
     "var newsSyncJobs = [];",
-    extractFn("newsRetryLeft"), extractFn("newsRetryBlocked"), extractFn("retryNewsNow"),
+    extractFn("esc"), extractFn("newsRetryLeft"), extractFn("newsRetryBlocked"),
+    extractFn("newsBackoffNotice"), extractFn("armNewsRetryPaint"), extractFn("retryNewsNow"),
     "return { retry: retryNewsNow, blocked: newsRetryBlocked, left: newsRetryLeft,",
     "  retryState: newsRetry, watch: newsWatchBackoff, jobs: function () { return newsSyncJobs; } };"
   ].join("\n");
   const api = new Function(
     "Date", "window", "armNewsSync", "addLive", "newsHasWaitingCancel",
-    "loadTasks", "noteNewsPoll", "paintNewsAnalyses", "loadNewsAnalyses", source
+    "loadTasks", "noteNewsPoll", "paintNewsAnalyses", "loadNewsAnalyses", "isUnlocked", source
   )(
     { now: () => nowRef.value },
     windowStub,
@@ -107,7 +108,8 @@ function makeRetryHarness(nowRef, opts = {}) {
     (done) => { state.tasks += 1; if (done) done(true, {}); },
     (ok, reason) => { state.noted.push([ok, reason]); },
     () => { state.paints += 1; },
-    () => { state.results += 1; return new Promise((resolve) => { state.resolve = resolve; }); }
+    () => { state.results += 1; return new Promise((resolve) => { state.resolve = resolve; }); },
+    () => true
   );
   return { api, state };
 }
@@ -178,14 +180,14 @@ const idKey = (value) => {
 function makeMemory(ls, now, key, opts) {
   const body = [
     extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"),
-    extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
+    extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
     extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
     extractFn("mergePersisted"), extractFn("persistedMemory")
   ].join("\n");
   return new Function(
-    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
-    body + "\nreturn persistedMemory(arguments[5], arguments[6]);"
-  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, key, { ...opts });
+    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
+    body + "\nreturn persistedMemory(arguments[6], arguments[7]);"
+  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, 400, key, { ...opts });
 }
 
 test("표식이 200 상한을 넘어도 밀려난 키의 아주 오래된 값은 되살아나지 않는다", () => {
@@ -212,10 +214,11 @@ test("표식이 200 상한을 넘어도 밀려난 키의 아주 오래된 값은
     }
   }
 
-  const floor = Number(ls.data[key + "-drop-floor-v1"]) || 0;
-  assert.ok(floor > 0, "밀려난 표식의 바닥값을 남기지 않았습니다");
+  /* 200 상한을 넘긴 가장 오래된 표식(키 1)은 밀려난 칸에 **키 그대로** 남아 있어야 한다. */
+  const spill = JSON.parse(ls.data[key + "-drop-spill-v1"] || "{}");
+  assert.ok(spill["1"] > 0, "밀려난 표식의 키를 잃었습니다");
 
-  /* 바닥값보다 늦은 값(다른 탭이 방금 남긴 기억)은 살아 있어야 한다. */
+  /* 다른 탭이 방금 남긴 기억(키 500)은 살아 있어야 한다. */
   const fresh = JSON.parse(ls.data[key]);
   fresh["500"] = now.value - 100;
   ls.data[key] = JSON.stringify(fresh);
@@ -224,10 +227,10 @@ test("표식이 200 상한을 넘어도 밀려난 키의 아주 오래된 값은
   const again = makeMemory(ls, now, key, { ttlMs: ttl, max: 200 });
   again.load();
   assert.equal(again.store["1"], undefined, "아주 오래된 값이 부활했습니다");
-  assert.ok(again.store["500"] > 0, "바닥값보다 늦은 값까지 지웠습니다");
+  assert.ok(again.store["500"] > 0, "살아 있는 값까지 지웠습니다");
 });
 
-test("바닥값보다 늦게 다시 넣은 값은 살아난다 — 부활 방지가 재등록을 막지 않는다", () => {
+test("밀려난 표식의 키를 다시 넣으면 살아난다 — 부활 방지가 재등록을 막지 않는다", () => {
   const now = { value: 1_800_000_000_000 };
   const key = "jabis-office-cancel-refused-v1";
   const ttl = 24 * 60 * 60 * 1000;
@@ -244,7 +247,7 @@ test("바닥값보다 늦게 다시 넣은 값은 살아난다 — 부활 방지
   memory.remember("1");
   memory.save();
   const saved = JSON.parse(ls.data[key]);
-  assert.ok(saved["1"] > 0, "다시 넣은 값이 바닥값에 지워졌습니다");
+  assert.ok(saved["1"] > 0, "다시 넣은 값이 밀려난 표식에 지워졌습니다");
 });
 
 /* ── 4. e2e — 결과 재읽기 지연에서 연타 가드 ───────────────────────── */
@@ -322,15 +325,24 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
     const before = state.analyses;
 
     await page.click("#news-backoff [data-news-retry]");
-    /* 진행 중에는 안내(버튼)가 사라져 연타할 대상이 없다. */
+    /* 진행 중에는 안내와 버튼이 남되 비활성 `재시도 중…` 이다(Round 41) — 예전에는 안내가
+       통째로 사라져 '눌렀는데 아무 일도 없다'로 읽혔다. 눌러도 요청은 나가지 않는다. */
     await page.waitForFunction(() => window.__office.news().retrying === true, null, { timeout: 3000 });
-    assert.equal(await page.locator("#news-backoff [data-news-retry]").count(), 0);
+    await page.waitForSelector("#news-backoff [data-news-retry][disabled]", { timeout: 3000 });
+    assert.match(await page.textContent("#news-backoff [data-news-retry]"), /재시도 중/);
+    const busyReads = state.analyses;
+    await page.evaluate(() => document.querySelector("#news-backoff [data-news-retry]").click());
+    await page.waitForTimeout(200);
+    assert.equal(state.analyses, busyReads, "진행 중 버튼이 요청을 하나 더 냈습니다");
 
-    /* 실패하면 같은 규칙으로 다시 물러나고, 버튼은 최소 간격 동안 비활성이다. */
+    /* 실패하면 같은 규칙으로 다시 물러나고, 버튼은 최소 간격 동안 비활성이다.
+       Round 40 은 진행 중(busy)에 안내가 사라졌지만, Round 41 부터는 busy 도 비활성 버튼으로
+       보인다 — 먼저 진행이 끝나기를 기다린 뒤 최소 간격 라벨을 본다. */
+    await page.waitForFunction(() => window.__office.news().retrying === false, null, { timeout: 8000 });
     await page.waitForSelector("#news-backoff:not([hidden]) [data-news-retry][disabled]", { timeout: 8000 });
     const guard = await page.evaluate(() => window.__office.news());
     assert.ok(guard.retryGuardMs > 0, "가드 남은 시간이 없습니다");
-    assert.match(await page.textContent("#news-backoff [data-news-retry]"), /잠시 후/);
+    assert.match(await page.textContent("#news-backoff [data-news-retry]"), /잠시 후 다시/);
     const after = state.analyses;
     await page.evaluate(() => document.querySelector("#news-backoff [data-news-retry]").click());
     await page.waitForTimeout(700);

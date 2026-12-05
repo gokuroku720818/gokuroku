@@ -37,6 +37,8 @@ function makeEvents(initial) {
     "var evState = " + JSON.stringify({ owner: "all", status: "all", items: [], updated: "", error: "", loaded: true, ...initial }) + ";\n" +
     'var EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];\n' +
     'var EV_OWNER_CHOICES = [{ key: "all", label: "전체" }, { key: "오공", label: "오공" }, { key: "우현", label: "우현" }];\n' +
+    /* 마감 연도 범위 — evDueDate 가 백엔드·검사기와 같은 1900~2100 을 본다(Round 41). */
+    "var EV_DUE_YEAR_MIN = 1900, EV_DUE_YEAR_MAX = 2100;\n" +
     ["esc", "safeUrl", "shortWhen", "emptyStateHTML", "ymd", "evOwnerOf", "evStatusOf", "evRows", "evDueDate", "evDueRank", "evSort",
       "evCount", "evOwnerCount", "evStatusCount", "evRowHTML", "eventsHTML", "evFiltersHTML", "evSummaryHTML"].map(extractFn).join("\n") +
     "\nreturn { state: evState, eventsHTML: eventsHTML, evRowHTML: evRowHTML, evOwnerOf: evOwnerOf, evStatusOf: evStatusOf," +

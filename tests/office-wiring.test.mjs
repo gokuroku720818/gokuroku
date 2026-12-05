@@ -266,8 +266,11 @@ test("피클 대화에 🕵️ 서브봇·🔄 3대장 릴레이 방이 있고 �
   assert.match(prefix, /RELAY_PREFIX/);
   const send = bodyOf(app, "function gcSendMessage(");
   assert.match(send, /var payload = gcTaskPrefix\(kind\) \+ text;/, "방 접두사가 빠지면 워커가 집지 못합니다");
-  assert.match(send, /postTask\(payload, rule\.room/, "접두사를 붙인 payload 를 보내야 합니다");
-  assert.match(send, /taskSendBlocked\(payload, rule\.room\)/, "연타(더블 클릭) 중복 전송을 막아야 합니다");
+  /* 방은 `taskPostRoom` 한 곳이 정한다(Round 41) — `rule.room` 을 그대로 쓰면 키워드가 붙은
+     릴레이 지시가 `ceo` 방으로 가 1단계 워커가 집지 못했다. */
+  assert.match(send, /var room = taskPostRoom\(kind, rule\.room\)/, "방 결정을 taskPostRoom 으로 모아야 합니다");
+  assert.match(send, /postTask\(payload, room/, "접두사를 붙인 payload 를 정해진 방으로 보내야 합니다");
+  assert.match(send, /taskSendBlocked\(payload, room\)/, "연타(더블 클릭) 중복 전송을 막아야 합니다");
   assert.match(bodyOf(app, "function groupChatHTML("), /GC_TAB_ORDER\.forEach/);
   assert.match(app, /relay: "🔄 3대장 릴레이/);
 });
