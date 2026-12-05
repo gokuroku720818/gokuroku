@@ -319,6 +319,12 @@ test("모바일 390×844 — 거절된 작업 카드는 '중단 불가', 대기 
     await page.click("#dash-tasks-btn");
     await page.waitForSelector("#panel-body [data-task='82']");
     const refusedRow = page.locator("#panel-body [data-task='82']");
+    /* 한 번에 읽지 않는다 (Round 49) — 행이 다시 그려지는 사이 빈/이전 상태를 읽지 않도록
+       "중단 불가"가 실제로 그려져 안정될 때까지 기다린다. */
+    await page.waitForFunction(() => {
+      const row = document.querySelector("#panel-body [data-task='82']");
+      return !!row && /중단 불가/.test(row.textContent || "");
+    }, null, { timeout: 5000 });
     assert.match(await refusedRow.textContent(), /중단 불가/, "거절된 행은 '중단 불가'를 보여야 합니다");
     assert.equal(await refusedRow.locator("[data-task-cancel]").count(), 0, "거절된 행에 취소 버튼이 다시 생겼습니다");
     const pendingRow = page.locator("#panel-body [data-task='84']");
