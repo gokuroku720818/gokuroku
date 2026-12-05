@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 32 레드팀 — 메모 저장 중 도착한 목록 응답이 기기 변경을 덮지 않는가.
    `loadOpenMemos` 는 5분 캐시·재연결(online) 때 강제로 돈다. 저장 POST 가 떠 있는 사이
@@ -55,31 +55,6 @@ test("에셋·캐시 버전을 올렸다", () => {
 });
 
 /* ── 모바일 390×844 실측 ─────────────────────────────────────────── */
-
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 const BASE_MEMOS = {
   ok: true, configured: true, updated_at: "2026-12-05 09:00:00", rev: 4,
@@ -136,7 +111,7 @@ async function addMemo(page, title, body) {
 }
 
 test("모바일 390×844 — 저장 중 도착한 목록·실패가 새 메모를 지우지 않는다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const { context, page, errors, events } = await openDashboard(browser, url, { postStatus: 500 });
   try {
@@ -162,7 +137,7 @@ test("모바일 390×844 — 저장 중 도착한 목록·실패가 새 메모�
 });
 
 test("모바일 390×844 — 저장 중 목록 GET 이 실패해도 옛 스냅샷으로 되돌리지 않는다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const { context, page, errors } = await openDashboard(browser, url, { postStatus: 200, failSecondGet: true });
   try {

@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 32 — 이미 `running` 인 뉴스 분석 행의 취소 구분.
    앱은 시트를 직접 고칠 수 없어 `[서브봇] TASK_CANCEL #<Id>` 를 만들고 5분 워커가 처리하는데,
@@ -120,31 +120,7 @@ test("에셋·캐시 버전을 함께 올렸다", () => {
 
 /* ── 모바일 390×844 실측 ─────────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round32-pass";
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 const TASKS = [
   /* 71 — 1주일 분석이 이미 시작됨. 취소 버튼 자체가 없어야 한다. */
@@ -165,7 +141,7 @@ const TASKS = [
 ];
 
 test("모바일 390×844 — running 행에는 취소 버튼이 없고, pending 행만 취소를 접수한다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();

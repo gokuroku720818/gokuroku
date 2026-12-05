@@ -1,0 +1,118 @@
+/* 정적 파일 서버 + 현황(`data/status.enc.json`) 한 벌 — Round 56.
+
+   Round 55 까지 23개 테스트 파일이 `startServer()` 를 저마다 복사해 갖고 있었다. 세 모양이었다.
+
+   - 현황을 아예 서빙하지 않는 정적 서버(대부분) — 현황은 `page.route` 가 맡는다.
+   - `statusFixture()` 를 안에서 암호화해 싣는 서버(작업함 메모 계열).
+   - 모듈 상수 `STATUS_ENVELOPE` 를 그대로 싣는 서버(쌀먹 계열).
+
+   한 벌이 아니면 경로 판정(선행 `/` 제거·디코딩·루트 밖 차단)·MIME·`cache-control` 이 파일마다
+   조금씩 달라진다. 실제로 Round 55 에 어떤 파일은 `no-store` 를 빠뜨려(브라우저 캐시가 현황을
+   재사용) 테스트가 이유 없이 흔들릴 수 있었다. 이제 서버 규칙은 여기 한 곳이고, 파일은 **자기
+   현황 본문**만 넘긴다.
+
+     const { server, url } = await startStatusServer();                  // 정적만
+     const { server, url } = await startStatusServer(STATUS_ENVELOPE);   // 현황 포함
+     const { server, port } = await startStatusServer(encryptStatusBody(statusFixture(), TEST_PASS));
+
+   돌려주는 값: `{ server, url, port, close }`. `close()` 는 `server.close` 를 프로미스로 감싼
+   것이고, 기존처럼 `server.close(resolve)` 로 닫아도 된다.
+*/
+
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+export const STATUS_PATH = "/data/status.enc.json";
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json; charset=utf-8"
+};
+
+/* 현황 본문 — 문자열·Buffer 그대로, 객체는 JSON 으로. `null`/`undefined` 면 서빙하지 않는다. */
+function normalizeStatusBody(statusBody) {
+  if (statusBody === undefined || statusBody === null) return null;
+  if (typeof statusBody === "string") return statusBody;
+  if (Buffer.isBuffer(statusBody)) return statusBody.toString("utf8");
+  if (typeof statusBody === "object") return JSON.stringify(statusBody);
+  throw new TypeError(`startStatusServer: 현황 본문은 문자열·Buffer·객체여야 합니다 (받은 값: ${typeof statusBody})`);
+}
+
+/* 루트 밖으로 나가는 경로(`..`, 인코딩된 `..`)를 막는다 — `startsWith(root)` 만 보면
+   `/repo-other` 같은 형제 디렉터리가 통과한다. */
+function resolveInside(root, relative) {
+  if (relative === "" || relative === "/") relative = "index.html";
+  if (relative.startsWith("/")) relative = relative.slice(1);
+  const file = normalize(join(root, relative));
+  if (file !== root && !file.startsWith(root.endsWith(sep) ? root : root + sep)) return null;
+  return file;
+}
+
+/**
+ * 정적 서버를 띄운다.
+ *
+ * @param {string|Buffer|object|null} [statusBody] `data/status.enc.json` 으로 줄 본문. 넘기지 않으면
+ *   저장소의 실제 파일을 그대로 서빙한다(예전 정적 서버와 같은 동작 — 테스트 비밀번호로는 복호화되지
+ *   않으므로 화면은 잠금 상태로 뜬다). `null` 도 같은 뜻이다.
+ * @param {{root?: string, port?: number, host?: string, statusPath?: string}} [options]
+ */
+export async function startStatusServer(statusBody = null, options = {}) {
+  const root = options.root ? String(options.root) : REPO_ROOT;
+  const host = options.host || "127.0.0.1";
+  const statusPath = options.statusPath || STATUS_PATH;
+  const statusText = normalizeStatusBody(statusBody);
+
+  const server = createServer(async (req, res) => {
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
+    } catch {
+      res.writeHead(400).end("bad request");
+      return;
+    }
+    if (statusText !== null && pathname === statusPath) {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(statusText);
+      return;
+    }
+    const file = resolveInside(root, pathname);
+    if (!file) {
+      res.writeHead(403).end("forbidden");
+      return;
+    }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, {
+        "content-type": MIME[extname(file).toLowerCase()] || "application/octet-stream",
+        "cache-control": "no-store"
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end("not found");
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port || 0, host, resolve);
+  });
+  const port = server.address().port;
+  return {
+    server,
+    port,
+    url: `http://${host}:${port}/`,
+    close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+  };
+}

@@ -1,14 +1,15 @@
 import test from "node:test";
 import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { readText } from "./lib/stable-text.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { selfCheck, readAppNumberConst, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 54 — 🛒 쿠팡 파트너스 (AF6947767) 요약 섹션.
    쿠팡 파트너스 가입 직후 실적은 클릭 0·구매 0·수익 0 이고, 누적 판매 15만 원을 넘겨야 최종
@@ -85,12 +86,6 @@ test("캐시 표식은 gc131·sw v231 이상이고 세 파일이 같은 값을 �
 
 /* ── 2. 실측 하네스 ───────────────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round54-coupang-pass";
 
 const encryptStatusFixture = (payload) => encryptStatusBody(payload, TEST_PASS);
@@ -127,26 +122,6 @@ const SSALMEOK = {
 
 const EVENTS = { ok: true, configured: true, updated_at: "2026-12-06T00:00:00+09:00", items: [], counts: {}, owners: {} };
 
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(STATUS_ENVELOPE);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(await readFile(file));
-    } catch { res.writeHead(404).end("not found"); }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
-
 async function openDashboard(browser, url, viewport, ssalmeok) {
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -170,7 +145,7 @@ async function openDashboard(browser, url, viewport, ssalmeok) {
 }
 
 async function withDashboard(viewport, ssalmeok, run) {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const opened = await openDashboard(browser, url, viewport, ssalmeok);
   try {

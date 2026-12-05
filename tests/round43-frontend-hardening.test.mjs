@@ -1,14 +1,14 @@
 import test from "node:test";
 import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 import { fakeStorage, makeMemoryApi, envelopeOf, extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 43 — 오공육공 검수 반영 프런트 6건.
    5) brainApiAllowed: 운영 페이지에서 루프백 주소 금지(설정 저장·로드에도 같은 검증)
@@ -23,12 +23,6 @@ const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const stub = await readFile(new URL("../scripts/validate-selfdev-input.mjs", import.meta.url), "utf8");
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round43-pass";
 
 const encryptStatusFixture = (payload) => encryptStatusBody(payload, TEST_PASS);
@@ -174,26 +168,6 @@ test("readTombstoneSpill 은 봉투를 한 번만 읽는다", () => {
 
 /* ── 실측 하네스 ─────────────────────────────────────────────────── */
 
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(STATUS_ENVELOPE);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(await readFile(file));
-    } catch { res.writeHead(404).end("not found"); }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, port: server.address().port };
-}
-
 async function stubBrain(page, { ssalmeokStatus = 200, appsScript } = {}) {
   return mockOfficeRoutes(page, {
     statusKey: TEST_PASS,
@@ -214,7 +188,7 @@ async function drain(page) {
 }
 
 test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러오는 중…'에 멈추지 않는다", async () => {
-  const { server, port } = await startServer();
+  const { server, port } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -239,7 +213,7 @@ test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러�
 });
 
 test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바뀌고 두 번 접수되지 않는다", async () => {
-  const { server, port } = await startServer();
+  const { server, port } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -276,7 +250,7 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
 });
 
 test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로드하지 않는다", async () => {
-  const { server, port } = await startServer();
+  const { server, port } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({
     headless: true,
     args: ["--host-resolver-rules=MAP gokuroku.test 127.0.0.1"]
@@ -315,7 +289,7 @@ test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로�
 });
 
 test("로컬 페이지(127.0.0.1)에서는 localhost 업무 서버를 그대로 쓴다", async () => {
-  const { server, port } = await startServer();
+  const { server, port } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 33 — 정확성·논리 9사이클 (취소거절토큰·상태전이).
    1) 워커의 취소 거절은 `[CANCEL_REFUSED]` 구조적 표식을 먼저 읽고, 옛 한국어 문구는 폴백으로만
@@ -158,31 +159,7 @@ test("에셋·캐시 버전을 함께 올렸다", () => {
 
 /* ── 모바일 390×844 실측 — 상태 전이가 결과를 스스로 불러온다 ───────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round33-pass";
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 const PENDING_TASK = {
   Id: 81, Task: "[뉴스분석] period=1m 기간=1개월 2026-11-05~2026-12-04", Room: "news-analysis", Status: "pending",
@@ -196,7 +173,7 @@ const RESULT_ITEM = {
 };
 
 test("모바일 390×844 — 분석이 끝나면 새로고침 없이 결과가 나타난다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();

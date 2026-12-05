@@ -13,20 +13,13 @@ import test, { before, after } from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { join } from "node:path";
+
 import { chromium } from "playwright";
+import { startStatusServer } from "./lib/status-server.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_PASS = "round28-conflict-pass";
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
-
 const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture(tasks = [
@@ -49,28 +42,6 @@ function statusFixture(tasks = [
 }
 
 let sharedServer = null, sharedUrl = "", sharedBrowser = null;
-
-async function startServer(statusPayload) {
-  const envelope = JSON.stringify(encryptStatusFixture(statusPayload));
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(envelope);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch { res.writeHead(404).end("not found"); }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 /* ── 서버 병합 모델 — ai-debate-room `replace` 병합 규칙을 같은 순서로 흉내 낸다. ── */
 const stamp = row => String((row && (row.updated_at || row.created_at)) || "");
@@ -228,7 +199,7 @@ async function mockRoutes(page, server, options = {}) {
 }
 
 before(async () => {
-  const started = await startServer(statusFixture());
+  const started = await startStatusServer(encryptStatusFixture(statusFixture()));
   sharedServer = started.server;
   sharedUrl = started.url;
   sharedBrowser = await chromium.launch({ headless: true, timeout: 60000 });
@@ -267,7 +238,6 @@ async function openPage(options = {}) {
   }
   return { context, page, errors, server };
 }
-
 
 async function addMemo(page, title, body) {
   await page.click("#dash-memo-add");

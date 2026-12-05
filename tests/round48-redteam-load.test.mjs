@@ -17,20 +17,16 @@ import test from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
+
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { openOffice, REPO_ROOT } from "./lib/office-page.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 const TEST_PASS = "round48-pass";
 const MIN_GC = 125;
 const MIN_SW = 225;
 const API = "https://ai-debate-room-us.onrender.com";
-const MIME = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json"
-};
 
 const XSS_PAYLOADS = [
   '<img src=x onerror="window.__xss=(window.__xss||0)+1">',
@@ -157,27 +153,7 @@ function buildStatus() {
 const encryptStatus = (payload, password = TEST_PASS) => encryptStatusEnvelope(payload, password);
 
 async function startFixtureServer() {
-  const envelope = JSON.stringify(encryptStatus(buildStatus()));
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(envelope);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(REPO_ROOT, relative));
-    if (!file.startsWith(normalize(REPO_ROOT))) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise(r => server.close(r)) };
+  return startStatusServer(JSON.stringify(encryptStatus(buildStatus())));
 }
 
 async function mockOffice(page) {

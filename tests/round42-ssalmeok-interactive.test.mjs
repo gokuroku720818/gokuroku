@@ -1,13 +1,13 @@
 import test from "node:test";
 import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 import { expectText } from "./lib/stable-text.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 42 — 🪙 쌀먹 대시보드 인터랙티브 강화.
    1. 추천코드 원클릭 📋 복사 (navigator.clipboard + 폴백, 완료 피드백)
@@ -19,12 +19,6 @@ const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round42-ssal-pass";
 
 const encryptStatusFixture = (payload) => encryptStatusBody(payload, TEST_PASS);
@@ -84,26 +78,6 @@ test("복사·필터·캘린더 버튼이 마크업과 코드에 배선돼 있�
 
 /* ── 실측 ──────────────────────────────────────────────────────── */
 
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(STATUS_ENVELOPE);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(await readFile(file));
-    } catch { res.writeHead(404).end("not found"); }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
-
 async function openDashboard(browser, url, viewport) {
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -143,7 +117,7 @@ async function openDashboard(browser, url, viewport) {
 }
 
 async function withDashboard(viewport, run) {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const opened = await openDashboard(browser, url, viewport);
   try {

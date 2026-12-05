@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { openOffice } from "./lib/office-page.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 37 — 1단계 [정확성·논리] 10사이클.
    1) 삭제(drop) 기억을 저장소에 남긴다(tombstone) — 삭제 전에 읽어 둔 다른 탭이 나중에 옛 값을
@@ -277,33 +278,8 @@ test("429 는 POST 읽기를 쿼리(?pw=)로 내리지 않는다", () => {
 
 /* ── 4. 디버그 게이트 ────────────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
-
 test("모바일 — 제어 훅은 ?e2e=1 에서만 열리고 실사용 표면에는 없다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const errors = [];

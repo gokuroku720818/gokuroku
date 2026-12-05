@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 36 — 레드팀 9사이클.
    1) 상태 문자열 변형(`진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ`)에서도 '중단 불가'가 유지되는지.
@@ -352,69 +354,19 @@ test("에셋·캐시 버전을 함께 올렸다 (gc106 · v206)", () => {
 
 /* ── 6. 모바일 390×844 실측 — 저장 세션 재부팅 · 다중 탭 ─────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round36-pass";
 
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
-
-/* 외부 API 스텁 — 작업함 시트 · 상태 · 뉴스 분석 · Google 로그인 */
+/* 외부 API 스텁 — 작업함 시트 · 상태 · 뉴스 분석 · Google 로그인.
+   Round 56 — 손으로 적은 세 라우트 대신 공용 목 한 벌. 이 파일은 context 단위로 걸어야 해서
+   (두 탭이 같은 목을 본다) `mockOfficeRoutes(context, ...)` 로 넣는다 — page·context 둘 다 같은
+   `route` 표면을 가진다. */
 async function stubExternal(context, state) {
-  await context.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/api/office/status")) {
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-      });
-      return;
-    }
-    await route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, items: state.analyses, updated_at: "2026-12-05 05:00:00" })
-    });
+  return mockOfficeRoutes(context, {
+    statusKey: TEST_PASS,
+    newsAnalyses: () => ({ ok: true, items: state.analyses, updated_at: "2026-12-05 05:00:00" }),
+    tasks: () => state.tasks,
+    postId: 905
   });
-  await context.route("https://script.google.com/**", async route => {
-    const req = route.request();
-    const u = new URL(req.url());
-    let body = {};
-    if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} }
-    const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
-    const payload = authorized
-      ? (req.method() === "POST" && body.action !== "list" ? { ok: true, id: 905 } : { ok: true, tasks: state.tasks })
-      : { ok: false, error: "unauthorized" };
-    await route.fulfill({
-      status: 200, contentType: "application/javascript; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
-        JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "")
-    });
-  });
-  await context.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
 }
 
 async function bootWithSession(page, url) {
@@ -436,7 +388,7 @@ const NEWS_ROW = (status) => ({
 });
 
 test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅 뒤에도 이어져 결과까지 받는다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -499,7 +451,7 @@ const PENDING_93 = {
 };
 
 test("모바일 — 두 탭이 각자 취소한 기억이 저장소에서 합쳐지고 새로고침 뒤에도 남는다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const pageA = await context.newPage();

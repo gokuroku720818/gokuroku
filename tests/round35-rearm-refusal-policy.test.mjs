@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { expectText } from "./lib/stable-text.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 35 — 실전성·완성도 9사이클.
    1) 잠금 해제·네트워크 복구 때 뉴스 동기화(취소 접수·결과 확인)가 스스로 다시 걸리는지.
@@ -269,31 +270,7 @@ test("에셋·캐시 버전을 함께 올렸다 (gc103 · v203)", () => {
 
 /* ── 4. 모바일 390×844 실측 — running 행 '중단 불가' ──────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round35-pass";
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 /* 거절 회신 행은 목록 상한(5일 아카이브) 밖으로 밀려난 상태 — 화면은 running 만 보고 판단한다. */
 const RUNNING_NO_REPLY = {
@@ -306,7 +283,7 @@ const PENDING_ROW = {
 };
 
 test("모바일 390×844 — running 행은 '중단 불가', 새로고침해도 유지", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -364,7 +341,7 @@ const NEWS_ROW = {
 };
 
 test("브라우저 — 취소 대기 중 세션이 끊기면 일정이 비고, 재로그인에서 다시 걸린다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();

@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { expectText } from "./lib/stable-text.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 24 — 레드팀: 악의적/깨진 `Tasks` 행을 작업함 판정·정렬·모달이 어떻게 견디는가.
 
@@ -197,7 +198,6 @@ test("cleanTaskRow 는 비객체·Id 없는 행을 버리고 칸 값을 정리�
   assert.equal(api.taskKind(row), "relay", "Room=relay 가 담당보다 먼저다");
 });
 
-
 test("시트가 다른 이름으로 준 답변·결과도 살린다(Reply/Answer/Output…)", () => {
   const row = api.cleanTaskRow({ Id: "7", Task: "x", Answer: "답변 본문", Output: "결과 본문", Response: { a: 1 } });
   assert.equal(api.taskReplyText(row), "답변 본문");
@@ -255,31 +255,7 @@ test("6,000자 제목·XSS 페이로드는 판정 단계에서 손대지 않는�
 
 /* ── 6. 모바일 390×844 실측 ───────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round24-pass";
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 const HOSTILE_TASKS = [
   { Id: "A-12", Task: "[서브봇] 비정상 Id 행", Room: "research", Status: "done", Assignee: "서브봇",
@@ -299,7 +275,7 @@ const HOSTILE_TASKS = [
 ];
 
 test("모바일 390×844 — 악의적 작업 행이 작업함·정렬·모달을 깨뜨리지 않는다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();

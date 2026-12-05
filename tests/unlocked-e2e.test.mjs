@@ -3,14 +3,13 @@ import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs"
 import assert from "node:assert/strict";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
+
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { officeUrl } from "./lib/office-page.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
 /* 카톡 목록 상한은 제품 코드(app.js)의 `KT_INBOX_LIMIT` 한 곳에서 파생한다 — 픽스처가 300 을
    다시 적으면 제품 상한을 고칠 때 목 서버만 옛 값으로 남는다(Round 53). */
 const KT_INBOX_LIMIT = await readKtInboxLimit();
@@ -32,11 +31,6 @@ const KAKAO_OUTBOX = [
   { id: "kb_e2e_old", room: "아내♥", msg: "우유 사 갈게", status: "delivered", attempts: 1, created_at: new Date(KAKAO_NOW - 4800 * 1000).toISOString(), created_ms: KAKAO_NOW - 4800 * 1000, finished_at: new Date(KAKAO_NOW - 4700 * 1000).toISOString(), error: "" },
   { id: "kb_e2e_fail", room: "친가", msg: "이번 주말에 갈게", status: "failed", attempts: 3, created_at: new Date(KAKAO_NOW - 4200 * 1000).toISOString(), created_ms: KAKAO_NOW - 4200 * 1000, finished_at: new Date(KAKAO_NOW - 4100 * 1000).toISOString(), error: "no_session_for_room" }
 ];
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 
 const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
@@ -131,27 +125,7 @@ function buildDummyStatus() {
 }
 
 async function startFixtureServer() {
-  const envelope = JSON.stringify(encryptStatusFixture(buildDummyStatus()));
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(envelope);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
+  return startStatusServer(encryptStatusFixture(buildDummyStatus()));
 }
 
 async function setupMockRoutes(page, extraTasks = [], options = {}) {
@@ -661,7 +635,6 @@ test("상단 내비게이션이 대시보드·피클 대화·뉴스를 독립 �
     await context.close();
   }
 });
-
 
 test("📱 폰 피클 활동 내역 카드가 최신순·상태 배지로 그리고 값을 이스케이프한다", async () => {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
