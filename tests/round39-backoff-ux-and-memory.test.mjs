@@ -51,14 +51,14 @@ const idKey = (value) => {
 
 function makeMemory(ls, now, key, opts) {
   const body = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
+    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
     extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
     extractFn("mergePersisted"), extractFn("persistedMemory")
   ].join("\n");
   return new Function(
-    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
-    body + "\nreturn persistedMemory(arguments[5], arguments[6]);"
-  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, key, { ...opts });
+    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
+    body + "\nreturn persistedMemory(arguments[6], arguments[7]);"
+  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, 400, key, { ...opts });
 }
 
 /* ── 1. 세션 삭제 목록 상한 ───────────────────────────────────────── */

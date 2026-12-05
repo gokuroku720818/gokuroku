@@ -54,16 +54,16 @@ function makeTabs(ls, now) {
   const body = [
     extractFn("readPersisted"),
     extractFn("tombstoneKey"),
-    extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
+    extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
     extractFn("writeTombstones"),
     extractFn("applyTombstones"),
     extractFn("stampPastTombstones"),
     extractFn("mergePersisted")
   ].join("\n");
   return new Function(
-    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
+    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
     body + "\nreturn { merge: mergePersisted, stamp: stampPastTombstones, apply: applyTombstones, read: readPersisted, tombstones: readTombstones };"
-  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200);
+  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, 400);
 }
 
 test("삭제 전에 읽어 둔 다른 탭이 저장해도 지운 키가 되살아나지 않는다", () => {
@@ -151,16 +151,16 @@ function loadAwaitingBare(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 블록을 찾지 못했습니다");
   const helpers = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneFloorKey"), extractFn("readTombstoneFloor"), extractFn("writeTombstoneFloor"),
+    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
     extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
     extractFn("mergePersisted"), extractFn("persistedMemory")
   ].join("\n");
   /* NEWS_PERIODS·newsPeriodMeta 를 넘기지 않는다 — 참조하면 ReferenceError 로 깨진다. */
   return new Function(
-    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "NEWS_RESULT_WAIT_MS",
+    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX", "NEWS_RESULT_WAIT_MS",
     helpers + "\nvar newsAwaiting = {};\n" + block[0] +
       "\nreturn { result: function (k) { return newsAwaiting[k] || 0; } };"
-  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, 10 * 60 * 1000);
+  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, 400, 10 * 60 * 1000);
 }
 
 test("결과 대기 복원은 기간 목록 선언 위치에 기대지 않는다", () => {

@@ -59,8 +59,17 @@ export function officeUrl(base, { e2e = false } = {}) {
   return url.toString();
 }
 
-/* 화면 열기 — 기본은 실사용과 같은 주소, `{ e2e: true }` 면 제어 훅까지 연 주소. */
-export async function openOffice(page, base, { e2e = true, waitUntil = "networkidle" } = {}) {
+/* 화면 열기 — 기본은 실사용과 같은 주소, `{ e2e: true }` 면 제어 훅까지 연 주소.
+ *
+ * 기본 대기 전략은 `networkidle` 이 아니라 `domcontentloaded` + **앱이 열렸다는 표식**이다
+ * (Round 41). 이 앱은 열려 있는 동안 30초 폴링·뉴스 일정이 계속 도는데, CI 처럼 여러 테스트
+ * 파일이 동시에 브라우저를 띄우는 부하에서는 500ms 네트워크 정적이 늦게 와 `networkidle`
+ * 대기가 먼저 타임아웃나 “화면이 깨졌다”는 오해를 만들었다. 표식(`window.__office.ready`)은
+ * 기다리는 조건이 하나라 부하와 무관하게 같은 시점에 열린다. 느린 데이터가 필요한 테스트는
+ * 그 데이터를 직접 기다린다(예: `waitForSelector`).
+ */
+export async function openOffice(page, base, { e2e = true, waitUntil = "domcontentloaded", readyTimeout = 15000 } = {}) {
   await page.goto(officeUrl(base, { e2e }), { waitUntil });
+  await page.waitForFunction(() => !!(window.__office && window.__office.ready), null, { timeout: readyTimeout });
   return page;
 }

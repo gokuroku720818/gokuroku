@@ -1433,55 +1433,71 @@
      `stampPastTombstones()` 가 tombstone 보다 늦은 시각을 쓰므로 다시 살아난다. */
   var MERGE_TOMBSTONE_TTL_MS = 24 * 60 * 60 * 1000;
   var MERGE_TOMBSTONE_MAX = 200;
+  /* 개수 상한 밖으로 밀려난 표식의 자리 — **키를 그대로** 들고 있는다(아래 주석). */
+  var MERGE_TOMBSTONE_SPILL_MAX = 400;
   function tombstoneKey(key) { return key + "-drop-v1"; }
-  function readTombstones(key) { return readPersisted(tombstoneKey(key)); }
-  /* ── 지운 표식의 바닥값 (Round 40) ─────────────────────────────────
+  function tombstoneSpillKey(key) { return key + "-drop-spill-v1"; }
+  function readTombstones(key, ttlMs) {
+    /* 목록(최신 200) + 밀려난 자리(그 다음 400)를 **하나의 집합**으로 읽는다 — 어느 쪽에
+       있든 같은 규칙(버린 행은 되살리지 않는다)으로 판정한다. */
+    var tombs = readPersisted(tombstoneKey(key)), spilled = readTombstoneSpill(key, ttlMs);
+    Object.keys(spilled).forEach(function (id) { if (!(Number(tombs[id]) > 0)) tombs[id] = spilled[id]; });
+    return tombs;
+  }
+  /* ── 밀려난 지운 표식 (Round 40 → 41) ─────────────────────────────
      지운 표식도 개수 상한(200)을 넘으면 오래된 것부터 밀려난다. 그 뒤 다른 탭이 삭제 전에
-     읽어 둔 저장본을 올리면, 표식이 사라진 아주 오래된 값이 되살아난다. 밀려난 표식 중
-     가장 늦은 지운 시각을 `…-drop-floor-v1` 한 값으로 남기고, 병합·복원에서 그 시각 이하의
-     값은 버린다 — 표식 하나하나를 무한히 들지 않고도 부활 경계를 지킨다. 바닥값의 수명은
-     값과 같다(TTL): 수명이 지난 값은 어차피 만료되므로 그보다 오래된 바닥값은 읽지 않는다.
-     대가로 바닥값보다 오래된 **다른** 기억도 함께 잊을 수 있지만, 그 방향은 시트 상태를
-     그대로 믿는 안전한 폴백이다(지운 값이 살아나는 쪽이 더 나쁘다). */
-  function tombstoneFloorKey(key) { return key + "-drop-floor-v1"; }
-  function readTombstoneFloor(key, ttlMs) {
-    try {
-      var at = Number(localStorage.getItem(tombstoneFloorKey(key))) || 0;
-      if (!at) return 0;
-      var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
-      return at > Date.now() - ttl ? at : 0;
-    } catch (e) { return 0; }
-  }
-  function writeTombstoneFloor(key, at, ttlMs) {
-    var floor = Number(at) || 0;
-    if (!floor) return 0;
+     읽어 둔 저장본을 올리면, 표식이 사라진 오래된 값이 되살아난다.
+     Round 40 은 밀려난 표식 중 **가장 늦은 시각** 하나(`…-drop-floor-v1`)를 남기고 그 시각
+     이하의 값을 모두 버렸다. 그 한 값은 키를 구분하지 못해, 그 시각보다 먼저 **기억된 다른**
+     기억(예: 14분 전에 접수한 취소 요청)까지 함께 잊었다 — 200건이 몰려 지워진 순간에는
+     살아 있는 기억이 통째로 사라질 수 있었다. 지금은 밀려난 표식을 **키와 시각 그대로**
+     두 번째 칸(`…-drop-spill-v1`)에 옮겨 적고, 병합·복원은 그 키만 정확히 버린다. 두 칸 모두
+     수명(TTL)으로 잘라 저장소가 무한히 늘지 않는다. */
+  function readTombstoneSpill(key, ttlMs) {
+    var saved = readPersisted(tombstoneSpillKey(key));
     var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
-    if (floor <= Date.now() - ttl) return 0;
-    try {
-      var prev = Number(localStorage.getItem(tombstoneFloorKey(key))) || 0;
-      if (floor <= prev) return prev;
-      localStorage.setItem(tombstoneFloorKey(key), String(floor));
-      return floor;
-    } catch (e) { return 0; }
+    var cut = Date.now() - ttl, out = {};
+    Object.keys(saved).forEach(function (id) {
+      var at = Number(saved[id]) || 0;
+      if (at > cut) out[id] = at;
+    });
+    return out;
   }
-  /* `ttlMs` 는 그 기억의 값 수명이다 — 지운 표식은 값이 살아 있을 수 있는 동안만 필요하므로
-     기억마다 같은 수명을 쓴다(값 15분짜리에 24시간 표식을 남기면 저장소만 낡은 표식으로 찬다). */
-  function writeTombstones(key, tombs, ttlMs) {
-    /* 오래된 tombstone 은 버리고, 개수 상한 밖의 오래된 것부터 버린다 — 저장소가 무한히 늘지 않게. */
-    var cut = Date.now() - (Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS);
+  function writeTombstoneSpill(key, tombs, ttlMs) {
+    var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
+    var cut = Date.now() - ttl;
     var keys = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
     var out = {};
-    for (var i = 0; i < keys.length && i < MERGE_TOMBSTONE_MAX; i++) {
+    for (var i = 0; i < keys.length && i < MERGE_TOMBSTONE_SPILL_MAX; i++) {
       var at = Number(tombs[keys[i]]) || 0;
       if (at > cut) out[keys[i]] = at;
     }
-    /* 상한 밖으로 밀려난 표식은 시각만 바닥값으로 남긴다 — 그 키의 옛 값이 다른 탭에서
-       되살아나지 않게(위 바닥값 주석). */
-    var evictedFloor = 0;
-    for (var j = MERGE_TOMBSTONE_MAX; j < keys.length; j++) {
-      evictedFloor = Math.max(evictedFloor, Number(tombs[keys[j]]) || 0);
+    /* 빈 칸은 만들지 않는다 — 지운 적 없는 기억이 저장할 때마다 빈 객체를 남기지 않게. */
+    if (!Object.keys(out).length) {
+      if (localStorage.getItem(tombstoneSpillKey(key))) {
+        try { localStorage.removeItem(tombstoneSpillKey(key)); } catch (e) {}
+      }
+      return out;
     }
-    if (evictedFloor) writeTombstoneFloor(key, evictedFloor, ttlMs);
+    try { localStorage.setItem(tombstoneSpillKey(key), JSON.stringify(out)); } catch (e) {}
+    return out;
+  }
+  /* `ttlMs` 는 그 기억의 값 수명이다 — 지운 표식은 값이 살아 있을 수 있는 동안만 필요하므로
+     기억마다 같은 수명을 쓴다(값 15분짜리에 24시간 표식을 남기면 저장소만 낡은 표식으로 찬다).
+     상한 밖으로 밀려난 표식은 키를 잃지 않게 두 번째 칸으로 옮긴다. */
+  function writeTombstones(key, tombs, ttlMs) {
+    /* 오래된 tombstone 은 버리고, 개수 상한 밖의 오래된 것부터 밀려난 칸으로 보낸다. */
+    var cut = Date.now() - (Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS);
+    var keys = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
+    var out = {}, spilled = {}, kept = 0;
+    for (var i = 0; i < keys.length; i++) {
+      var at = Number(tombs[keys[i]]) || 0;
+      if (!(at > cut)) continue;
+      if (kept < MERGE_TOMBSTONE_MAX) { out[keys[i]] = at; kept += 1; }
+      else spilled[keys[i]] = at;
+    }
+    if (Object.keys(spilled).length) writeTombstoneSpill(key, spilled, ttlMs);
+    else if (localStorage.getItem(tombstoneSpillKey(key))) writeTombstoneSpill(key, {}, ttlMs);
     /* 빈 표식은 만들지 않는다 — 지운 적 없는 기억(취소 거절)이 저장할 때마다 `…-drop-v1: {}`
        를 남겨 저장소를 어지럽히던 잡음(Round 38). 다만 이미 있던 표식이 만료로 비면 지운다. */
     if (!Object.keys(out).length && !localStorage.getItem(tombstoneKey(key))) return out;
@@ -1489,22 +1505,22 @@
     return out;
   }
   function applyTombstones(key, store, ttlMs) {
-    var tombs = readTombstones(key);
+    var tombs = readTombstones(key, ttlMs);
     Object.keys(tombs).forEach(function (id) {
       var k = taskIdKey(id), at = Number(tombs[id]) || 0;
       if (at > 0 && store[k] && store[k] <= at) delete store[k];
     });
-    var floor = readTombstoneFloor(key, ttlMs);
-    if (floor) Object.keys(store).forEach(function (id) { if (store[id] <= floor) delete store[id]; });
     return store;
   }
-  /* 다시 넣는 값의 시각 — tombstone 과 같은 밀리초에 지웠다 다시 넣어도 살아나게 늦춘다. */
-  function stampPastTombstones(key, id, at) {
-    var tombs = readTombstones(key), k = taskIdKey(id), stamp = Number(at) || Date.now();
+  /* 다시 넣는 값의 시각 — tombstone 과 같은 밀리초에 지웠다 다시 넣어도 살아나게 늦춘다.
+     표식은 목록과 밀려난 칸을 합쳐 읽으므로, 다시 넣는 키가 어느 쪽에 있든 함께 지운다.
+     `ttlMs` 를 그대로 넘겨 다시 쓰는 표식이 그 기억의 수명(24시간 기본값이 아니라)을 따르게 한다. */
+  function stampPastTombstones(key, id, at, ttlMs) {
+    var tombs = readTombstones(key, ttlMs), k = taskIdKey(id), stamp = Number(at) || Date.now();
     if (tombs[k] && Number(tombs[k]) >= stamp) {
       stamp = Number(tombs[k]) + 1;
       delete tombs[k];
-      writeTombstones(key, tombs);
+      writeTombstones(key, tombs, ttlMs);
     }
     return stamp;
   }
@@ -1519,14 +1535,11 @@
     Object.keys(saved).forEach(function (id) { keep(id, saved[id]); });
     Object.keys(store).forEach(function (id) { keep(id, store[id]); });
     /* 저장소에 남은 삭제 기억을 먼저 적용한다 — 다른 탭이 옛 값을 다시 써도 되살아나지 않는다. */
-    var tombs = readTombstones(key);
+    var tombs = readTombstones(key, ttlMs);
     Object.keys(tombs).forEach(function (id) {
       var k = taskIdKey(id), at = Number(tombs[id]) || 0;
       if (at > 0 && merged[k] && merged[k] <= at) delete merged[k];
     });
-    /* 상한 밖으로 밀려난 표식의 바닥값 — 저장본에서 되살아나려는 옛 값을 여기서 막는다. */
-    var floor = readTombstoneFloor(key, ttlMs);
-    if (floor) Object.keys(merged).forEach(function (id) { if (merged[id] <= floor) delete merged[id]; });
     var now = Date.now();
     (drop || []).forEach(function (id) {
       var k = taskIdKey(id);
@@ -1614,7 +1627,7 @@
     /* 다시 넣는 값 — tombstone 보다 늦은 시각을 써서 같은 밀리초에 지웠다 넣어도 살아난다. */
     function remember(id, at) {
       var k = taskIdKey(id);
-      store[k] = stampPastTombstones(key, k, at);
+      store[k] = stampPastTombstones(key, k, at, ttlMs);
       var pos = dropped.indexOf(k);
       if (pos >= 0) dropped.splice(pos, 1);
       return store[k];
@@ -4375,6 +4388,20 @@
     }
     return v;
   }
+  /* 업무 서버 주소로 받아도 되는 곳인가 — 운영 서버·로컬(개발)만 (Round 41 보안 점검).
+     설정 화면에서 사용자가 직접 적는 주소는 사용자의 선택이지만, **손님이 준 링크의**
+     `?brain_api=` 는 다르다. 이 주소로는 `officeAuthHeaders` 의 세션 토큰이 따라 나가므로,
+     임의 주소를 받아 주면 링크 하나로 토큰을 남의 서버에 넘길 수 있다. */
+  function brainApiAllowed(url) {
+    var v = String(url == null ? "" : url).trim();
+    if (!/^https?:\/\//i.test(v)) return false;
+    var parsed, base;
+    try { parsed = new URL(v); base = new URL(DEFAULT_BRAIN_API); } catch (e) { return false; }
+    /* 운영 서버는 https 로만 — 같은 호스트라도 http 로 내려가면 토큰이 평문으로 간다. */
+    if (parsed.protocol === "https:" && parsed.host === base.host) return true;
+    var host = parsed.hostname;
+    return (host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1");
+  }
 
   function loadBrainCfg() {
     var cfg = { apiUrl: DEFAULT_BRAIN_API, pin: "" };
@@ -4453,7 +4480,8 @@
     try {
       var u = new URL(location.href);
       var qApi = u.searchParams.get("brain_api");
-      if (qApi && /^https?:\/\//i.test(qApi.trim())) {
+      /* 임의 주소는 받지 않는다 — 세션 토큰이 그 주소로 나간다(위 brainApiAllowed 주석). */
+      if (qApi && brainApiAllowed(qApi)) {
         var cur = loadBrainCfg();
         cur.apiUrl = normalizeBrainApi(qApi);
         saveBrainCfg(cur);
@@ -5541,7 +5569,10 @@
     var meta = OWNER_META[kind] || OWNER_META.jarvis;
     var rule = matchRule(text);
     var payload = gcTaskPrefix(kind) + text;
-    if (taskSendBlocked(payload, rule.room)) {
+    /* 방 결정은 `taskPostRoom` 한 곳만 한다 — 예전에는 이 화면만 `rule.room` 을 그대로 써,
+       키워드가 붙은 릴레이 지시가 `ceo` 방으로 가 1단계 워커가 집지 못했다(Round 41). */
+    var room = taskPostRoom(kind, rule.room);
+    if (taskSendBlocked(payload, room)) {
       pushToast("방금 같은 지시를 보냈어요 · 중복 전송을 막았습니다");
       return;
     }
@@ -5554,7 +5585,7 @@
     gcPaint();
     var feedBox = document.getElementById("gc-feed");
     if (feedBox) feedBox.scrollTop = feedBox.scrollHeight;
-    postTask(payload, rule.room, function (ok) {
+    postTask(payload, room, function (ok) {
       if (!ok) {
         item.failed = true;
         addLive("작업함 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
@@ -7103,11 +7134,17 @@
      `2027`(연 단위) → `2027-12-31`. 예전에는 날짜 접두사만 인식해 월 단위 마감이
      "마감 없음"으로 맨 뒤로 밀렸다 — 아직 오지 않은 마감이 지난 마감보다 뒤에 서는 셈이었다.
      읽을 수 없는 값은 빈 문자열(마감 없음)로 두고 정렬에서 맨 뒤로 보낸다. */
+  /* 마감 날짜의 연도 범위 — 백엔드(`office_api._month_text`·`_human_date`)와 검사기
+     (`check_state_files._valid_date`)가 받는 1900~2100 과 **같은 범위**만 읽는다. 예전에는
+     화면만 `0000`~`9999` 를 받아, 서버가 '—'로 내보내는 `0050-01-01` 같은 값이 화면에서는
+     성한 마감으로 정렬됐다(같은 파일을 두 화면이 다르게 해석). */
+  var EV_DUE_YEAR_MIN = 1900, EV_DUE_YEAR_MAX = 2100;
   function evDueDate(value) {
     var s = String(value == null ? "" : value).trim().replace(/^["']|["']$/g, "");
     var m = s.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=[ T]|$)/);
     if (!m) return "";
     var y = Number(m[1]);
+    if (y < EV_DUE_YEAR_MIN || y > EV_DUE_YEAR_MAX) return "";   /* 백엔드·검사기와 같은 범위 */
     if (m[2] === undefined) return y + "-12-31";      /* 연 단위는 그 해 말일 */
     var mo = Number(m[2]);
     if (mo < 1 || mo > 12) return "";
@@ -8123,6 +8160,10 @@
        백오프로 밀린 사실은 같다. `retryAt` 하나로 판정하면 안내가 사라졌다 생기는 일이 없다. */
     var watchAt = Number(newsWatchBackoff.retryAt) || 0;
     if (watchAt > now && (!at || watchAt < at)) { at = watchAt; kind = "watch"; }
+    /* 수동 재시도가 도는 동안에는 지연 일정을 지웠어도 안내를 유지한다 (Round 41) — 예전에는
+       요청을 보내는 순간 안내(와 버튼)가 통째로 사라져 '눌렀는데 아무 일도 없다'로 읽혔다.
+       버튼은 비활성 `재시도 중…` 으로 남아 진행 중임을 보여 준다. */
+    if (!at && newsRetry.busy) return { at: 0, inMs: 0, kind: newsRetry.kind || "", busy: true };
     if (!at) return null;
     return { at: at, inMs: at - now, kind: kind };
   }
@@ -8131,26 +8172,33 @@
      때까지(busy) 다시 받지 않고, 끝난 뒤에도 최소 간격(NEWS_RETRY_MIN_MS) 동안은 받지 않는다.
      그 시도가 또 실패하면 같은 백오프 규칙으로 다시 물러나므로, 연타가 규칙의 우회로가 되지 않는다. */
   var NEWS_RETRY_MIN_MS = 20000;
-  var newsRetry = { at: 0, busy: false };
+  /* `kind` 은 진행 중에도 안내 문구를 유지하려고 마지막 지연 종류를 든다('작업함 확인'/'결과 다시 읽기'). */
+  var newsRetry = { at: 0, busy: false, kind: "" };
   function newsRetryLeft(now) {
     var t = Number(now) || Date.now();
     var left = newsRetry.at ? NEWS_RETRY_MIN_MS - (t - newsRetry.at) : 0;
     return newsRetry.busy ? Math.max(left, 1000) : Math.max(0, left);
   }
   function newsRetryBlocked(now) { return newsRetry.busy || newsRetryLeft(now) > 0; }
-  /* 남은 시간은 분 단위로 반올림해 보여 준다 — 초 단위 카운트다운은 화면을 다시 그리지 않으면
-     멈춰 보이고, 다시 그리는 타이머를 새로 만들면 일정표(timer 하나) 원칙이 깨진다. */
+  /* ── 안내·버튼 라벨 (Round 41) ────────────────────────────────────
+     예전에는 최소 간격을 `잠시 후 (N초)` 로 앞자리부터 세어 보여 주었다. 그 숫자는 **그린 순간**의
+     값이라 화면을 다시 그리지 않으면 20초가 지나도 그대로 멈춰 있었고, 버튼도 비활성인 채 남아
+     "영영 잠겼다"로 읽혔다. 지금은 라벨에 초를 쓰지 않고(`잠시 후 다시`), 최소 간격이 끝나는
+     순간에 맞춰 한 번만 다시 그려 버튼을 연다 — 새 타이머를 만들지 않고 일정표(`newsSyncJobs`)에
+     '다시 그리기' 한 칸을 넣는다(타이머 하나 원칙). 자동 재시도 시각은 분 단위로만 적는다. */
   function newsBackoffHTML(noticeOpt) {
     var notice = noticeOpt || newsBackoffNotice();
     if (!notice) return "";
-    var when = new Date(notice.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    var mins = Math.max(1, Math.ceil(notice.inMs / 60000));
     var what = notice.kind === "watch" ? "작업함 확인" : "결과 다시 읽기";
     /* 연타·진행 중에는 버튼을 비활성으로 — 눌러도 요청이 나가지 않는다(가드가 한 번 더 막는다). */
-    var blocked = newsRetryBlocked(), left = newsRetryLeft();
-    var label = newsRetry.busy ? "재시도 중…" : (blocked ? "잠시 후 (" + Math.max(1, Math.ceil(left / 1000)) + "초)" : "⟳ 지금 다시");
-    return '<span class="news-backoff-text">' +
-      esc(what + " 지연 · " + when + "에 자동 재시도 (약 " + mins + "분)") + '</span>' +
+    var blocked = newsRetryBlocked();
+    var label = newsRetry.busy ? "재시도 중…" : (blocked ? "잠시 후 다시" : "⟳ 지금 다시");
+    var text = newsRetry.busy ? what + " 다시 시도 중" : (function () {
+      var when = new Date(notice.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      var mins = Math.max(1, Math.ceil(notice.inMs / 60000));
+      return what + " 지연 · " + when + "에 자동 재시도 (약 " + mins + "분)";
+    })();
+    return '<span class="news-backoff-text">' + esc(text) + '</span>' +
       '<button type="button" class="news-backoff-retry" data-news-retry="1"' + (blocked ? " disabled" : "") +
       ' aria-label="지금 다시 시도">' + esc(label) + '</button>';
   }
@@ -8159,8 +8207,12 @@
   function retryNewsNow() {
     if (newsRetryBlocked()) return false;
     var now = Date.now();
+    var notice = newsBackoffNotice();
     newsRetry.at = now;
     newsRetry.busy = true;
+    /* 진행 중에도 같은 종류(작업함/결과)의 안내를 이어 보여 준다 — 지연 일정은 지워지지만
+       라벨이 '무엇을 다시 시도하는지'는 남아야 한다. */
+    newsRetry.kind = notice && notice.kind ? notice.kind : "";
     /* 지우기 전에 지연 종류를 기억한다 — watch 지연이면 작업함을 실제로 한 번 읽는다. */
     var watchDelayed = (Number(newsWatchBackoff.retryAt) || 0) > now ||
       newsSyncJobs.some(function (job) { return job.kind === "watch" && job.at > now; });
@@ -8182,12 +8234,23 @@
     var finish = function () {
       newsRetry.busy = false;
       newsRetry.at = Date.now();   /* 완료 시점부터 최소 간격을 센다 */
+      armNewsRetryPaint();
       paintNewsAnalyses();
     };
     if (pending.length) Promise.all(pending).then(finish, finish);
     else window.setTimeout(finish, 0);
     paintNewsAnalyses();
     return true;
+  }
+  /* 최소 간격이 끝나는 순간 한 번만 다시 그린다 — 버튼이 `disabled` 인 채로 남지 않게.
+     일정표 한 칸(`retry`)일 뿐이라 요청을 내지 않고, `runNewsSync` 가 그 칸을 처리한다. */
+  function armNewsRetryPaint() {
+    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "retry"; });
+    if (!newsRetry.at) return;
+    /* 사람이 그리는 시점이 아니라 일정표 시각부터 250ms 를 여유 있게 넘겨 그린다 —
+       일정표는 `at <= now + 250` 을 이미 지난 일로 보므로 조금 일찍 깨어도 잠긴 채 그리지 않는다. */
+    newsSyncJobs.push({ kind: "retry", at: newsRetry.at + NEWS_RETRY_MIN_MS + 400 });
+    armNewsSync();
   }
   /* 작업함 패널의 지연 안내 (Round 40) — watch 지연은 작업함을 보는 사람에게도 보여야 한다.
      뉴스 화면과 같은 안내·같은 [⟳ 지금 다시] 버튼을 쓰되, watch 종류만 그린다. */
@@ -8352,6 +8415,7 @@
       else if (job.kind === "request") { wantTasks = true; forceTasks = true; }
       else if (job.kind === "result") wantResult = true;
       else if (job.kind === "watch") wantTasks = true;
+      /* `retry` 는 요청 없이 다시 그리기만 한다 — 재시도 가드가 풀린 순간 버튼을 연다. */
     });
     var waitingCancel = newsHasWaitingCancel();   /* 한 번만 센다 — 두 번 세면 화면 상태가 갈릴 수 있다 */
     if (wantResult) loadNewsAnalyses(true);
