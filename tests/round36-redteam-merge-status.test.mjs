@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 
 /* Round 36 — 레드팀 9사이클.
    1) 상태 문자열 변형(`진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ`)에서도 '중단 불가'가 유지되는지.
@@ -89,21 +90,20 @@ test("목록 정리·취소 판정·카드 렌더가 모두 상태 정본을 쓴
 
 /* ── 2. 다중 탭 merge-on-write ───────────────────────────────────── */
 
+function readStoredItems(raw) {
+  const data = raw ? JSON.parse(raw) : {};
+  return data && data.v === 2 ? (data.items || {}) : (data || {});
+}
+
 function makeTab(localStorage) {
   const store = {};
   const api = new Function(
-    "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
-    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted")].join("\n") +
+    "localStorage", "Date",
+    [extractFn("taskIdKey"), memoryBlock()].join("\n") +
     "\nreturn { merge: mergePersisted, read: readPersisted };",
   )(
     localStorage,
-    (value) => {
-      const s = String(value == null ? "" : value).replace(/[\u200b-\u200d\ufeff]/g, "").trim();
-      return /^[0-9]+$/.test(s) ? String(Number(s)) : s;
-    },
-    24 * 60 * 60 * 1000,
-    200,
-    400
+    { now: () => Date.now() }
   );
   api.store = store;   /* 탭의 메모리 — generated 함수 밖에서 붙인다 */
   return api;
@@ -131,7 +131,7 @@ test("두 탭이 각자 쓴 취소 요청은 서로를 지우지 않는다", () 
   tabB.store["93"] = t1 + 1000;
   tabB.merge(key, tabB.store);
 
-  const saved = JSON.parse(ls.data[key]);
+  const saved = envelopeOf(ls, key).items;
   assert.deepEqual(Object.keys(saved).sort(), ["92", "93"]);
   assert.equal(saved["92"], t1);
   assert.equal(tabB.store["92"], t1, "합친 결과가 B 메모리에도 보인다");
@@ -142,7 +142,7 @@ test("같은 키는 더 늦은 시각이 이기고 `007`·`7` 은 한 키다", (
   const tab = makeTab(ls);
   tab.store["7"] = 200;
   tab.merge("k", tab.store);
-  const saved = JSON.parse(ls.data["k"]);
+  const saved = envelopeOf(ls, "k").items;
   assert.equal(saved["7"], 200, "늦은 시각이 이긴다");
   assert.equal(saved["007"], undefined, "같은 행의 옛 표기는 접힌다");
   assert.equal(saved["9"], 500, "다른 탭의 기억은 남는다");
@@ -152,12 +152,12 @@ test("이번에 지운 키는 병합이 되살리지 않는다", () => {
   const ls = fakeStorage({ "k": JSON.stringify({ "92": 100, "93": 200 }) });
   const tab = makeTab(ls);
   tab.merge("k", tab.store, ["92"]);
-  let saved = JSON.parse(ls.data["k"]);
+  let saved = envelopeOf(ls, "k").items;
   assert.equal(saved["92"], undefined);
   assert.equal(saved["93"], 200);
   /* 지운 목록 없이 다시 써도(다른 흐름) 저장소의 옛 값이 되살아나지 않게 호출부가 drop 을 넘긴다. */
   tab.merge("k", tab.store, ["92"]);
-  saved = JSON.parse(ls.data["k"]);
+  saved = envelopeOf(ls, "k").items;
   assert.equal(saved["92"], undefined);
 });
 
@@ -167,7 +167,7 @@ test("깨진 저장 값(배열·문자열·NaN)이 병합을 죽이지 않는다
     const tab = makeTab(ls);
     tab.store["5"] = 100;
     tab.merge("k", tab.store);
-    assert.equal(JSON.parse(ls.data["k"])["5"], 100, raw);
+    assert.equal(envelopeOf(ls, "k").items["5"], 100, raw);
   }
 });
 
@@ -176,7 +176,7 @@ test("깨진 저장 값(배열·문자열·NaN)이 병합을 죽이지 않는다
 function loadAwaiting(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 영속화 블록을 찾지 못했습니다");
-  const helpers = [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n");
+  const helpers = [extractFn("taskIdKey"), memoryBlock()].join("\n");
   const api = new Function(
     "localStorage", "Date", "taskIdKey", "NEWS_RESULT_WAIT_MS", "newsPeriodMeta", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
     helpers + "\nvar newsAwaiting = {};\n" + block[0] + "\n" + extractFn("newsAwaitingResult") +
@@ -213,14 +213,14 @@ test("대기 저장은 다른 탭의 기간을 합치고, 지운 기간은 되�
   const api = loadAwaiting(ls, now);
   api.store()["1m"] = now.value;
   api.save();
-  let saved = JSON.parse(ls.data[key]);
+  let saved = envelopeOf(ls, key).items;
   assert.ok(saved["1w"] && saved["1m"], "두 탭의 기간이 함께 남는다");
 
   api.save(["1w"]);
-  saved = JSON.parse(ls.data[key]);
+  saved = envelopeOf(ls, key).items;
   assert.equal(saved["1w"], undefined, "결과가 도착한 기간은 지운다");
   api.save();
-  saved = JSON.parse(ls.data[key]);
+  saved = envelopeOf(ls, key).items;
   assert.equal(saved["1w"], undefined, "지운 기간은 다음 병합에서도 살아나지 않는다");
   assert.ok(saved["1m"]);
 });
@@ -455,7 +455,7 @@ test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅
     await page.waitForFunction(() => window.__office.news().awaiting === 1, null, { timeout: 8000 });
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-state.wait');
     const stored = await page.evaluate(() => localStorage.getItem("jabis-office-news-awaiting-v1"));
-    assert.ok(stored && Object.keys(JSON.parse(stored)).includes("1m"), "대기 기간이 저장소에 남는다");
+    assert.ok(stored && Object.keys(readStoredItems(stored)).includes("1m"), "대기 기간이 저장소에 남는다");
 
     /* 새로고침(저장 세션 재부팅) — 메모리가 비었다. 저장된 대기로 자동 재읽기가 이어져야 한다. */
     await page.reload({ waitUntil: "networkidle" });
@@ -476,7 +476,7 @@ test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅
     const text = await page.textContent('#news-period-list details[data-period="1m"]');
     assert.match(text, /테스트 뉴스 요약/, "결과 본문이 화면에 표시된다");
     const after = await page.evaluate(() => localStorage.getItem("jabis-office-news-awaiting-v1"));
-    assert.ok(!after || !Object.keys(JSON.parse(after)).includes("1m"), "끝난 대기는 저장소에서도 지운다");
+    assert.ok(!after || !Object.keys(readStoredItems(after)).includes("1m"), "끝난 대기는 저장소에서도 지운다");
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
@@ -526,7 +526,11 @@ test("모바일 — 두 탭이 각자 취소한 기억이 저장소에서 합쳐
     await openTasks(pageA, 92);
     await openTasks(pageB, 93);
 
-    const saved = await pageB.evaluate(() => JSON.parse(localStorage.getItem("jabis-office-task-cancel-v1") || "{}"));
+    const saved = await pageB.evaluate(() => {
+      const raw = localStorage.getItem("jabis-office-task-cancel-v1");
+      const data = raw ? JSON.parse(raw) : {};
+      return data && data.v === 2 ? (data.items || {}) : (data || {});
+    });
     assert.ok(saved["92"] && saved["93"], "두 탭의 취소 요청이 함께 남아야 합니다: " + JSON.stringify(saved));
 
     await pageB.reload({ waitUntil: "networkidle" });

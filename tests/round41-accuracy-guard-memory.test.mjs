@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
+import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, openOffice, startStaticServer } from "./lib/office-page.mjs";
 
@@ -58,6 +59,9 @@ function makeGuardHarness(nowRef, opts = {}) {
     "var newsAnalysesFails = 0; var newsAnalyses = { retryAt: 0 };",
     "var newsAwaiting = {};",
     "var newsSyncJobs = [];",
+    "function newsJobsOf(kind) { return newsSyncJobs.filter(function (job) { return job.kind === kind; }); }",
+    "function newsDropJobs(kinds) { newsSyncJobs = newsSyncJobs.filter(function (job) { return kinds.indexOf(job.kind) < 0; }); return newsSyncJobs; }",
+    "function newsArmJob(kind, at) { newsSyncJobs.push({ kind: kind, at: at }); return newsSyncJobs; }",
     extractFn("esc"),
     extractFn("newsRetryLeft"),
     extractFn("newsRetryBlocked"),
@@ -165,12 +169,7 @@ const idKey = (value) => {
 };
 
 function makeMemory(ls, now, key, opts) {
-  const body = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"),
-    extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
-    extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
-    extractFn("mergePersisted"), extractFn("persistedMemory")
-  ].join("\n");
+  const body = [extractFn("taskIdKey"), memoryBlock()].join("\n");
   return new Function(
     "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX",
     "MERGE_TOMBSTONE_SPILL_MAX",
@@ -212,7 +211,7 @@ test("다시 넣는 값의 표식은 그 기억의 TTL 로 다시 쓴다 — 24�
 
   /* `7` 을 옛 시각으로 다시 넣으면 표식을 다시 쓴다 — 이때 `8`(수명 지난 표식)은 함께 버려야 한다. */
   memory.remember("7", now.value - 3 * 60 * 60 * 1000);
-  const kept = JSON.parse(ls.data[key + "-drop-v1"] || "{}");
+  const kept = envelopeOf(ls, key).drops;
   assert.equal(kept["7"], undefined, "다시 넣은 키의 표식이 남았습니다");
   assert.equal(kept["8"], undefined, "기억의 수명(15분)이 지난 표식을 24시간 기준으로 남겼습니다");
 });
@@ -229,11 +228,11 @@ test("밀려난 칸도 기억의 수명으로 잘린다 — 저장소가 낡은 
     for (let id = batch * 130 + 1; id <= batch * 130 + 130; id += 1) drops.push(String(id));
     memory.save(drops);
   }
-  assert.ok(ls.data[key + "-drop-spill-v1"], "상한을 넘긴 표식이 밀려난 칸에 없습니다");
+  assert.ok(Object.keys(envelopeOf(ls, key).spill).length > 0, "상한을 넘긴 표식이 밀려난 칸에 없습니다");
 
   now.value += 16 * 60 * 1000;             /* 기억 수명이 지났다 */
   memory.save();
-  assert.equal(ls.data[key + "-drop-spill-v1"], undefined, "수명이 지난 밀려난 표식이 남았습니다");
+  assert.deepEqual(envelopeOf(ls, key).spill, {}, "수명이 지난 밀려난 표식이 남았습니다");
 });
 
 /* ── 3. 마감 연도 범위 — 백엔드·검사기와 같은 1900~2100 ─────────────── */

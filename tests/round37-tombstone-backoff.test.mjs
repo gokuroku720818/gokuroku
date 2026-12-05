@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { openOffice } from "./lib/office-page.mjs";
 
 /* Round 37 — 1단계 [정확성·논리] 10사이클.
@@ -50,20 +51,10 @@ const idKey = (value) => {
 
 /* ── 1. tombstone 영속화 ─────────────────────────────────────────── */
 
+/* 저장 기억 하네스는 tests/lib/memory-harness.mjs 한 곳이 만든다 (Round 42). */
 function makeTabs(ls, now) {
-  const body = [
-    extractFn("readPersisted"),
-    extractFn("tombstoneKey"),
-    extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
-    extractFn("writeTombstones"),
-    extractFn("applyTombstones"),
-    extractFn("stampPastTombstones"),
-    extractFn("mergePersisted")
-  ].join("\n");
-  return new Function(
-    "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
-    body + "\nreturn { merge: mergePersisted, stamp: stampPastTombstones, apply: applyTombstones, read: readPersisted, tombstones: readTombstones };"
-  )(ls, { now: () => now.value }, idKey, 24 * 60 * 60 * 1000, 200, 400);
+  const api = makeMemoryApi(ls, now);
+  return { merge: api.merge, stamp: api.stamp, apply: api.apply, read: api.read, tombstones: api.tombstones };
 }
 
 test("삭제 전에 읽어 둔 다른 탭이 저장해도 지운 키가 되살아나지 않는다", () => {
@@ -79,13 +70,13 @@ test("삭제 전에 읽어 둔 다른 탭이 저장해도 지운 키가 되살�
 
   /* A 가 92 를 지우고 저장한다. */
   tabA.merge(key, {}, ["92"]);
-  assert.equal(JSON.parse(ls.data[key])["92"], undefined);
+  assert.equal(envelopeOf(ls, key).items["92"], undefined);
 
   /* B 는 그 전에 읽어 둔 92 를 메모리에 들고 나중에 저장한다 — 예전에는 이때 부활했다. */
   now.value += 5_000;
   const merged = tabB.merge(key, { 92: now.value - 65_000 });
   assert.equal(merged["92"], undefined, "tombstone 이 다른 탭의 옛 값을 막는다");
-  assert.equal(JSON.parse(ls.data[key])["92"], undefined);
+  assert.equal(envelopeOf(ls, key).items["92"], undefined);
 
   /* A 탭이 닫힌 뒤(새 탭)에도 삭제는 유지된다 — 목록이 세션 메모리에 없어도 된다. */
   const tabC = makeTabs(ls, now);
@@ -99,14 +90,14 @@ test("지운 키를 다시 넣으면 tombstone 보다 늦은 시각으로 살아
   const tab = makeTabs(ls, now);
   tab.merge(key, { "1m": now.value - 1000 });
   tab.merge(key, {}, ["1m"]);
-  assert.equal(JSON.parse(ls.data[key])["1m"], undefined);
+  assert.equal(envelopeOf(ls, key).items["1m"], undefined);
 
   /* 같은 밀리초에 다시 접수해도 살아나야 한다(같은 값이면 병합이 tombstone 에 막힌다). */
   const stamp = tab.stamp(key, "1m");
   assert.ok(stamp > now.value, "tombstone 보다 늦은 시각");
   const merged = tab.merge(key, { "1m": stamp });
   assert.equal(merged["1m"], stamp);
-  assert.equal(JSON.parse(ls.data[key])["1m"], stamp);
+  assert.equal(envelopeOf(ls, key).items["1m"], stamp);
 });
 
 test("24시간이 지난 tombstone 은 저장되지 않고 병합을 막지 않는다", () => {
@@ -117,7 +108,8 @@ test("24시간이 지난 tombstone 은 저장되지 않고 병합을 막지 않�
   const tab = makeTabs(ls, now);
   const merged = tab.merge(key, { 92: now.value - 60_000 });
   assert.equal(merged["92"], now.value - 60_000, "만료된 삭제 기억은 막지 않는다");
-  assert.deepEqual(JSON.parse(ls.data[key + "-drop-v1"]), {}, "만료 tombstone 은 정리된다");
+  assert.deepEqual(envelopeOf(ls, key).drops, {}, "만료 tombstone 은 정리된다");
+  assert.equal(ls.data[key + "-drop-v1"], undefined, "옛 표식 키는 봉투로 흡수돼 사라진다");
 });
 
 test("부팅 때 저장소에 남은 tombstone 을 메모리에도 적용한다", () => {
@@ -139,10 +131,10 @@ test("지운 목록의 반복 저장이 삭제 시각을 계속 미루지 않는
   const key = "k";
   const tab = makeTabs(ls, now);
   tab.merge(key, {}, ["92"]);
-  const first = JSON.parse(ls.data[key + "-drop-v1"])["92"];
+  const first = envelopeOf(ls, key).drops["92"];
   now.value += 10 * 60 * 1000;
   tab.merge(key, {}, ["92"]);
-  assert.equal(JSON.parse(ls.data[key + "-drop-v1"])["92"], first);
+  assert.equal(envelopeOf(ls, key).drops["92"], first);
 });
 
 /* ── 2. loadNewsAwaiting 순서 의존성 ─────────────────────────────── */
@@ -150,11 +142,7 @@ test("지운 목록의 반복 저장이 삭제 시각을 계속 미루지 않는
 function loadAwaitingBare(ls, now) {
   const block = app.match(/var NEWS_AWAITING_KEY =[\s\S]*?\n  loadNewsAwaiting\(\);/);
   assert.ok(block, "결과 대기 블록을 찾지 못했습니다");
-  const helpers = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
-    extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
-    extractFn("mergePersisted"), extractFn("persistedMemory")
-  ].join("\n");
+  const helpers = [extractFn("taskIdKey"), memoryBlock()].join("\n");
   /* NEWS_PERIODS·newsPeriodMeta 를 넘기지 않는다 — 참조하면 ReferenceError 로 깨진다. */
   return new Function(
     "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX", "NEWS_RESULT_WAIT_MS",

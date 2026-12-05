@@ -730,90 +730,134 @@
      취소 요청·거절·결과 대기 기억을 덮었다(last-write-wins). 저장 직전에 저장소를 다시 읽어
      키별로 더 늦은 시각을 남기면 두 탭의 기억이 서로를 지우지 않는다. `drop` 은 이번에 지운
      키다 — 지운 기억이 다른 탭의 옛 값 때문에 되살아나지 않게 합친 결과에서 뺀다. */
-  function readPersisted(key) {
-    try {
-      var saved = JSON.parse(localStorage.getItem(key) || "{}");
-      return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
-    } catch (e) { return {}; }
-  }
-  /* ── 삭제 기억(tombstone) 영속화 (Round 37) ─────────────────────────
-     `drop` 목록이 세션 메모리에만 있으면, 삭제가 일어나기 **전에** 저장소를 읽어 둔 다른 탭이
-     나중에 자기 옛 값을 저장할 때 병합이 그 값을 다시 살린다(지운 탭의 목록은 그 탭 메모리에만
-     있으므로). 지운 키를 저장소(`<key>-drop-v1`)에 시각과 함께 남기고, 병합할 때 그 시각
-     이하의 값은 버린다 — 지운 탭이 닫혀도 부활하지 않는다. 같은 키를 다시 넣을 때는
-     `stampPastTombstones()` 가 tombstone 보다 늦은 시각을 쓰므로 다시 살아난다. */
+  /* ── 저장 기억 단일 직렬화 (Round 38 → 42) ─────────────────────────
+     한 기억이 저장소에 남기는 것은 세 가지다: 값(items) · 지운 표식(drops) · 밀려난 표식(spill).
+     Round 41 까지는 이 셋을 서로 다른 localStorage 키(`key`·`key-drop-v1`·`key-drop-spill-v1`)에
+     각각 JSON 으로 써서 저장 한 번에 setItem 3회·직렬화 3회가 필요했고, 중간에 탭이 닫히면
+     값과 표식이 서로 다른 시점을 가리켰다. 지금은 한 봉투(`{v:2, items, drops, spill}`)로
+     **한 번만** 쓴다. 옛 두 키는 읽을 때 흡수해 봉투로 옮기고 지운다(마이그레이션).
+     `ttlMs` 하나가 값과 표식의 수명을 함께 정한다 — 값 15분짜리에 24시간 표식을 남기지 않는다.
+     `drops` 는 개수 상한(200)을 넘으면 오래된 것부터 `spill`(400)로 밀려나고, 두 칸 모두
+     키를 그대로 들고 있어 다른 탭이 삭제 전에 읽어 둔 값을 정확히 버린다.
+     `store` 는 화면이 그대로 들고 쓰는 평범한 객체다 — `store[id] = at` 으로 읽고,
+     지울 때는 `save([id])` 가 drop 을 남겨 다른 탭의 옛 값이 되살아나지 않게 한다. */
+  var MEMORY_VERSION = 2;
   var MERGE_TOMBSTONE_TTL_MS = 24 * 60 * 60 * 1000;
   var MERGE_TOMBSTONE_MAX = 200;
-  /* 개수 상한 밖으로 밀려난 표식의 자리 — **키를 그대로** 들고 있는다(아래 주석). */
+  /* 개수 상한 밖으로 밀려난 표식의 자리 — **키를 그대로** 들고 있는다. */
   var MERGE_TOMBSTONE_SPILL_MAX = 400;
   function tombstoneKey(key) { return key + "-drop-v1"; }
   function tombstoneSpillKey(key) { return key + "-drop-spill-v1"; }
-  function readTombstones(key, ttlMs) {
-    /* 목록(최신 200) + 밀려난 자리(그 다음 400)를 **하나의 집합**으로 읽는다 — 어느 쪽에
-       있든 같은 규칙(버린 행은 되살리지 않는다)으로 판정한다. */
-    var tombs = readPersisted(tombstoneKey(key)), spilled = readTombstoneSpill(key, ttlMs);
-    Object.keys(spilled).forEach(function (id) { if (!(Number(tombs[id]) > 0)) tombs[id] = spilled[id]; });
-    return tombs;
+  function emptyEnvelope() { return { items: {}, drops: {}, spill: {} }; }
+  function asMap(value) { return value && typeof value === "object" && !Array.isArray(value) ? value : {}; }
+  function parseLoose(raw) {
+    try { return asMap(JSON.parse(raw || "{}")); } catch (e) { return {}; }
   }
-  /* ── 밀려난 지운 표식 (Round 40 → 41) ─────────────────────────────
-     지운 표식도 개수 상한(200)을 넘으면 오래된 것부터 밀려난다. 그 뒤 다른 탭이 삭제 전에
-     읽어 둔 저장본을 올리면, 표식이 사라진 오래된 값이 되살아난다.
-     Round 40 은 밀려난 표식 중 **가장 늦은 시각** 하나(`…-drop-floor-v1`)를 남기고 그 시각
-     이하의 값을 모두 버렸다. 그 한 값은 키를 구분하지 못해, 그 시각보다 먼저 **기억된 다른**
-     기억(예: 14분 전에 접수한 취소 요청)까지 함께 잊었다 — 200건이 몰려 지워진 순간에는
-     살아 있는 기억이 통째로 사라질 수 있었다. 지금은 밀려난 표식을 **키와 시각 그대로**
-     두 번째 칸(`…-drop-spill-v1`)에 옮겨 적고, 병합·복원은 그 키만 정확히 버린다. 두 칸 모두
-     수명(TTL)으로 잘라 저장소가 무한히 늘지 않는다. */
-  function readTombstoneSpill(key, ttlMs) {
-    var saved = readPersisted(tombstoneSpillKey(key));
-    var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
-    var cut = Date.now() - ttl, out = {};
-    Object.keys(saved).forEach(function (id) {
-      var at = Number(saved[id]) || 0;
-      if (at > cut) out[id] = at;
+  function parseEnvelope(raw) {
+    if (!raw) return emptyEnvelope();
+    try {
+      var data = JSON.parse(raw);
+      if (data && data.v === MEMORY_VERSION) {
+        return { items: asMap(data.items), drops: asMap(data.drops), spill: asMap(data.spill) };
+      }
+      /* 옛 1층 형식(값만 있는 객체) — 다음 저장에서 봉투로 올린다. */
+      return { items: asMap(data), drops: {}, spill: {} };
+    } catch (e) { return emptyEnvelope(); }
+  }
+  /* 옛 두 키를 봉투로 흡수한다 — 읽은 뒤에는 지워 다음 저장이 한 키만 남기게 한다. */
+  function absorbLegacyDrops(key, env) {
+    var legacyDropRaw = "", legacySpillRaw = "";
+    try {
+      legacyDropRaw = localStorage.getItem(tombstoneKey(key)) || "";
+      legacySpillRaw = localStorage.getItem(tombstoneSpillKey(key)) || "";
+    } catch (e) {}
+    if (legacyDropRaw || legacySpillRaw) {
+      var drop = parseLoose(legacyDropRaw), spill = parseLoose(legacySpillRaw);
+      Object.keys(spill).forEach(function (id) {
+        var at = Number(spill[id]) || 0;
+        if (at > 0 && !(Number(env.drops[id]) > 0)) env.drops[id] = at;
+      });
+      Object.keys(drop).forEach(function (id) {
+        var at = Number(drop[id]) || 0;
+        if (at > 0 && !(Number(env.drops[id]) > 0)) env.drops[id] = at;
+      });
+      try {
+        /* 흡수한 표식을 먼저 봉투에 남긴 뒤 옛 키를 지운다 — 순서가 뒤집히면 마이그레이션 중
+           한 번의 읽기에서 표식이 사라져 옛 값이 되살아난다. */
+        writeEnvelope(key, env);
+        if (legacyDropRaw) localStorage.removeItem(tombstoneKey(key));
+        if (legacySpillRaw) localStorage.removeItem(tombstoneSpillKey(key));
+      } catch (e) {}
+    }
+    return env;
+  }
+  function readEnvelope(key) {
+    try { return absorbLegacyDrops(key, parseEnvelope(localStorage.getItem(key))); }
+    catch (e) { return emptyEnvelope(); }
+  }
+  /* 봉투 쓰기 — 이 파일에서 이 기억들을 저장소에 쓰는 **유일한** 경로(직렬화 1회·setItem 1회). */
+  function writeEnvelope(key, env) {
+    var items = asMap(env.items), drops = asMap(env.drops), spill = asMap(env.spill);
+    var empty = !Object.keys(items).length && !Object.keys(drops).length && !Object.keys(spill).length;
+    try {
+      /* 빈 봉투는 키를 만들지 않는다 — 지운 적 없는 기억이 저장 때마다 빈 파일을 남기지 않게. */
+      if (empty) { if (localStorage.getItem(key)) localStorage.removeItem(key); return env; }
+      localStorage.setItem(key, JSON.stringify({ v: MEMORY_VERSION, items: items, drops: drops, spill: spill }));
+    } catch (e) {}
+    return env;
+  }
+  function pruneByTtl(map, ttlMs) {
+    var cut = Date.now() - (Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS);
+    Object.keys(map).forEach(function (id) { if (!(Number(map[id]) > cut)) delete map[id]; });
+    return map;
+  }
+  /* 두 칸(목록·밀려난 자리)을 **하나의 집합**으로 — 어느 쪽에 있든 같은 규칙으로 판정한다. */
+  function tombstoneSet(env, ttlMs) {
+    var out = {};
+    Object.keys(asMap(env.spill)).forEach(function (id) { out[id] = Number(env.spill[id]) || 0; });
+    Object.keys(asMap(env.drops)).forEach(function (id) {
+      out[id] = Math.max(out[id] || 0, Number(env.drops[id]) || 0);
     });
-    return out;
+    return pruneByTtl(out, ttlMs);
+  }
+  /* 상한(200)까지만 `drops` 에, 밀려난 것은 키를 유지한 채 `spill`(400)에 담는다. */
+  function splitTombstones(env, tombs, ttlMs) {
+    var sorted = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
+    var drops = {}, spill = {}, kept = 0;
+    sorted.forEach(function (id) {
+      var at = Number(tombs[id]) || 0;
+      if (!(at > 0)) return;
+      if (kept < MERGE_TOMBSTONE_MAX) { drops[id] = at; kept += 1; }
+      else if (Object.keys(spill).length < MERGE_TOMBSTONE_SPILL_MAX) spill[id] = at;
+    });
+    env.drops = drops;
+    env.spill = spill;
+    return env;
+  }
+  /* 밀려난 칸만 읽고 쓰는 보조 경로 — 진단·테스트가 '어느 칸에 있나'를 따로 볼 때 쓴다. */
+  function readTombstoneSpill(key, ttlMs) {
+    var spill = {};
+    Object.keys(readEnvelope(key).spill).forEach(function (id) { spill[id] = Number(readEnvelope(key).spill[id]) || 0; });
+    return pruneByTtl(spill, ttlMs);
   }
   function writeTombstoneSpill(key, tombs, ttlMs) {
-    var ttl = Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS;
-    var cut = Date.now() - ttl;
-    var keys = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
-    var out = {};
-    for (var i = 0; i < keys.length && i < MERGE_TOMBSTONE_SPILL_MAX; i++) {
-      var at = Number(tombs[keys[i]]) || 0;
-      if (at > cut) out[keys[i]] = at;
-    }
-    /* 빈 칸은 만들지 않는다 — 지운 적 없는 기억이 저장할 때마다 빈 객체를 남기지 않게. */
-    if (!Object.keys(out).length) {
-      if (localStorage.getItem(tombstoneSpillKey(key))) {
-        try { localStorage.removeItem(tombstoneSpillKey(key)); } catch (e) {}
-      }
-      return out;
-    }
-    try { localStorage.setItem(tombstoneSpillKey(key), JSON.stringify(out)); } catch (e) {}
-    return out;
+    var env = readEnvelope(key), spill = {};
+    Object.keys(tombs || {}).forEach(function (id) {
+      var at = Number(tombs[id]) || 0;
+      if (at > 0) spill[id] = at;
+    });
+    env.spill = pruneByTtl(spill, ttlMs);
+    writeEnvelope(key, env);
+    return env.spill;
   }
-  /* `ttlMs` 는 그 기억의 값 수명이다 — 지운 표식은 값이 살아 있을 수 있는 동안만 필요하므로
-     기억마다 같은 수명을 쓴다(값 15분짜리에 24시간 표식을 남기면 저장소만 낡은 표식으로 찬다).
-     상한 밖으로 밀려난 표식은 키를 잃지 않게 두 번째 칸으로 옮긴다. */
+  function readPersisted(key) { return readEnvelope(key).items; }
+  function readTombstones(key, ttlMs) { return tombstoneSet(readEnvelope(key), ttlMs); }
+  /* 표식만 다시 쓰는 경로(재기억) — 값은 그대로 두고 봉투 하나만 갱신한다. */
   function writeTombstones(key, tombs, ttlMs) {
-    /* 오래된 tombstone 은 버리고, 개수 상한 밖의 오래된 것부터 밀려난 칸으로 보낸다. */
-    var cut = Date.now() - (Number(ttlMs) > 0 ? Number(ttlMs) : MERGE_TOMBSTONE_TTL_MS);
-    var keys = Object.keys(tombs).sort(function (a, b) { return (Number(tombs[b]) || 0) - (Number(tombs[a]) || 0); });
-    var out = {}, spilled = {}, kept = 0;
-    for (var i = 0; i < keys.length; i++) {
-      var at = Number(tombs[keys[i]]) || 0;
-      if (!(at > cut)) continue;
-      if (kept < MERGE_TOMBSTONE_MAX) { out[keys[i]] = at; kept += 1; }
-      else spilled[keys[i]] = at;
-    }
-    if (Object.keys(spilled).length) writeTombstoneSpill(key, spilled, ttlMs);
-    else if (localStorage.getItem(tombstoneSpillKey(key))) writeTombstoneSpill(key, {}, ttlMs);
-    /* 빈 표식은 만들지 않는다 — 지운 적 없는 기억(취소 거절)이 저장할 때마다 `…-drop-v1: {}`
-       를 남겨 저장소를 어지럽히던 잡음(Round 38). 다만 이미 있던 표식이 만료로 비면 지운다. */
-    if (!Object.keys(out).length && !localStorage.getItem(tombstoneKey(key))) return out;
-    try { localStorage.setItem(tombstoneKey(key), JSON.stringify(out)); } catch (e) {}
-    return out;
+    var env = readEnvelope(key);
+    splitTombstones(env, pruneByTtl(tombs, ttlMs), ttlMs);
+    writeEnvelope(key, env);
+    return env.drops;
   }
   function applyTombstones(key, store, ttlMs) {
     var tombs = readTombstones(key, ttlMs);
@@ -823,30 +867,38 @@
     });
     return store;
   }
-  /* 다시 넣는 값의 시각 — tombstone 과 같은 밀리초에 지웠다 다시 넣어도 살아나게 늦춘다.
-     표식은 목록과 밀려난 칸을 합쳐 읽으므로, 다시 넣는 키가 어느 쪽에 있든 함께 지운다.
-     `ttlMs` 를 그대로 넘겨 다시 쓰는 표식이 그 기억의 수명(24시간 기본값이 아니라)을 따르게 한다. */
+  /* 다시 넣는 값의 시각 — 표식과 같은 밀리초에 지웠다 다시 넣어도 살아나게 늦춘다.
+     표식은 목록과 밀려난 칸을 합쳐 읽으므로, 다시 넣는 키가 어느 쪽에 있든 함께 지운다. */
   function stampPastTombstones(key, id, at, ttlMs) {
-    var tombs = readTombstones(key, ttlMs), k = taskIdKey(id), stamp = Number(at) || Date.now();
+    var k = taskIdKey(id), stamp = Number(at) || Date.now();
+    var env = readEnvelope(key), tombs = tombstoneSet(env, ttlMs);
+    var changed = false;
+    /* 읽으면서 수명이 지난 표식이 사라졌으면 그 사실을 저장에 반영한다(아니면 쓰지 않는다). */
+    Object.keys(env.drops).forEach(function (id) { if (!(id in tombs)) changed = true; });
+    Object.keys(env.spill).forEach(function (id) { if (!(id in tombs)) changed = true; });
     if (tombs[k] && Number(tombs[k]) >= stamp) {
       stamp = Number(tombs[k]) + 1;
       delete tombs[k];
-      writeTombstones(key, tombs, ttlMs);
+      changed = true;
     }
+    if (changed) { splitTombstones(env, tombs, ttlMs); writeEnvelope(key, env); }
     return stamp;
   }
+  /* 저장 직전 병합 — 저장소를 다시 읽어 키별로 더 늦은 시각을 남긴다(다중 탭 last-write-wins 방지).
+     `drop` 은 이번에 지운 키다. 수명·개수 상한은 **합친 결과에서 한 번만** 적용하고,
+     값·표식은 봉투 하나로 한 번만 쓴다. */
   function mergePersisted(key, store, drop, ttlMs, max) {
-    var merged = {}, saved = readPersisted(key);
-    var ttl = Number(ttlMs) || 0, cut = Date.now() - ttl;
+    var env = readEnvelope(key);
+    var ttl = Number(ttlMs) || 0, cut = Date.now() - ttl, merged = {};
     function keep(id, at) {
       at = Number(at) || 0;
       var k = taskIdKey(id);
       if (at > 0 && at > (merged[k] || 0)) merged[k] = at;
     }
-    Object.keys(saved).forEach(function (id) { keep(id, saved[id]); });
+    Object.keys(env.items).forEach(function (id) { keep(id, env.items[id]); });
     Object.keys(store).forEach(function (id) { keep(id, store[id]); });
     /* 저장소에 남은 삭제 기억을 먼저 적용한다 — 다른 탭이 옛 값을 다시 써도 되살아나지 않는다. */
-    var tombs = readTombstones(key, ttlMs);
+    var tombs = tombstoneSet(env, ttlMs);
     Object.keys(tombs).forEach(function (id) {
       var k = taskIdKey(id), at = Number(tombs[id]) || 0;
       if (at > 0 && merged[k] && merged[k] <= at) delete merged[k];
@@ -858,9 +910,6 @@
       /* 이미 남은 삭제 시각은 미루지 않는다 — 같은 drop 목록을 반복해 넘겨도 기억이 연장되지 않게. */
       if (!(Number(tombs[k]) > 0)) tombs[k] = now;
     });
-    /* 만료·개수 상한을 **합친 결과에서 한 번만** 적용한다 (Round 39). 예전에는 병합이 먼저 쓰고
-       그 뒤 `prune()` 이 또 저장해 같은 순간에 두 번 썼다(이중 저장). 다른 탭이 남긴 만료 값도
-       여기서 함께 걸러진다 — 부팅 때 정리한 결과를 다시 저장할 필요가 없다. */
     if (ttl > 0) {
       Object.keys(merged).forEach(function (id) { if (!(merged[id] > cut)) delete merged[id]; });
     }
@@ -871,28 +920,22 @@
         keys.slice(0, keys.length - max).forEach(function (id) { delete merged[id]; });
       }
     }
-    writeTombstones(key, tombs, ttlMs);
+    env.items = merged;
+    splitTombstones(env, tombs, ttlMs);
+    writeEnvelope(key, env);
     /* 합친 결과를 메모리에도 반영 — 다른 탭이 남긴 최신 값을 이 탭도 알게 된다. */
     Object.keys(store).forEach(function (id) { delete store[id]; });
     Object.keys(merged).forEach(function (id) { store[id] = merged[id]; });
-    try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {}
     return store;
   }
-  /* ── 저장 기억 단일 추상화 (Round 38) ─────────────────────────────
-     세 기억(취소 요청·결과 대기·취소 거절)이 각자 읽기(수명 정리·tombstone 적용)·저장
-     (수명·개수 정리 → 다중 탭 병합)·삭제(drop 기록)·조회(만료 판정)를 손으로 반복했다.
-     규칙은 이 한 곳에서만 적고, 각 기억은 키와 수명(·개수 상한)만 준다. `ttlMs` 하나가
-     값의 수명과 tombstone 수명을 함께 정한다(위 writeTombstones 주석).
-     `store` 는 그대로 들고 쓰는 평범한 객체다 — 화면 코드는 예전처럼 `store[id] = at` 으로
-     읽고, 지울 때는 `forget`/`save([id])` 가 drop 을 남겨 다른 탭의 옛 값이 되살리지 않게 한다. */
   function persistedMemory(key, opts) {
     var o = opts || {};
     var ttlMs = Number(o.ttlMs) || 0;
     var max = Number(o.max) || 0;
     var store = o.store || {};
     var dropped = [];   /* 이 세션에서 지운 키 — 병합이 다른 탭의 옛 값으로 되살리지 않게 */
-    /* 지운 키 목록도 유한하다 (Round 39) — 한 세션에서 수백 번 지우면 목록이 그만큼 커졌다.
-       오래된 것부터 버린다. 버린 키도 저장소 tombstone 이 남아 있어 다른 탭의 복활은 막힌다. */
+    /* 지운 키 목록도 유한하다 (Round 39) — 오래된 것부터 버린다. 버린 키도 저장소 표식이
+       남아 있어 다른 탭의 복활은 막힌다. */
     var DROP_MAX = 200;
     function noteDrop(k) {
       var pos = dropped.indexOf(k);
@@ -918,24 +961,35 @@
     }
     /* 저장소 복원 — 수명 안의 값만, 키는 `007`·`7` 을 같은 행으로 접어, 다른 탭의 삭제를 따른다. */
     function load() {
-      var saved = readPersisted(key), cut = Date.now() - ttlMs;
-      Object.keys(saved).forEach(function (id) {
-        var at = Number(saved[id]) || 0;
+      var env = readEnvelope(key), cut = Date.now() - ttlMs;
+      Object.keys(env.items).forEach(function (id) {
+        var at = Number(env.items[id]) || 0;
         if (at > cut) store[taskIdKey(id)] = at;
       });
-      applyTombstones(key, store, ttlMs);
-      /* 부팅 때 정리한 결과는 저장소에도 반영한다 — 저장 전까지 상한을 넘긴 채 두지 않는다. */
-      if (prune()) { try { localStorage.setItem(key, JSON.stringify(store)); } catch (e) {} }
+      var tombs = tombstoneSet(env, ttlMs);
+      Object.keys(tombs).forEach(function (id) {
+        var k = taskIdKey(id);
+        if (Number(tombs[id]) > 0 && store[k] && store[k] <= Number(tombs[id])) delete store[k];
+      });
+      /* 부팅 때 정리한 결과는 저장소에도 반영한다 — 저장 전까지 상한을 넘긴 채 두지 않는다.
+         값·표식은 봉투 하나로 한 번만 쓴다. */
+      if (prune()) {
+        env.items = store;
+        splitTombstones(env, tombs, ttlMs);
+        writeEnvelope(key, env);
+      }
       return store;
     }
     function save(drop) {
-      (drop || []).forEach(function (id) { noteDrop(taskIdKey(id)); });
-      /* 병합·만료·상한을 mergePersisted 한 번에서 적용하고 **한 번만** 쓴다 (Round 39).
-         예전에는 병합 뒤 `prune()` 이 또 저장해 같은 순간에 두 번 썼다(이중 저장). */
-      mergePersisted(key, store, dropped, ttlMs, max);
+      /* 이번에 지운 키만 병합의 drop 으로 넘긴다 — 세션 누적 목록을 매번 넘기면, 이미 만료된
+         표식이 방금 지운 것처럼 다시 새 시각으로 찍혀 수명이 끝없이 연장된다(Round 42 회귀). */
+      var fresh = (drop || []).map(function (id) { return taskIdKey(id); });
+      fresh.forEach(noteDrop);
+      /* 병합·만료·상한·표식 분할을 mergePersisted 한 번에서 적용하고 **한 번만** 쓴다. */
+      mergePersisted(key, store, fresh, ttlMs, max);
       return store;
     }
-    /* 다시 넣는 값 — tombstone 보다 늦은 시각을 써서 같은 밀리초에 지웠다 넣어도 살아난다. */
+    /* 다시 넣는 값 — 표식보다 늦은 시각을 써서 같은 밀리초에 지웠다 넣어도 살아난다. */
     function remember(id, at) {
       var k = taskIdKey(id);
       store[k] = stampPastTombstones(key, k, at, ttlMs);
@@ -7372,12 +7426,12 @@
     newsRetry.kind = notice && notice.kind ? notice.kind : "";
     /* 지우기 전에 지연 종류를 기억한다 — watch 지연이면 작업함을 실제로 한 번 읽는다. */
     var watchDelayed = (Number(newsWatchBackoff.retryAt) || 0) > now ||
-      newsSyncJobs.some(function (job) { return job.kind === "watch" && job.at > now; });
+      newsJobsOf("watch").some(function (job) { return job.at > now; });
     newsAnalysesFails = 0;
     newsAnalyses.retryAt = 0;
     newsWatchBackoff.fails = 0;
     newsWatchBackoff.retryAt = 0;
-    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "watch"; });
+    newsDropJobs(["watch"]);
     armNewsSync();
     addLive("뉴스 동기화 수동 재시도", "task");
     var pending = [];
@@ -7402,11 +7456,11 @@
   /* 최소 간격이 끝나는 순간 한 번만 다시 그린다 — 버튼이 `disabled` 인 채로 남지 않게.
      일정표 한 칸(`retry`)일 뿐이라 요청을 내지 않고, `runNewsSync` 가 그 칸을 처리한다. */
   function armNewsRetryPaint() {
-    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "retry"; });
+    newsDropJobs(["retry"]);
     if (!newsRetry.at) return;
     /* 사람이 그리는 시점이 아니라 일정표 시각부터 250ms 를 여유 있게 넘겨 그린다 —
        일정표는 `at <= now + 250` 을 이미 지난 일로 보므로 조금 일찍 깨어도 잠긴 채 그리지 않는다. */
-    newsSyncJobs.push({ kind: "retry", at: newsRetry.at + NEWS_RETRY_MIN_MS + 400 });
+    newsArmJob("retry", newsRetry.at + NEWS_RETRY_MIN_MS + 400);
     armNewsSync();
   }
   /* 작업함 패널의 지연 안내 (Round 40) — watch 지연은 작업함을 보는 사람에게도 보여야 한다.
@@ -7488,7 +7542,36 @@
   };
   var NEWS_SYNC_TICK_MS = 30000;   /* 경과(분)·배지 다시 그리기 간격 */
   var newsSyncTimer = 0;           /* 다음 일정 **하나**만 든다 */
-  var newsSyncJobs = [];           /* { kind: "tasks"|"result"|"tick", at: epoch ms } */
+  /* 뉴스 동기화 일정표 — 종류별로 '무엇을 하는가'를 표 하나에 적는다(Round 42).
+     예전에는 runNewsSync·rearmNewsSync·noteNewsPoll 이 종류 문자열을 각자 해석해,
+     새 종류를 넣을 때 세 곳을 같이 고쳐야 했다.
+       tasks   — 작업함을 다시 읽는다
+       request — 사용자가 방금 접수한 요청: 대기 취소가 없어도 강제로 읽는다
+       watch   — 단계표가 끝난 뒤의 감시: 작업함만 다시 읽는다
+       result  — 기간별 분석 결과를 다시 읽는다
+       tick    — 요청 없이 경과(분)만 다시 그린다
+       retry   — 재시도 가드가 풀린 순간 버튼을 연다(요청 없음) */
+  var NEWS_JOB_TABLE = {
+    tasks: { tasks: true, paint: true },
+    request: { tasks: true, force: true, paint: true },
+    watch: { tasks: true },
+    result: { result: true },
+    tick: { paint: true },
+    retry: { paint: true }
+  };
+  function newsJobSpec(kind) { return NEWS_JOB_TABLE[kind] || {}; }
+  function newsJobsOf(kind) {
+    return newsSyncJobs.filter(function (job) { return job.kind === kind; });
+  }
+  function newsDropJobs(kinds) {
+    var drop = {};
+    kinds.forEach(function (k) { drop[k] = true; });
+    newsSyncJobs = newsSyncJobs.filter(function (job) { return !drop[job.kind]; });
+    return newsSyncJobs;
+  }
+  function newsArmJob(kind, at) { newsSyncJobs.push({ kind: kind, at: at }); return newsSyncJobs; }
+  var newsSyncJobs = [];           /* { kind: NEWS_JOB_TABLE 의 키, at: epoch ms } */
+
 
   /* ── 폴링 백오프 공용 규칙 (Round 37 → 39 공용화) ─────────────────
      300초 단계표가 끝난 뒤의 `watch` 는 기다리는 일이 끝날 때까지 30초마다 작업함을 읽고,
@@ -7515,8 +7598,8 @@
     newsWatchBackoff.fails = nextBackoffFails(newsWatchBackoff.fails, reason === "throttled" ? 429 : 0);
     var delay = newsWatchDelay(), now = Date.now();
     newsWatchBackoff.retryAt = now + delay;
-    newsSyncJobs.forEach(function (job) {
-      if (job.kind === "watch" && job.at < now + delay) job.at = now + delay;
+    newsJobsOf("watch").forEach(function (job) {
+      if (job.at < now + delay) job.at = now + delay;
     });
     armNewsSync();
     if (newsWatchBackoff.fails === 3) addLive("뉴스 동기화 지연 · 폴링 간격을 늘려 다시 시도합니다", "warn");
@@ -7553,8 +7636,8 @@
     var steps = NEWS_SYNC_STEPS[kind] || [];
     if (!steps.length) return;
     var now = Date.now();
-    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== kind; });
-    steps.forEach(function (ms) { newsSyncJobs.push({ kind: kind, at: now + ms }); });
+    newsDropJobs([kind]);
+    steps.forEach(function (ms) { newsArmJob(kind, now + ms); });
     armNewsSync();
   }
   /* 지금 할 일정을 모두 처리하고, 취소를 기다리는 동안에는 경과 다시 그리기를 다시 넣는다. */
@@ -7565,14 +7648,13 @@
     if (!due.length) { armNewsSync(); return; }
     if (!isUnlocked()) { newsSyncJobs = []; return; }   /* 잠금 중에는 아무 요청도 보내지 않는다 */
     newsSyncJobs = newsSyncJobs.filter(function (job) { return job.at > now + 250; });
+    /* 이번에 처리할 종류를 표에서 한 번에 접는다 — 종류별 해석은 NEWS_JOB_TABLE 한 곳에만 있다. */
     var wantTasks = false, forceTasks = false, wantResult = false;
-    /* 단계표가 다 돈 뒤에 오는 전이를 놓치지 않는 감시 일정 — 아래에서 `watch` 로 다시 건다. */
     due.forEach(function (job) {
-      if (job.kind === "tasks") wantTasks = true;
-      else if (job.kind === "request") { wantTasks = true; forceTasks = true; }
-      else if (job.kind === "result") wantResult = true;
-      else if (job.kind === "watch") wantTasks = true;
-      /* `retry` 는 요청 없이 다시 그리기만 한다 — 재시도 가드가 풀린 순간 버튼을 연다. */
+      var spec = newsJobSpec(job.kind);
+      if (spec.tasks) wantTasks = true;
+      if (spec.force) forceTasks = true;
+      if (spec.result) wantResult = true;
     });
     var waitingCancel = newsHasWaitingCancel();   /* 한 번만 센다 — 두 번 세면 화면 상태가 갈릴 수 있다 */
     if (wantResult) loadNewsAnalyses(true);
@@ -7583,10 +7665,10 @@
        단계표(마지막 300초)가 다 돈 뒤에는 tick 대신 `watch` 를 걸어 30초마다 작업함도 다시
        읽는다 — 5분 주기 워커의 전이가 300초 단계 직후에 와도 다음 30초 안에 반영된다.
        watch 간격은 폴링 실패(429·네트워크)에 따라 늘어난다(`newsWatchDelay`). */
-    newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick" && job.kind !== "watch"; });
+    newsDropJobs(["tick", "watch"]);
     if (waitingCancel) {
-      var stepsLeft = newsSyncJobs.some(function (job) { return job.kind === "tasks" || job.kind === "request"; });
-      newsSyncJobs.push({ kind: stepsLeft ? "tick" : "watch", at: now + (stepsLeft ? NEWS_SYNC_TICK_MS : newsWatchDelay()) });
+      var stepsLeft = newsSyncJobs.some(function (job) { return newsJobSpec(job.kind).tasks; });
+      newsArmJob(stepsLeft ? "tick" : "watch", now + (stepsLeft ? NEWS_SYNC_TICK_MS : newsWatchDelay()));
     }
     armNewsSync();
   }
@@ -7614,8 +7696,8 @@
     if (waitingCancel) {
       newsScheduleSync("tasks");
       /* 경과(분) 다시 그리기 tick 도 한 번 걸어 둔다 — 단계표가 다 돈 뒤에도 기다리는 동안 계속된다. */
-      newsSyncJobs = newsSyncJobs.filter(function (job) { return job.kind !== "tick"; });
-      newsSyncJobs.push({ kind: "tick", at: Date.now() });
+      newsDropJobs(["tick"]);
+      newsArmJob("tick", Date.now());
     }
     armNewsSync();
   }

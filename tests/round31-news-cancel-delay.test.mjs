@@ -84,8 +84,10 @@ test("취소를 접수하면 단계적으로 다시 읽어 시트 전이를 따�
   assert.match(run, /loadTasks\(function \(ok, payload\) \{ noteNewsPoll\(ok, payload\); paintNewsAnalyses\(\); \}\)/);
   assert.match(run, /newsHasWaitingCancel\(\)/);
   /* Round 36 — 단계표가 끝난 뒤에는 tick 대신 30초 watch 가 작업함도 다시 읽는다. */
-  assert.match(run, /kind: stepsLeft \? "tick" : "watch"/, "경과·전이 감시는 별도 interval 이 아니라 같은 일정표에 들어간다");
-  assert.match(run, /job\.kind === "watch"\) wantTasks = true/);
+  assert.match(run, /newsArmJob\(stepsLeft \? "tick" : "watch"/, "경과·전이 감시는 별도 interval 이 아니라 같은 일정표에 들어간다");
+  /* 종류별 해석은 NEWS_JOB_TABLE 한 곳 — runNewsSync 는 표를 접기만 한다(Round 42). */
+  assert.match(run, /if \(spec\.tasks\) wantTasks = true/);
+  assert.match(app, /watch: \{ tasks: true \},/);
   /* 타이머는 하나 — 뉴스 일정은 setTimeout 하나로만 걸린다. */
   assert.match(bodyOf(app, "function armNewsSync("), /window\.setTimeout\(runNewsSync/);
   assert.doesNotMatch(app, /setInterval\(function \(\) \{[\s\S]{0,120}paintNewsAnalyses/);
