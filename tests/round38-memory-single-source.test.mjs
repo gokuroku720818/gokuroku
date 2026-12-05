@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
+import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import {
   blockMatches,
   renderJsBlock,
@@ -57,11 +58,7 @@ const idKey = (value) => {
 /* ── 1. 저장 기억 단일 추상화 ─────────────────────────────────────── */
 
 function makeMemory(ls, now, key, opts) {
-  const body = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
-    extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
-    extractFn("mergePersisted"), extractFn("persistedMemory")
-  ].join("\n");
+  const body = [extractFn("taskIdKey"), memoryBlock()].join("\n");
   return new Function(
     "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
     body + "\nreturn persistedMemory(arguments[6], arguments[7]);"
@@ -77,7 +74,7 @@ test("한 추상화가 수명 정리·병합·tombstone·조회를 모두 맡는
   a.remember("007");
   assert.ok(a.at("7") > 0, "`007` 과 `7` 은 같은 행이다");
   a.save();
-  assert.ok(JSON.parse(ls.data[key])["7"] > 0, "저장소에 남는다");
+  assert.ok(envelopeOf(ls, key).items["7"] > 0, "저장소에 남는다");
 
   /* 다른 탭이 같은 기기를 본다 — 저장된 값을 복원한다. */
   const b = makeMemory(ls, now, key, { ttlMs: 15 * 60 * 1000 });
@@ -92,13 +89,13 @@ test("한 추상화가 수명 정리·병합·tombstone·조회를 모두 맡는
   assert.equal(c.at("7"), 0);
   delete c.store["7"];
   c.save();
-  assert.equal(JSON.parse(ls.data[key])["7"], undefined);
+  assert.equal(envelopeOf(ls, key).items["7"], undefined);
 
   const stale = makeMemory(ls, now, key, { ttlMs: 15 * 60 * 1000 });
   stale.load();
   stale.store["7"] = now.value - 60_000;      /* 지운 탭이 닫힌 뒤 옛 복사본이 저장해도 */
   stale.save();
-  assert.equal(JSON.parse(ls.data[key])["7"], undefined, "tombstone 이 부활을 막는다");
+  assert.equal(envelopeOf(ls, key).items["7"], undefined, "tombstone 이 부활을 막는다");
 
   /* 15분이 지나면 조회도 저장도 버린다. */
   now.value += 16 * 60 * 1000;
@@ -107,7 +104,7 @@ test("한 추상화가 수명 정리·병합·tombstone·조회를 모두 맡는
   later.store["7"] = now.value - 20 * 60 * 1000;
   assert.equal(later.at("7"), 0, "수명이 지난 값은 0");
   later.save();
-  assert.equal(JSON.parse(ls.data[key])["7"], undefined);
+  assert.equal(envelopeOf(ls, key).items["7"], undefined);
 });
 
 test("지운 적 없는 기억은 빈 `-drop-v1` 키를 만들지 않는다", () => {
@@ -120,7 +117,7 @@ test("지운 적 없는 기억은 빈 `-drop-v1` 키를 만들지 않는다", ()
   memory.save();
   assert.equal(ls.writes.includes(key + "-drop-v1"), false, "빈 tombstone 파일을 쓰지 않는다");
   assert.equal(ls.data[key + "-drop-v1"], undefined);
-  assert.ok(JSON.parse(ls.data[key])["12"] > 0);
+  assert.ok(envelopeOf(ls, key).items["12"] > 0);
 });
 
 test("tombstone 수명은 그 기억의 값 수명과 같다", () => {
@@ -129,10 +126,10 @@ test("tombstone 수명은 그 기억의 값 수명과 같다", () => {
   const key = "jabis-office-task-cancel-v1";
   const memory = makeMemory(ls, now, key, { ttlMs: 15 * 60 * 1000 });
   memory.save(["31"]);
-  assert.ok(JSON.parse(ls.data[key + "-drop-v1"])["31"] > 0, "지운 표식을 남긴다");
+  assert.ok(envelopeOf(ls, key).drops["31"] > 0, "지운 표식을 남긴다");
   now.value += 16 * 60 * 1000;                  /* 값 수명(15분)이 지나면 표식도 필요 없다 */
   memory.save();
-  assert.deepEqual(JSON.parse(ls.data[key + "-drop-v1"]), {}, "기억 수명과 같이 표식도 만료된다");
+  assert.deepEqual(envelopeOf(ls, key).drops, {}, "기억 수명과 같이 표식도 만료된다");
 });
 
 test("개수 상한은 오래된 것부터 버리고 저장소에도 반영한다", () => {
@@ -145,7 +142,7 @@ test("개수 상한은 오래된 것부터 버리고 저장소에도 반영한�
   memory.load();
   assert.equal(memory.at("1"), 0, "가장 오래된 기억부터 버린다");
   memory.save();
-  assert.equal(Object.keys(JSON.parse(ls.data[key])).length, 200);
+  assert.equal(Object.keys(envelopeOf(ls, key).items).length, 200);
 });
 
 test("세 기억이 모두 그 추상화로 만들어졌다 — 손으로 반복하던 저장 코드가 없다", () => {

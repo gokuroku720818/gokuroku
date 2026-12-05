@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 
 /* Round 35 — 실전성·완성도 9사이클.
    1) 잠금 해제·네트워크 복구 때 뉴스 동기화(취소 접수·결과 확인)가 스스로 다시 걸리는지.
@@ -171,18 +172,14 @@ function loadRefusalStore(store, now) {
   const setItem = localStorage.setItem.bind(localStorage);
   localStorage.setItem = (key, value) => { localStorage.writes += 1; setItem(key, value); };
   const api = new Function(
-    "Date", "localStorage", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
-    [extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"), extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"), extractFn("mergePersisted"), extractFn("persistedMemory")].join("\n") + "\n" +
+    "Date", "localStorage",
+    [extractFn("taskIdKey"), memoryBlock()].join("\n") + "\n" +
       vars[0] + persist[0].trim() + "\n" +
       [extractFn("cancelRefusalAt")].join("\n") +
       "\nreturn { at: cancelRefusalAt, store: function () { return cancelRefused; }, load: loadCancelRefused, prune: pruneCancelRefused, keys: function () { return Object.keys(cancelRefused); } };"
   )(
     { now: () => state.now },
-    localStorage,
-    (value) => { const s = String(value == null ? "" : value).trim(); return /^[0-9]+$/.test(s) ? String(Number(s)) : s; },
-    24 * 60 * 60 * 1000,
-    200,
-    400
+    localStorage
   );
   return { api, state, localStorage };
 }
@@ -209,7 +206,7 @@ test("거절 기억은 개수 상한(200)을 넘으면 오래된 것부터 버�
   assert.equal(api.at({ Id: "1", Status: "pending" }), 0, "가장 오래된 기억부터 버린다");
   assert.ok(api.at({ Id: "205", Status: "pending" }) > 0, "가장 최근 기억은 남는다");
   assert.ok(localStorage.writes >= 1, "정리한 결과를 저장소에도 반영한다");
-  assert.equal(JSON.parse(localStorage.data[REFUSED_STORE_KEY])["1"], undefined);
+  assert.equal(envelopeOf(localStorage, REFUSED_STORE_KEY).items["1"], undefined);
 });
 
 test("거절을 읽으면 저장소에도 남긴다 — 새로고침·목록 상한 뒤에도 '중단 불가'", () => {
@@ -225,8 +222,9 @@ test("거절을 읽으면 저장소에도 남긴다 — 새로고침·목록 상
   assert.match(app, /\n  loadCancelRefused\(\);/, "앱을 열 때 저장된 기억을 먼저 읽는다");
   const save = bodyOf(app, "function saveCancelRefused(");
   assert.match(save, /cancelRefusedMemory\.save\(\)/, "저장도 공용 엔진을 거친다");
-  /* 저장이 막힌 브라우저(사생활 모드)에서도 화면이 죽지 않는다. */
-  assert.match(extractFn("mergePersisted"), /catch \(e\) \{\}/);
+  /* 저장이 막힌 브라우저(사생활 모드)에서도 화면이 죽지 않는다 — 저장은 writeEnvelope 한 곳이다. */
+  assert.match(extractFn("writeEnvelope"), /catch \(e\) \{\}/);
+  assert.match(extractFn("mergePersisted"), /writeEnvelope\(key, env\)/);
 });
 
 /* ── 3. running 중단 요청 정책 — 모든 카드가 같은 판정 ────────────── */

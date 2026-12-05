@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
+import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
 
@@ -50,11 +51,7 @@ const idKey = (value) => {
 };
 
 function makeMemory(ls, now, key, opts) {
-  const body = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"), extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
-    extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
-    extractFn("mergePersisted"), extractFn("persistedMemory")
-  ].join("\n");
+  const body = [extractFn("taskIdKey"), memoryBlock()].join("\n");
   return new Function(
     "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
     body + "\nreturn persistedMemory(arguments[6], arguments[7]);"
@@ -88,8 +85,8 @@ test("저장은 한 번만 한다 — 병합 뒤 prune 이 또 쓰지 않는다"
   memory.save();
   assert.equal(ls.writes.filter((name) => name === key).length, 1, "같은 순간에 두 번 쓰지 않는다");
   assert.equal(ls.writes.filter((name) => name === key + "-drop-v1").length, 0, "지운 적 없으면 표식도 쓰지 않는다");
-  assert.ok(JSON.parse(ls.data[key])["12"] > 0);
-  assert.ok(JSON.parse(ls.data[key])["7"] > 0, "다른 탭의 살아 있는 값은 남는다");
+  assert.ok(envelopeOf(ls, key).items["12"] > 0);
+  assert.ok(envelopeOf(ls, key).items["7"] > 0, "다른 탭의 살아 있는 값은 남는다");
 });
 
 test("만료 값은 병합 단계에서 함께 걸러진다 — 저장본에 남지 않는다", () => {
@@ -101,7 +98,7 @@ test("만료 값은 병합 단계에서 함께 걸러진다 — 저장본에 남
   const memory = makeMemory(ls, now, key, { ttlMs: 15 * 60 * 1000 });
   memory.load();
   memory.save();
-  const saved = JSON.parse(ls.data[key]);
+  const saved = envelopeOf(ls, key).items;
   assert.equal(saved["5"], undefined, "수명이 지난 값은 다른 탭이 남겼어도 버린다");
   assert.ok(saved["6"] > 0);
 });
@@ -128,7 +125,7 @@ test("1,200건(500건 이상) 저장·복원이 실측 시간 안에 끝난다",
 
   assert.ok(loadMs < 1500, `복원이 느립니다: ${loadMs}ms (1,200건)`);
   assert.ok(saveMs < 1500, `저장이 느립니다: ${saveMs}ms (1,200건)`);
-  assert.equal(Object.keys(JSON.parse(ls.data[key])).length, 200);
+  assert.equal(Object.keys(envelopeOf(ls, key).items).length, 200);
   /* 실측값은 실패했을 때만 보이면 충분하다 — 통과 시 로그를 늘리지 않는다. */
 });
 
@@ -152,6 +149,7 @@ function makeBackoffPair(now) {
     "var newsAnalysesFails = 0, newsAnalyses = { retryAt: 0 };",
     "var newsSyncJobs = [];",
     "function armNewsSync() {} function addLive() {}",
+    "function newsJobsOf(kind) { return newsSyncJobs.filter(function (job) { return job.kind === kind; }); }",
     extractFn("nextBackoffFails"),
     extractFn("backoffDelay"),
     extractFn("newsWatchDelay"),

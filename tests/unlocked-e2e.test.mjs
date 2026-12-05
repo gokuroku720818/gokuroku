@@ -1675,10 +1675,13 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
 
     /* ② 12분 지연 흉내 — 저장된 취소 시각을 앞당기고 다시 열면 경과·지연을 알린다 */
     await page.evaluate(() => {
+      /* Round 42 — 저장은 한 봉투({v:2, items, drops, spill})다. 값은 items 안에서 고친다. */
       const key = "jabis-office-task-cancel-v1";
-      const saved = JSON.parse(localStorage.getItem(key) || "{}");
-      Object.keys(saved).forEach(id => { saved[id] = Number(saved[id]) - 12 * 60 * 1000; });
-      localStorage.setItem(key, JSON.stringify(saved));
+      const raw = JSON.parse(localStorage.getItem(key) || "{}");
+      const envelope = raw && raw.v === 2;
+      const items = envelope ? raw.items : raw;
+      Object.keys(items).forEach(id => { items[id] = Number(items[id]) - 12 * 60 * 1000; });
+      localStorage.setItem(key, JSON.stringify(envelope ? { ...raw, items: items } : items));
     });
     await page.reload({ waitUntil: "networkidle" });
     await page.click('[data-screen="news"]');

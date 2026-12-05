@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
+import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
 
@@ -91,6 +92,9 @@ function makeRetryHarness(nowRef, opts = {}) {
     "var NEWS_WATCH_BASE_MS = 30000, NEWS_WATCH_MAX_MS = 600000;",
     "var newsAnalysesFails = 0; var newsAnalyses = { retryAt: 0 };",
     "var newsSyncJobs = [];",
+    "function newsJobsOf(kind) { return newsSyncJobs.filter(function (job) { return job.kind === kind; }); }",
+    "function newsDropJobs(kinds) { newsSyncJobs = newsSyncJobs.filter(function (job) { return kinds.indexOf(job.kind) < 0; }); return newsSyncJobs; }",
+    "function newsArmJob(kind, at) { newsSyncJobs.push({ kind: kind, at: at }); return newsSyncJobs; }",
     extractFn("esc"), extractFn("newsRetryLeft"), extractFn("newsRetryBlocked"),
     extractFn("newsBackoffNotice"), extractFn("armNewsRetryPaint"), extractFn("retryNewsNow"),
     "return { retry: retryNewsNow, blocked: newsRetryBlocked, left: newsRetryLeft,",
@@ -178,12 +182,7 @@ const idKey = (value) => {
 };
 
 function makeMemory(ls, now, key, opts) {
-  const body = [
-    extractFn("readPersisted"), extractFn("tombstoneKey"), extractFn("readTombstones"),
-    extractFn("tombstoneSpillKey"), extractFn("readTombstoneSpill"), extractFn("writeTombstoneSpill"),
-    extractFn("writeTombstones"), extractFn("applyTombstones"), extractFn("stampPastTombstones"),
-    extractFn("mergePersisted"), extractFn("persistedMemory")
-  ].join("\n");
+  const body = [extractFn("taskIdKey"), memoryBlock()].join("\n");
   return new Function(
     "localStorage", "Date", "taskIdKey", "MERGE_TOMBSTONE_TTL_MS", "MERGE_TOMBSTONE_MAX", "MERGE_TOMBSTONE_SPILL_MAX",
     body + "\nreturn persistedMemory(arguments[6], arguments[7]);"
@@ -207,21 +206,21 @@ test("표식이 200 상한을 넘어도 밀려난 키의 아주 오래된 값은
     memory.save(drops);
     now.value += 1000;
     if (batch === 0) {
-      /* 다른 탭이 삭제 전에 읽어 둔 사본을 늦게 올린 상황 — 저장본에 옛 값이 다시 생긴다. */
-      const saved = JSON.parse(ls.data[key]);
-      saved["1"] = oldAt;
-      ls.data[key] = JSON.stringify(saved);
+      /* 다른 탭이 삭제 전에 읽어 둔 사본을 늦게 올린 상황 — 그 탭의 저장 경로도 병합을 거친다. */
+      const staleTab = makeMemory(ls, now, key, { ttlMs: ttl, max: 200 });
+      staleTab.store["1"] = oldAt;
+      staleTab.save();
     }
   }
 
   /* 200 상한을 넘긴 가장 오래된 표식(키 1)은 밀려난 칸에 **키 그대로** 남아 있어야 한다. */
-  const spill = JSON.parse(ls.data[key + "-drop-spill-v1"] || "{}");
+  const spill = envelopeOf(ls, key).spill;
   assert.ok(spill["1"] > 0, "밀려난 표식의 키를 잃었습니다");
 
   /* 다른 탭이 방금 남긴 기억(키 500)은 살아 있어야 한다. */
-  const fresh = JSON.parse(ls.data[key]);
-  fresh["500"] = now.value - 100;
-  ls.data[key] = JSON.stringify(fresh);
+  const freshTab = makeMemory(ls, now, key, { ttlMs: ttl, max: 200 });
+  freshTab.store["500"] = now.value - 100;
+  freshTab.save();
 
   /* 다시 복원해도 옛 값이 살아나지 않는다. */
   const again = makeMemory(ls, now, key, { ttlMs: ttl, max: 200 });
@@ -246,7 +245,7 @@ test("밀려난 표식의 키를 다시 넣으면 살아난다 — 부활 방지
   now.value += 1000;
   memory.remember("1");
   memory.save();
-  const saved = JSON.parse(ls.data[key]);
+  const saved = envelopeOf(ls, key).items;
   assert.ok(saved["1"] > 0, "다시 넣은 값이 밀려난 표식에 지워졌습니다");
 });
 
