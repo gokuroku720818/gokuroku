@@ -20,7 +20,6 @@
   /* 옛 임시 주소(404/Failed to fetch) — 저장된 설정에 남아 있으면 자동으로 새 주소로 이관 */
   var LEGACY_BRAIN_APIS = ["https://ai-debate-room.onrender.com", "https://ai-debate-room-lm4j.onrender.com"];
   var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
-  var BRAIN_HIST_KEY = "jabis-office-brain-hist-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;
   var JARVIS_AVATAR = "assets/jarvis-avatar.jpg";
@@ -200,12 +199,10 @@
     try {
       sessionStorage.removeItem(PASS_KEY);
       sessionStorage.removeItem(OFFICE_SESSION_KEY);
-      sessionStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
     try {
       localStorage.removeItem(PASS_KEY);
       localStorage.removeItem(CACHE_KEY);
-      localStorage.removeItem(BRAIN_HIST_KEY);
     } catch (e) {}
   }
 
@@ -339,22 +336,8 @@
       .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
   }
 
-  function mulberry32(a) {
-    return function () {
-      a = (a + 0x6d2b79f5) | 0;
-      var t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function shade(hex, amt) {
-    var n = parseInt(hex.slice(1), 16);
-    var r = clamp((n >> 16 & 255) + amt, 0, 255);
-    var g = clamp((n >> 8 & 255) + amt, 0, 255);
-    var b = clamp((n & 255) + amt, 0, 255);
-    return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-  }
+  /* 캐릭터 캔버스를 철거한 Round 42 이후 남은 호출처가 없던 `mulberry32`(픽셀 노이즈)와
+     `shade`(색 밝기)를 Round 43 에서 지웠다. */
 
   /* KST 시계 */
   var KFMT = new Intl.DateTimeFormat("en-GB", {
@@ -773,14 +756,19 @@
     } catch (e) {}
     if (legacyDropRaw || legacySpillRaw) {
       var drop = parseLoose(legacyDropRaw), spill = parseLoose(legacySpillRaw);
-      Object.keys(spill).forEach(function (id) {
-        var at = Number(spill[id]) || 0;
-        if (at > 0 && !(Number(env.drops[id]) > 0)) env.drops[id] = at;
+      /* 옛 키를 그대로 붓지 않는다 — 같은 키는 더 늦은 시각(`Math.max`)으로 합치고,
+         수명 24시간·상한 200 은 봉투와 같은 규칙을 적용한다(Round 43).
+         옛 키에 쌓인 수천 개 표식이 상한 없이 돌아오면 다른 탭의 값을 지우는 힘이 커진다. */
+      var legacy = {};
+      [spill, drop].forEach(function (map) {
+        Object.keys(map).forEach(function (id) {
+          var at = Number(map[id]) || 0;
+          if (at > 0) legacy[id] = Math.max(legacy[id] || 0, at);
+        });
       });
-      Object.keys(drop).forEach(function (id) {
-        var at = Number(drop[id]) || 0;
-        if (at > 0 && !(Number(env.drops[id]) > 0)) env.drops[id] = at;
-      });
+      var merged = tombstoneSet(env, MERGE_TOMBSTONE_TTL_MS);
+      Object.keys(legacy).forEach(function (id) { merged[id] = Math.max(merged[id] || 0, legacy[id]); });
+      splitTombstones(env, pruneByTtl(merged, MERGE_TOMBSTONE_TTL_MS), MERGE_TOMBSTONE_TTL_MS);
       try {
         /* 흡수한 표식을 먼저 봉투에 남긴 뒤 옛 키를 지운다 — 순서가 뒤집히면 마이그레이션 중
            한 번의 읽기에서 표식이 사라져 옛 값이 되살아난다. */
@@ -836,8 +824,9 @@
   }
   /* 밀려난 칸만 읽고 쓰는 보조 경로 — 진단·테스트가 '어느 칸에 있나'를 따로 볼 때 쓴다. */
   function readTombstoneSpill(key, ttlMs) {
+    var env = readEnvelope(key);   /* 봉투는 한 번만 읽는다 — 반복문 안 반복 호출 제거(Round 43) */
     var spill = {};
-    Object.keys(readEnvelope(key).spill).forEach(function (id) { spill[id] = Number(readEnvelope(key).spill[id]) || 0; });
+    Object.keys(env.spill).forEach(function (id) { spill[id] = Number(env.spill[id]) || 0; });
     return pruneByTtl(spill, ttlMs);
   }
   function writeTombstoneSpill(key, tombs, ttlMs) {
@@ -961,10 +950,11 @@
     }
     /* 저장소 복원 — 수명 안의 값만, 키는 `007`·`7` 을 같은 행으로 접어, 다른 탭의 삭제를 따른다. */
     function load() {
-      var env = readEnvelope(key), cut = Date.now() - ttlMs;
+      var env = readEnvelope(key), cut = Date.now() - ttlMs, expired = 0;
       Object.keys(env.items).forEach(function (id) {
         var at = Number(env.items[id]) || 0;
         if (at > cut) store[taskIdKey(id)] = at;
+        else expired += 1;
       });
       var tombs = tombstoneSet(env, ttlMs);
       Object.keys(tombs).forEach(function (id) {
@@ -972,8 +962,9 @@
         if (Number(tombs[id]) > 0 && store[k] && store[k] <= Number(tombs[id])) delete store[k];
       });
       /* 부팅 때 정리한 결과는 저장소에도 반영한다 — 저장 전까지 상한을 넘긴 채 두지 않는다.
-         값·표식은 봉투 하나로 한 번만 쓴다. */
-      if (prune()) {
+         **만료된 값만 있던 봉투**도 여기서 지운다(예전에는 메모리에 안 올리고 저장소에는 만료값이
+         영원히 남았다). 값·표식은 봉투 하나로 한 번만 쓴다. */
+      if (prune() || expired) {
         env.items = store;
         splitTombstones(env, tombs, ttlMs);
         writeEnvelope(key, env);
@@ -3279,6 +3270,7 @@
       var source = calState.source;
       closeCalendar();
       if (source === "prize") {
+        markPrizeCalDone(key);
         paintSsalPrizes();
         refreshTasksSoon();
         pushToast("🎁 경품 마감을 일정으로 접수했어요 · 서브봇 워커가 캘린더에 넣습니다");
@@ -3697,10 +3689,20 @@
     }
     return v;
   }
-  /* 업무 서버 주소로 받아도 되는 곳인가 — 운영 서버·로컬(개발)만 (Round 41 보안 점검).
+  /* 지금 화면이 루프백(로컬 개발)에서 열렸는가 — 운영 페이지에서는 루프백 주소를 받지 않는다. */
+  function pageIsLoopback() {
+    try {
+      var host = location.hostname;
+      return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+    } catch (e) { return false; }
+  }
+
+  /* 업무 서버 주소로 받아도 되는 곳인가 — 운영 서버·로컬(개발)만 (Round 41 보안 점검 → Round 43).
      설정 화면에서 사용자가 직접 적는 주소는 사용자의 선택이지만, **손님이 준 링크의**
      `?brain_api=` 는 다르다. 이 주소로는 `officeAuthHeaders` 의 세션 토큰이 따라 나가므로,
-     임의 주소를 받아 주면 링크 하나로 토큰을 남의 서버에 넘길 수 있다. */
+     임의 주소를 받아 주면 링크 하나로 토큰을 남의 서버에 넘길 수 있다.
+     루프백(localhost·127.0.0.1)은 **현재 페이지도 루프백일 때만** 허용한다 — 운영 페이지에서
+     localhost 를 허용하면 피싱 페이지·로컬 서버로 세션 토큰을 보낼 수 있다(Round 43). */
   function brainApiAllowed(url) {
     var v = String(url == null ? "" : url).trim();
     if (!/^https?:\/\//i.test(v)) return false;
@@ -3709,7 +3711,8 @@
     /* 운영 서버는 https 로만 — 같은 호스트라도 http 로 내려가면 토큰이 평문으로 간다. */
     if (parsed.protocol === "https:" && parsed.host === base.host) return true;
     var host = parsed.hostname;
-    return (host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1");
+    var loopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+    return loopback && pageIsLoopback();
   }
 
   function loadBrainCfg() {
@@ -3726,6 +3729,8 @@
       }
     } catch (e) {}
     var normalized = normalizeBrainApi(cfg.apiUrl);
+    /* 저장된 주소가 허용 목록 밖이면(예전에 저장된 임의 주소·운영 페이지의 localhost) 운영 기본값으로 돌린다. */
+    if (!brainApiAllowed(normalized)) normalized = DEFAULT_BRAIN_API;
     if (normalized !== cfg.apiUrl || hadLegacyPin) {
       cfg.apiUrl = normalized;
       saveBrainCfg(cfg);   /* 옛 임시 주소·평문 PIN 설정을 분리 정리 */
@@ -3755,6 +3760,10 @@
       }
     } catch (e) {}
   })();
+
+  /* 부팅 때 한 번 저장된 주소를 검증한다 — 예전에 저장된 임의 주소·운영 페이지의 localhost 가
+     저장소에 그대로 남아 있지 않게 loadBrainCfg 의 정리(saveBrainCfg)를 태운다(Round 43). */
+  loadBrainCfg();
 
   function pingBrainStatus(cb) {
     var cfg = loadBrainCfg();
@@ -4640,7 +4649,7 @@
       '<div class="gc-app-actions">' +
       '<button type="button" class="b-icon-btn" id="gc-refresh" title="작업함 새로고침" aria-label="작업함 새로고침">⟳</button>' +
       '<button type="button" class="b-icon-btn" id="b-clear-btn" title="대화 기록 비우기" aria-label="대화 비우기">🧹</button>' +
-      '<button type="button" class="b-icon-btn" id="b-cfg-btn" title="연결 · PIN 설정" aria-label="연결 설정">⚙️</button>' +
+      '<button type="button" class="b-icon-btn" id="b-cfg-btn" title="연결 설정" aria-label="업무 서버 연결 설정">⚙️</button>' +
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
       '<span class="gc-workflow"><span>지시 접수</span><i>→</i><span>작업함 처리</span><i>→</i><span>이 방으로 답변</span></span></div>';
@@ -5079,6 +5088,11 @@
     if (saveCfgBtn) saveCfgBtn.addEventListener("click", function () {
       var urlEl = document.getElementById("b-api-url");
       var nextUrl = (urlEl ? urlEl.value : "").trim().replace(/\/+$/, "") || DEFAULT_BRAIN_API;
+      /* 설정 저장도 같은 허용 검증을 거친다 — 링크·수기 입력으로 세션 토큰이 임의 주소에 가지 않게. */
+      if (!brainApiAllowed(nextUrl)) {
+        pushToast("⚠ 이 주소로는 연결할 수 없습니다 · 운영 서버 또는 로컬(localhost)만 허용");
+        return;
+      }
       saveBrainCfg({ apiUrl: nextUrl });
       pushToast("연결 테스트 중…");
       pingBrainStatus(function (ok, st) {
@@ -6270,7 +6284,7 @@
   }
   function evSort(rows) {
     function rank(row) { var at = EV_STATUS_ORDER.indexOf(evStatusOf(row)); return at < 0 ? 99 : at; }
-    var today = ymd(new Date());
+    var today = kstToday();
     return rows.slice().sort(function (a, b) {
       var diff = rank(a) - rank(b);
       if (diff) return diff;
@@ -6420,6 +6434,29 @@
   var SSAL_SURVEYS_MAX = 14;
   var SSAL_ROUTINES_MAX = 12;
   var SSAL_PRIZE_ROWS_MAX = 3;
+  /* 🎁 경품 마감 '일정 등록' 기억 — 한 번 접수한 마감은 버튼을 '접수됨(비활성)'으로 바꾸어
+     연타·새로고침으로 같은 일정을 두 번 접수하지 않게 한다(Round 43). 60일 뒤 지운다. */
+  var PRIZE_CAL_KEY = "jabis-office-prize-cal-v1";
+  var PRIZE_CAL_TTL_MS = 60 * 24 * 60 * 60 * 1000;
+  var prizeCalRegistered = (function () {
+    var out = {};
+    try {
+      var raw = JSON.parse(localStorage.getItem(PRIZE_CAL_KEY) || "{}");
+      var cut = Date.now() - PRIZE_CAL_TTL_MS;
+      Object.keys(raw || {}).forEach(function (key) {
+        var at = Number(raw[key]) || 0;
+        if (at > cut) out[key] = at;
+      });
+    } catch (e) { out = {}; }
+    return out;
+  })();
+  function prizeCalKey(due, name) { return "prize:" + String(due || "") + ":" + String(name || ""); }
+  function prizeCalDone(key) { return !!prizeCalRegistered[key]; }
+  function markPrizeCalDone(key) {
+    if (!key) return;
+    prizeCalRegistered[key] = Date.now();
+    try { localStorage.setItem(PRIZE_CAL_KEY, JSON.stringify(prizeCalRegistered)); } catch (e) {}
+  }
   var SSAL_SUMMARY_KEYS = [
     "total_earned", "today_earned", "naverpay_total", "referral_total",
     "pharma_points", "pharma_pending", "survey_points", "survey_joined",
@@ -6625,7 +6662,7 @@
       var count = ssalAmount(evState.counts[status]);
       return '<span class="ssal-prize-chip st-' + esc(status) + '">' + esc(status) + ' <b>' + esc(count) + '</b></span>';
     }).join("");
-    var today = ymd(new Date());
+    var today = kstToday();
     var soon = evState.items.filter(function (item) {
       var due = evDueDate(item && item.deadline);
       return !!due && due >= today;
@@ -6634,11 +6671,17 @@
     }).slice(0, SSAL_PRIZE_ROWS_MAX).map(function (item) {
       var evName = ssalText(item.event, 60) || "경품";
       var due = evDueDate(item && item.deadline);
-      /* D-Day 캘린더 등록 — 기존 일정 등록 확인 시트(#cal-modal)를 그대로 쓰고, 누를 때만 접수한다. */
+      /* D-Day 캘린더 등록 — 기존 일정 등록 확인 시트(#cal-modal)를 그대로 쓰고, 누를 때만 접수한다.
+         이미 접수한 마감은 버튼을 '접수됨(비활성)'으로 바꿔 중복 등록을 막는다(Round 43). */
+      var calKey = prizeCalKey(due, evName);
+      var calBtn = !due ? ""
+        : prizeCalDone(calKey)
+          ? '<span class="ssal-prize-cal is-done" aria-disabled="true" title="이미 일정으로 접수했습니다">접수됨</span>'
+          : '<button type="button" class="ssal-prize-cal" data-prize-cal="' + esc(due) + '"' +
+            ' data-prize-name="' + esc(evName) + '" data-prize-key="' + esc(calKey) + '"' +
+            ' aria-label="' + esc(evName) + ' 마감을 캘린더에 등록">📅</button>';
       return '<li class="ssal-prize-row"><span class="ssal-prize-name">' + esc(evName) + '</span>' +
-        '<span class="ssal-prize-due">마감 ' + esc(shortWhen(String(item.deadline || ""))) + '</span>' +
-        (due ? '<button type="button" class="ssal-prize-cal" data-prize-cal="' + esc(due) + '"' +
-          ' data-prize-name="' + esc(evName) + '" aria-label="' + esc(evName) + ' 마감을 캘린더에 등록">📅</button>' : "") +
+        '<span class="ssal-prize-due">마감 ' + esc(shortWhen(String(item.deadline || ""))) + '</span>' + calBtn +
         '</li>';
     }).join("");
     return '<li class="ssal-prize-chips" aria-label="경품 상태별 건수">' + chips + '</li>' +
@@ -6650,6 +6693,13 @@
   }
   function ssalFailedHTML() {
     return '<li class="ssal-empty">쌀먹 현황을 불러오지 못했어요 · ⟳ 로 다시 시도해 주세요</li>';
+  }
+  /* 섹션 공통 — 아직 못 불러왔으면 '불러오는 중'이 아니라 실패를 보여 준다.
+     예전에는 요약만 실패를 알고 추천코드·수익·설문·루틴 패널은 영원히 '불러오는 중…'에
+     머물렀다(Round 43). */
+  function ssalSectionHTML(builder) {
+    if (!ssal.loaded) return ssal.error ? ssalFailedHTML() : ssalWaitingHTML();
+    return builder();
   }
   function paintSsalPrizes() {
     var box = document.getElementById("dash-ssal-prizes");
@@ -6663,13 +6713,13 @@
     else if (!ssal.loaded) setHTML(summaryBox, ssalWaitingHTML());
     else setHTML(summaryBox, ssalSummaryHTML());
     var codesBox = document.getElementById("dash-ssal-codes");
-    if (codesBox) setHTML(codesBox, ssal.loaded ? ssalCodesHTML() : ssalWaitingHTML());
+    if (codesBox) setHTML(codesBox, ssalSectionHTML(ssalCodesHTML));
     var incomeBox = document.getElementById("dash-ssal-income");
-    if (incomeBox) setHTML(incomeBox, ssal.loaded ? ssalIncomeHTML() : ssalWaitingHTML());
+    if (incomeBox) setHTML(incomeBox, ssalSectionHTML(ssalIncomeHTML));
     var surveysBox = document.getElementById("dash-ssal-surveys");
-    if (surveysBox) setHTML(surveysBox, ssal.loaded ? ssalSurveysHTML() : ssalWaitingHTML());
+    if (surveysBox) setHTML(surveysBox, ssalSectionHTML(ssalSurveysHTML));
     var routinesBox = document.getElementById("dash-ssal-routines");
-    if (routinesBox) setHTML(routinesBox, ssal.loaded ? ssalRoutinesHTML() : ssalWaitingHTML());
+    if (routinesBox) setHTML(routinesBox, ssalSectionHTML(ssalRoutinesHTML));
     paintSsalPrizes();
     var done = ssal.surveys.filter(function (row) { return row.done; }).length;
     var todo = ssal.surveys.length - done;
@@ -6718,6 +6768,12 @@
       if (calBtn) {
         var due = calBtn.getAttribute("data-prize-cal") || "";
         var name = calBtn.getAttribute("data-prize-name") || "경품";
+        var calKey = calBtn.getAttribute("data-prize-key") || prizeCalKey(due, name);
+        if (prizeCalDone(calKey)) {
+          pushToast("🎁 이미 일정으로 접수한 마감입니다");
+          paintSsalPrizes();
+          return;
+        }
         openCalendarSheet({
           source: "prize",
           key: "prize:" + due + ":" + name,

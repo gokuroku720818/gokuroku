@@ -32,8 +32,13 @@ function extractFn(name) {
 function makeEvents(initial) {
   const pad2 = app.match(/var pad2 = function \(n\) \{ return \(n < 10 \? "0" : ""\) \+ n; \};/);
   assert.ok(pad2, "pad2 도우미를 찾지 못했습니다");
+  /* 경품 마감 '오늘'은 KST(kstToday)다 — 그 의존(KFMT·WD·kst)도 함께 떠 온다(Round 43). */
+  const kfmt = app.match(/var KFMT = new Intl\.DateTimeFormat\([\s\S]*?\n  \}\);/);
+  const wd = app.match(/var WD = \{ Sun:[^;]+;/);
+  assert.ok(kfmt && wd, "KST 시계 정의를 찾지 못했습니다");
   const source =
-    pad2[0] + "\n" +
+    pad2[0] + "\n" + kfmt[0] + "\n" + wd[0] + "\n" +
+    extractFn("kst") + "\n" + extractFn("kstToday") + "\n" +
     "var evState = " + JSON.stringify({ owner: "all", status: "all", items: [], updated: "", error: "", loaded: true, ...initial }) + ";\n" +
     'var EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];\n' +
     'var EV_OWNER_CHOICES = [{ key: "all", label: "전체" }, { key: "오공", label: "오공" }, { key: "우현", label: "우현" }];\n' +

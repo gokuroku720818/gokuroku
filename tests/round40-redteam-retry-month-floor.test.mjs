@@ -67,9 +67,10 @@ test("월·연 단위 마감을 말일로 접는다 — '2027-01' 이 마감 없
 test("정렬 — 앞으로 올 마감 → 지난 마감 → 마감 없음, 같은 무리에서는 날짜순", () => {
   const EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];
   const evStatusOf = (row) => (EV_STATUS_ORDER.indexOf(row.status) >= 0 ? row.status : "기타");
-  const evSort = new Function("EV_STATUS_ORDER", "evStatusOf", "pad2", "ymd", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX",
+  /* 경품 '오늘'은 KST(kstToday) — 테스트는 그 함수를 고정값으로 바꿔 끼운다(Round 43). */
+  const evSort = new Function("EV_STATUS_ORDER", "evStatusOf", "pad2", "ymd", "kstToday", "EV_DUE_YEAR_MIN", "EV_DUE_YEAR_MAX",
     extractFn("evDueDate") + "\n" + extractFn("evDueRank") + "\n" + extractFn("evSort") +
-    "\nreturn evSort;")(EV_STATUS_ORDER, evStatusOf, pad2, () => "2026-12-05", 1900, 2100);
+    "\nreturn evSort;")(EV_STATUS_ORDER, evStatusOf, pad2, () => "2026-12-05", () => "2026-12-05", 1900, 2100);
   const rows = [
     { event: "없음", status: "응모완료", deadline: "" },
     { event: "지난날", status: "응모완료", deadline: "2000-01-01" },

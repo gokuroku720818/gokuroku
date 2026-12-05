@@ -258,17 +258,24 @@ test("마감 연도는 1900~2100 만 읽는다 — 화면과 서버가 같은 �
 
 const DEFAULT_BRAIN_API = "https://ai-debate-room-us.onrender.com";
 
-function brainApiGuard() {
-  return new Function("DEFAULT_BRAIN_API",
-    extractFn("brainApiAllowed") + "\nreturn brainApiAllowed;")(DEFAULT_BRAIN_API);
+function brainApiGuard(hostname = "gokuroku720818.github.io") {
+  /* Round 43 — 루프백 허용은 '현재 페이지도 루프백'일 때만. 페이지 호스트를 주입해 두 경우를 본다. */
+  const loc = { hostname };
+  return new Function("DEFAULT_BRAIN_API", "location",
+    extractFn("pageIsLoopback") + "\n" + extractFn("brainApiAllowed") + "\nreturn brainApiAllowed;")(DEFAULT_BRAIN_API, loc);
 }
 
 test("`?brain_api=` 로는 운영 서버·로컬 주소만 받는다 — 세션 토큰이 임의 주소로 가지 않게", () => {
-  const allowed = brainApiGuard();
+  const allowed = brainApiGuard("127.0.0.1");   /* 개발 페이지(루프백) */
   assert.equal(allowed(DEFAULT_BRAIN_API), true, "운영 서버를 막았습니다");
   assert.equal(allowed(DEFAULT_BRAIN_API + "/"), true);
   assert.equal(allowed("http://localhost:8000"), true);
   assert.equal(allowed("http://127.0.0.1:5173"), true);
+  /* 운영 페이지에서는 루프백 주소도 받지 않는다(Round 43). */
+  const production = brainApiGuard("gokuroku720818.github.io");
+  assert.equal(production("http://localhost:8000"), false, "운영 페이지가 루프백 주소를 받았습니다");
+  assert.equal(production("http://127.0.0.1:5173"), false);
+  assert.equal(production(DEFAULT_BRAIN_API), true);
   assert.equal(allowed("https://evil.example"), false, "임의 주소를 받았습니다");
   assert.equal(allowed("http://ai-debate-room-us.onrender.com"), false, "http 로 내려간 운영 주소");
   assert.equal(allowed("https://ai-debate-room-us.onrender.com.evil.example"), false, "이름이 비슷한 다른 호스트");

@@ -2520,6 +2520,14 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
 .ssal-copy.is-copied { background: rgba(95, 208, 138, .18); border-color: rgba(95, 208, 138, .5); color: #5fd08a; }
 .ssal-filter.is-on { background: rgba(127, 212, 255, .2); border-color: var(--accent, #69b9ed); color: var(--text); }
 .ssal-prize-cal { margin-left: auto; }
+/* 경품 마감 일정을 이미 접수한 뒤 — 버튼 대신 비활성 표시(Round 43) */
+.ssal-prize-cal.is-done {
+  cursor: default;
+  color: var(--muted-2);
+  border-color: var(--line-2);
+  background: rgba(127, 212, 255, .04);
+  font: 700 9.5px var(--mono);
+}
 
 .ssal-income-date { flex: 0 0 auto; color: var(--muted-2); font: 700 10px var(--mono); }
 .ssal-income-amount { flex: 0 0 auto; color: var(--ok, #5fd08a); font: 800 11px var(--mono); }
