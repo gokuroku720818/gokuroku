@@ -8,7 +8,7 @@
 */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readText, waitText, waitTextEquals } from "./lib/stable-text.mjs";
+import { expectText } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -222,8 +222,8 @@ test("오프라인 메모는 연결이 돌아오면 자동으로 replace 로 올
     assert.ok(titles.includes("지하철 메모"), "연결 복구 뒤 replace 로 올라가야 합니다: " + JSON.stringify(titles));
     assert.ok(titles.includes("장보기"), "서버에 있던 메모도 함께 남아야 합니다");
     assert.ok(server.state.ops.some(op => op.op === "replace"), "replace 경로를 써야 합니다");
-    assert.match(await waitText(page, "#dash-open-tasks", /지하철 메모/), /지하철 메모/);
-    assert.match(await waitText(page, "#dash-open-count", /4건/), /4건/);
+    await expectText(page, "#dash-open-tasks", /지하철 메모/);
+    await expectText(page, "#dash-open-count", /4건/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
@@ -236,7 +236,7 @@ test("로그인이 만료되면 기기에 저장하고, 다시 연결되면 함�
   try {
     await addMemo(page, "만료 중 메모", "다시 로그인하면 올라감");
     await page.waitForFunction(() => /로그인이 만료/.test(document.getElementById("dash-memo-note").textContent));
-    assert.match(await waitText(page, "#toast", /로그인이 만료됐어요/), /로그인이 만료됐어요/);
+    await expectText(page, "#toast", /로그인이 만료됐어요/);
     const local = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-open-memos-v1") || "{}"));
     assert.equal(local.pending, true);
     assert.equal(server.state.ops.length, 0, "401 응답은 저장으로 치지 않습니다");
@@ -266,7 +266,7 @@ test("replace 가 실패해도 기기에 있던 메모를 덮어 지우지 않�
     assert.equal(local.pending, true, "실패하면 pending 이 남아야 합니다");
     assert.ok((local.items || []).some(item => item.title === "오프라인 보존"), "서버 응답으로 기기 메모를 덮으면 안 됩니다");
     assert.ok(!server.state.items.some(item => item.title === "오프라인 보존"), "이 시점 서버에는 아직 없습니다");
-    assert.match(await waitText(page, "#dash-open-tasks", /오프라인 보존/), /오프라인 보존/, "화면에도 남아 있어야 합니다");
+    await expectText(page, "#dash-open-tasks", /오프라인 보존/, "화면에도 남아 있어야 합니다");
 
     server.state.failWrite = false;
     await page.click("#dash-memo-note");

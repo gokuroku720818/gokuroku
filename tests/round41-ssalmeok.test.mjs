@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, expectText } from "./lib/stable-text.mjs";
 
 /* Round 41 — 🪙 쌀먹 대시보드 (비서실 연동).
    본폰 자비스(@ajiu1)가 볼트 state 브랜치 `06_Archive/_system/ssalmeok.json` 에 올린
@@ -279,21 +279,21 @@ for (const viewport of VIEWPORTS) {
       assert.match(summary, /13\/14/);
       assert.match(summary, /34건/);
 
-      assert.match(await readText(page, "#dash-ssal-codes", /nrXEDaJeIV/), /nrXEDaJeIV/);
-      assert.match(await readText(page, "#dash-ssal-codes", /추천인 가입 적립/), /추천인 가입 적립/);
-      assert.match(await readText(page, "#dash-ssal-income", /12\/05/), /12\/05/);
-      assert.match(await readText(page, "#dash-ssal-income", /8,133/), /8,133/);
-      assert.match(await readText(page, "#dash-ssal-surveys", /서베이링크/), /서베이링크/);
+      await expectText(page, "#dash-ssal-codes", /nrXEDaJeIV/);
+      await expectText(page, "#dash-ssal-codes", /추천인 가입 적립/);
+      await expectText(page, "#dash-ssal-income", /12\/05/);
+      await expectText(page, "#dash-ssal-income", /8,133/);
+      await expectText(page, "#dash-ssal-surveys", /서베이링크/);
       assert.equal(await readText(page, "#dash-ssal-surveys-count", "2/3"), "2/3");
-      assert.match(await readText(page, "#dash-ssal-routines", /참스토어 출석체크/), /참스토어 출석체크/);
-      assert.match(await readText(page, "#dash-ssal-routines", /정지/), /정지/);
+      await expectText(page, "#dash-ssal-routines", /참스토어 출석체크/);
+      await expectText(page, "#dash-ssal-routines", /정지/);
       const prizes = await readText(page, "#dash-ssal-prizes", /동해소주 리뷰 이벤트/);
       assert.match(prizes, /동해소주 리뷰 이벤트/);
       assert.match(prizes, /크리스마스 경품/);
       /* 지난 마감(11/20)은 '앞으로 올' 목록에 넣지 않는다. */
       assert.doesNotMatch(prizes, /지난 이벤트/);
       assert.equal(await readText(page, "#dash-ssal-tag", "설문 2/3"), "설문 2/3");
-      assert.match(await readText(page, "#dash-ssal-note", /기준 12\/05 08:37/), /기준 12\/05 08:37/);
+      await expectText(page, "#dash-ssal-note", /기준 12\/05 08:37/);
 
       /* 주입 시도는 텍스트로만 남는다. */
       assert.equal(await page.locator("#dash-ssalmeok img, #dash-ssalmeok script").count(), 0);
@@ -343,8 +343,8 @@ test("모바일 390×844 — 응답이 실패해도 카드가 깨지지 않고 �
   await withDashboard({ width: 390, height: 844 }, { ssalStatus: 503 }, async ({ page, errors }) => {
     await page.waitForFunction(() =>
       (document.getElementById("dash-ssal-note")?.textContent || "").includes("불러오지 못했어요"));
-    assert.match(await readText(page, "#dash-ssal-note", /state 브랜치 ssalmeok\.json/), /state 브랜치 ssalmeok\.json/);
-    assert.match(await readText(page, "#dash-ssal-summary", /불러오지 못했어요/), /불러오지 못했어요/);
+    await expectText(page, "#dash-ssal-note", /state 브랜치 ssalmeok\.json/);
+    await expectText(page, "#dash-ssal-summary", /불러오지 못했어요/);
     /* 경품 패널은 자기 길(/api/office/events)로 살아 있다. */
     await page.waitForFunction(() =>
       (document.getElementById("dash-ssal-prizes")?.textContent || "").includes("동해소주"));
@@ -364,9 +364,9 @@ test("모바일 390×844 — 파일은 있으나 비어 있으면 '기록 없음
   await withDashboard({ width: 390, height: 844 }, { ssalmeok: empty }, async ({ page, errors }) => {
     await page.waitForFunction(() =>
       (document.getElementById("dash-ssal-codes")?.textContent || "").includes("추천코드가 없습니다"));
-    assert.match(await readText(page, "#dash-ssal-surveys", /설문 패널 기록이 없습니다/), /설문 패널 기록이 없습니다/);
-    assert.match(await readText(page, "#dash-ssal-income", /수익 내역이 아직 없습니다/), /수익 내역이 아직 없습니다/);
-    assert.match(await readText(page, "#dash-ssal-routines", /루틴 기록이 없습니다/), /루틴 기록이 없습니다/);
+    await expectText(page, "#dash-ssal-surveys", /설문 패널 기록이 없습니다/);
+    await expectText(page, "#dash-ssal-income", /수익 내역이 아직 없습니다/);
+    await expectText(page, "#dash-ssal-routines", /루틴 기록이 없습니다/);
     /* 값이 비어도 타일은 0 으로 그린다(빈칸·undefined 금지). */
     const summary = await readText(page, "#dash-ssal-summary", /총 누적/);
     assert.match(summary, /총 누적/);

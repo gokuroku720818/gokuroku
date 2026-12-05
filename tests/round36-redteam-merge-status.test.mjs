@@ -6,7 +6,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, expectText } from "./lib/stable-text.mjs";
 
 /* Round 36 — 레드팀 9사이클.
    1) 상태 문자열 변형(`진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ`)에서도 '중단 불가'가 유지되는지.
@@ -465,7 +465,7 @@ test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅
       null, { timeout: 8000 });
     await page.click('[data-screen="news"]');
     await page.waitForSelector('#news-period-list details[data-period="1m"]');
-    assert.match(await readText(page, '#news-period-list details[data-period="1m"]', /결과 확인 중/), /결과 확인 중/);
+    await expectText(page, '#news-period-list details[data-period="1m"]', /결과 확인 중/);
 
     /* 결과 파일 도착 — 재부팅 뒤 다시 건 결과 단계가 읽어 와 '확인 중'을 끝낸다. */
     state.analyses = [{

@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, expectText } from "./lib/stable-text.mjs";
 
 /* Round 40 — 4단계 [레드팀] 10사이클.
  *
@@ -330,7 +330,7 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
        통째로 사라져 '눌렀는데 아무 일도 없다'로 읽혔다. 눌러도 요청은 나가지 않는다. */
     await page.waitForFunction(() => window.__office.news().retrying === true, null, { timeout: 3000 });
     await page.waitForSelector("#news-backoff [data-news-retry][disabled]", { timeout: 3000 });
-    assert.match(await readText(page, "#news-backoff [data-news-retry]", /재시도 중/), /재시도 중/);
+    await expectText(page, "#news-backoff [data-news-retry]", /재시도 중/);
     const busyReads = state.analyses;
     await page.evaluate(() => document.querySelector("#news-backoff [data-news-retry]").click());
     await page.waitForTimeout(200);
@@ -343,7 +343,7 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
     await page.waitForSelector("#news-backoff:not([hidden]) [data-news-retry][disabled]", { timeout: 8000 });
     const guard = await page.evaluate(() => window.__office.news());
     assert.ok(guard.retryGuardMs > 0, "가드 남은 시간이 없습니다");
-    assert.match(await readText(page, "#news-backoff [data-news-retry]", /잠시 후 다시/), /잠시 후 다시/);
+    await expectText(page, "#news-backoff [data-news-retry]", /잠시 후 다시/);
     const after = state.analyses;
     await page.evaluate(() => document.querySelector("#news-backoff [data-news-retry]").click());
     await page.waitForTimeout(700);

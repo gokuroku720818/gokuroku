@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { readText, readTextSettled } from "./lib/stable-text.mjs";
+import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 
 /* Round 25 — 정확성: 행 고유 키(__k)와 뉴스 기간별 최신 선택의 시각 비교.
 
@@ -245,24 +245,24 @@ test("모바일 390×844 — 겹친 Id 행에서 누른 그 행이 열리고 복
     /* 1) 둘째 사본(새 사본)을 누르면 새 사본이 열린다 — Id 첫 행(옛 사본)이 아니다. */
     await page.click("#panel-body .task-row:has-text('겹친 Id 새 사본')");
     await page.waitForSelector("#task-modal.open");
-    assert.match(await readText(page, "#tm-title", /겹친 Id 새 사본/), /겹친 Id 새 사본/);
-    assert.doesNotMatch(await readTextSettled(page, "#tm-result", "새 제목이 그려진 뒤 옛 결과가 안 남았는지 보는 부재 단언"), /옛 결과/);
+    await expectText(page, "#tm-title", /겹친 Id 새 사본/);
+    await expectTextGone(page, "#tm-result", /옛 결과/);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.getElementById("task-modal").hidden === true);
 
     /* 2) 같은 Id 의 다른 사본은 자기 내용으로 열린다. */
     await page.click("#panel-body .task-row:has-text('겹친 Id 옛 사본')");
     await page.waitForSelector("#task-modal.open");
-    assert.match(await readText(page, "#tm-title", /겹친 Id 옛 사본/), /겹친 Id 옛 사본/);
-    assert.match(await readText(page, "#tm-result", /옛 결과/), /옛 결과/);
+    await expectText(page, "#tm-title", /겹친 Id 옛 사본/);
+    await expectText(page, "#tm-result", /옛 결과/);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.getElementById("task-modal").hidden === true);
 
     /* 3) Id·CreatedAt 이 모두 같은 두 행 — 위치 키로 B 가 열리고 결과도 B 만 복사된다. */
     await page.click("#panel-body .task-row:has-text('동일 시각 B')");
     await page.waitForSelector("#task-modal.open");
-    assert.match(await readText(page, "#tm-title", /동일 시각 B/), /동일 시각 B/);
-    assert.match(await readText(page, "#tm-result", /결과 B/), /결과 B/);
+    await expectText(page, "#tm-title", /동일 시각 B/);
+    await expectText(page, "#tm-result", /결과 B/);
     await page.click("#tm-copy");
     await page.waitForFunction(() => (window.__copied || []).length > 0);
     const copied = await page.evaluate(() => window.__copied);
@@ -293,7 +293,7 @@ test("모바일 390×844 — 겹친 Id 행에서 누른 그 행이 열리고 복
       for (let i = 0; i < 5; i += 1) row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
     assert.equal(await page.locator("#task-modal.open").count(), 1);
-    assert.match(await readText(page, "#tm-title", /동일 시각 A/), /동일 시각 A/);
+    await expectText(page, "#tm-title", /동일 시각 A/);
     await page.keyboard.press("Escape");
 
     assert.deepEqual(errors, []);

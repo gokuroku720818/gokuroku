@@ -20,7 +20,15 @@
      값을 이어서 검사)만. 왜 기대값이 없는지 사유를 **글자로** 남기고, 두 프레임 안정된 뒤 읽는다.
      사유가 없으면 던진다 — "그냥 읽기"가 다시 슬그머니 늘지 않게.
 
-   반환값으로 단언하면 실패 메시지에 실제 값이 남고, 기다림은 `waitForFunction` 하나로 모인다. */
+   반환값으로 단언하면 실패 메시지에 실제 값이 남고, 기다림은 `waitForFunction` 하나로 모인다.
+
+   Round 54 — 같은 정규식을 두 번 적던 호출(`assert.match(await readText(page, sel, /X/), /X/)`)이
+   테스트 전체에 58곳, `waitText` 쪽에 16곳 있었다. 두 번째 사본은 기다린 식을 한 번 더 확인할 뿐이라
+   실패 메시지만 길어지고, 패턴을 고칠 때 한쪽만 고치면 단언이 조용히 느슨해진다. 이제 그 자리는
+   `expectText(page, sel, pattern)` 하나로 쓴다 — 기다림과 단언이 같은 식을 쓰고, 실패 메시지에는
+   실제 값이 남는다. 부재 단언(`assert.doesNotMatch(await readTextSettled(...), /X/)`)도
+   `expectTextGone(page, sel, pattern)` 으로 바꿔 **조건 자체를 기다린다**(두 프레임 안정 대기 불필요). */
+import assert from "node:assert/strict";
 
 export function escapeRegExp(text) {
   return String(text ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -96,4 +104,18 @@ export async function waitTextGone(page, selector, pattern, { timeout = 8000 } =
     { timeout }
   );
   return page.textContent(selector);
+}
+
+/* 기다림 + 단언을 한 번에 — 정규식을 두 번 적지 않는다(Round 54). e2e 의 기본 단언. */
+export async function expectText(page, selector, pattern, message) {
+  const text = await waitText(page, selector, pattern);
+  assert.match(text, asRegExp(pattern), message || `${selector} 가 기대 패턴 ${String(pattern)} 과 다릅니다: ${text}`);
+  return text;
+}
+
+/* 조건을 기다리는 부재 단언 — 사라질 때까지 기다린 뒤 없음을 확인한다(Round 54). */
+export async function expectTextGone(page, selector, pattern, message) {
+  const text = await waitTextGone(page, selector, pattern);
+  assert.doesNotMatch(text, asRegExp(pattern), message || `${selector} 에 남으면 안 되는 문구가 있습니다: ${text}`);
+  return text;
 }

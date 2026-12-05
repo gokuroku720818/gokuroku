@@ -52,8 +52,9 @@ test("안정 대기 헬퍼가 네 파일에서 실제로 쓰인다", async () =>
 test("큰 e2e 의 첫 탭 토스트도 안정 대기를 쓴다", async () => {
   const source = await readFile(new URL("./unlocked-e2e.test.mjs", import.meta.url), "utf8");
   assert.match(source, /from "\.\/lib\/stable-text\.mjs"/);
-  assert.match(source, /waitText\(page, "#toast", \/한 번 더 누르면\/\)/);
-  assert.match(source, /waitText\(page, "#dash-events-note"/);
+  /* Round 54 — 기다림+단언은 `expectText` 하나로 모았다(같은 식을 두 번 적지 않는다). */
+  assert.match(source, /expectText\(page, "#toast", \/한 번 더 누르면\/\)/);
+  assert.match(source, /expectText\(page, "#dash-events-note"/);
 });
 
 test("캐시 표식이 gc127·sw v227 이상이고 파일끼리 같은 버전이다", async () => {

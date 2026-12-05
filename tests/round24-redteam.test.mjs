@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { readText } from "./lib/stable-text.mjs";
+import { expectText } from "./lib/stable-text.mjs";
 
 /* Round 24 — 레드팀: 악의적/깨진 `Tasks` 행을 작업함 판정·정렬·모달이 어떻게 견디는가.
 
@@ -360,7 +360,7 @@ test("모바일 390×844 — 악의적 작업 행이 작업함·정렬·모달�
 
     /* XSS 페이로드는 글자로만 그려진다. */
     assert.equal(await page.evaluate(() => window.__xss || 0), 0, "제목의 onerror 가 실행되면 안 됩니다");
-    assert.match(await readText(page, "#panel-body", /<img src=x onerror=window\.__xss=1>/), /<img src=x onerror=window\.__xss=1>/);
+    await expectText(page, "#panel-body", /<img src=x onerror=window\.__xss=1>/);
 
     /* 6,000자 제목 행도 레이아웃을 밀지 않는다(가로 스크롤 없음). */
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -373,13 +373,13 @@ test("모바일 390×844 — 악의적 작업 행이 작업함·정렬·모달�
     assert.deepEqual(order, ["41", "42", "A-12", "45", "44"], JSON.stringify(doneTitles));
 
     /* 처리 중: 제로폭 담당(서브봇) 행이 서브봇으로 분류된다. */
-    assert.match(await readText(page, "#panel-body", /서브봇/), /서브봇/, "제로폭 담당 행이 서브봇 배지를 받아야 합니다");
+    await expectText(page, "#panel-body", /서브봇/, "제로폭 담당 행이 서브봇 배지를 받아야 합니다");
 
     /* 비정규 Id 행을 눌러도 상세 모달이 열린다(Number() 였다면 아무 일도 없었다). */
     await page.click("#panel-body [data-task='A-12']");
     await page.waitForSelector("#task-modal.open");
-    assert.match(await readText(page, "#tm-title", /비정상 Id 행/), /비정상 Id 행/);
-    assert.match(await readText(page, "#tm-meta", /#A-12/), /#A-12/);
+    await expectText(page, "#tm-title", /비정상 Id 행/);
+    await expectText(page, "#tm-meta", /#A-12/);
 
     /* 연타 — 같은 모달이 계속 하나만 열리고 오류가 없다(모달이 열린 뒤의 진짜 클릭은 가로막힌다). */
     await page.keyboard.press("Escape");
@@ -389,7 +389,7 @@ test("모바일 390×844 — 악의적 작업 행이 작업함·정렬·모달�
       for (let i = 0; i < 5; i += 1) row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
     assert.equal(await page.locator("#task-modal.open").count(), 1);
-    assert.match(await readText(page, "#tm-title", /제로폭 담당/), /제로폭 담당/);
+    await expectText(page, "#tm-title", /제로폭 담당/);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.getElementById("task-modal").hidden === true);
 

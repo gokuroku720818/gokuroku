@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, expectText } from "./lib/stable-text.mjs";
 
 /* Round 44 — 레드팀 11사이클: 경품 일정 중복 접수(서버 정본) · 쌀먹 실패 출처 구분.
    1) localStorage 기억이 없는 다른 기기·시크릿 창에서도, 작업함에 같은 마감의
@@ -203,7 +203,7 @@ test("다른 기기에서도 작업함에 접수된 마감은 '접수됨(비활�
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
-    assert.match(await readText(page, ".ssal-prize-cal.is-done", /접수됨/), /접수됨/);
+    await expectText(page, ".ssal-prize-cal.is-done", /접수됨/);
     assert.equal(await page.locator("[data-prize-cal]").count(), 0, "서버에 접수된 마감의 버튼이 남아 있습니다");
     assert.match(await page.getAttribute(".ssal-prize-cal.is-done", "title"), /작업함에 이미 접수/);
     const before = posts.length;
