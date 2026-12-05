@@ -98,9 +98,12 @@ test("쌀먹 실패 문구가 파일 이름과 이유를 구분한다", () => {
 });
 
 test("버전 표시는 gc120 / sw v220 이상이다", () => {
-  assert.match(html, /app\.js\?v=20261205gc120/);
-  assert.match(sw, /CACHE_PREFIX \+ "v220"/);
-  assert.match(sw, /app\.js\?v=20261205gc120/);
+  /* 라운드마다 버전이 올라간다 — 이 테스트는 '그때 이상'만 본다(고정 문자열은 다음 라운드에 깨진다). */
+  const gc = Number((html.match(/app\.js\?v=20261205gc(\d+)/) || [])[1]);
+  const swv = Number((sw.match(/CACHE_PREFIX \+ "v(\d+)"/) || [])[1]);
+  assert.ok(gc >= 120, `gc${gc}`);
+  assert.ok(swv >= 220, `v${swv}`);
+  assert.match(sw, new RegExp(`app\\.js\\?v=20261205gc${gc}`));
 });
 
 /* ── 실측 하네스 ───────────────────────────────────────────────────── */
