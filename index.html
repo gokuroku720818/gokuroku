@@ -14,7 +14,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261205gc111" />
+<link rel="stylesheet" href="styles.css?v=20261205gc112" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -210,6 +210,37 @@
         <p class="dash-foot" id="dash-brief-note">옵시디언 볼트 아카이브 · 매일 08:00 모닝 브리핑</p>
       </section>
     </div>
+
+    <section class="dash-card ssal-board" id="dash-ssalmeok" aria-labelledby="dash-ssal-title">
+      <header class="dash-card-head">
+        <h2 id="dash-ssal-title">🪙 쌀먹 대시보드 <span class="dash-subtitle">(설문 · 리뷰 · 경품)</span></h2>
+        <div class="dash-market-actions"><span class="dash-tag" id="dash-ssal-tag">—</span><button type="button" class="dash-market-refresh" id="dash-ssal-refresh" aria-label="쌀먹 현황 새로고침">⟳</button></div>
+      </header>
+      <ul class="ssal-summary" id="dash-ssal-summary" aria-label="쌀먹 요약 수치"></ul>
+      <div class="ssal-grid">
+        <section class="ssal-panel" aria-labelledby="dash-ssal-codes-title">
+          <h3 id="dash-ssal-codes-title">🎟️ 추천코드</h3>
+          <ul class="ssal-list" id="dash-ssal-codes" aria-live="polite"></ul>
+        </section>
+        <section class="ssal-panel" aria-labelledby="dash-ssal-income-title">
+          <h3 id="dash-ssal-income-title">💸 최근 수익</h3>
+          <ul class="ssal-list" id="dash-ssal-income" aria-live="polite"></ul>
+        </section>
+        <section class="ssal-panel" aria-labelledby="dash-ssal-surveys-title">
+          <h3 id="dash-ssal-surveys-title">📝 설문 패널 <span class="ssal-chip" id="dash-ssal-surveys-count">—</span></h3>
+          <ul class="ssal-list" id="dash-ssal-surveys" aria-live="polite"></ul>
+        </section>
+        <section class="ssal-panel" aria-labelledby="dash-ssal-routines-title">
+          <h3 id="dash-ssal-routines-title">⚙️ 쌀먹 루틴</h3>
+          <ul class="ssal-list" id="dash-ssal-routines" aria-live="polite"></ul>
+        </section>
+        <section class="ssal-panel" aria-labelledby="dash-ssal-prizes-title">
+          <h3 id="dash-ssal-prizes-title">🎁 경품 응모</h3>
+          <ul class="ssal-list" id="dash-ssal-prizes" aria-live="polite"></ul>
+        </section>
+      </div>
+      <p class="dash-foot" id="dash-ssal-note">볼트 state 브랜치 ssalmeok.json · 읽기 전용</p>
+    </section>
   </section>
       <section class="dash-card news-board" id="dash-news" aria-labelledby="dash-news-title">
         <header class="dash-card-head news-head"><div><h2 id="dash-news-title">🗞️ AI · 기업 · 시장 뉴스브리핑</h2><p class="news-subtitle">Google Sheets 원본 자동 동기화</p></div>
@@ -377,7 +408,7 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="app.js?v=20261205gc111"></script>
+<script src="app.js?v=20261205gc112"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
