@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -210,38 +210,19 @@ test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주
       status: 200, contentType: "application/json; charset=utf-8",
       body: JSON.stringify(encryptedStatus(TEST_PASS, { agent: { state: "가동 중" }, updatedAt: "2026-12-05 07:40:00" }))
     }));
-    await page.route("https://ai-debate-room-us.onrender.com/**", async (route) => {
-      const pathname = new URL(route.request().url()).pathname;
-      const cors = { "access-control-allow-origin": "*" };
-      if (pathname.endsWith("/api/office/status")) {
-        await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: cors,
-          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS }) });
-        return;
-      }
-      if (pathname.endsWith("/api/office/news-analyses")) {
-        state.analyses += 1;
-        if (state.fail429) {
-          await route.fulfill({ status: 429, contentType: "application/json; charset=utf-8", headers: cors,
-            body: JSON.stringify({ ok: false, error: "throttled" }) });
-          return;
+    await mockOfficeRoutes(page, {
+      statusKey: TEST_PASS,
+      fallback: { ok: true, items: [] },
+      handlers: {
+        "/api/office/news-analyses": () => {
+          state.analyses += 1;
+          return state.fail429
+            ? { httpStatus: 429, body: { ok: false, error: "throttled" } }
+            : { ok: true, items: [], updated_at: "2026-12-05 07:40:00" };
         }
-        await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: cors,
-          body: JSON.stringify({ ok: true, items: [], updated_at: "2026-12-05 07:40:00" }) });
-        return;
-      }
-      await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: cors,
-        body: JSON.stringify({ ok: true, items: [] }) });
+      },
+      appsScript: () => ({ ok: true, tasks: [] })
     });
-    await page.route("https://script.google.com/**", async (route) => {
-      const u = new URL(route.request().url());
-      const payload = { ok: true, tasks: [] };
-      await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
-          JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "") });
-    });
-    await page.route("https://accounts.google.com/**", (route) => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */" }));
 
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {

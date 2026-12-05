@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusBody } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -153,31 +153,12 @@ async function openDashboard(browser, url, viewport, ssalmeok) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    const json = (body, status = 200) => route.fulfill({
-      status, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body)
-    });
-    if (pathname.endsWith("/api/office/ssalmeok")) return json(ssalmeok);
-    if (pathname.endsWith("/api/office/events")) return json(EVENTS);
-    if (pathname.endsWith("/api/office/status")) return json({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS });
-    if (pathname.endsWith("/api/office/dashboard")) return json({ ok: true, found: false, updated_at: "" });
-    if (pathname.endsWith("/api/office/briefings")) return json({ ok: true, items: [] });
-    if (pathname.endsWith("/api/office/automations")) return json({ ok: true, routines: [] });
-    if (pathname.endsWith("/api/office/open-memos")) return json({ ok: true, items: [] });
-    return json({ ok: false, error: "not_found" });
+  await mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    ssalmeok,
+    events: EVENTS,
+    appsScript: () => ({ ok: false, error: "unauthorized" })
   });
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/javascript; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" },
-    body: route.request().url().includes("callback")
-      ? "cb(" + JSON.stringify({ ok: false, error: "unauthorized" }) + ");"
-      : JSON.stringify({ ok: false, error: "unauthorized" })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     sessionStorage.setItem("jabis-office-google-session", "round54-coupang-token");

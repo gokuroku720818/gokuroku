@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -118,41 +118,13 @@ async function openDashboard(browser, url, dashboardBody) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/api/office/status")) {
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true })
-      });
-      return;
-    }
-    if (pathname.endsWith("/api/office/dashboard")) {
-      const status = dashboardBody && dashboardBody.__status ? dashboardBody.__status : 200;
-      await route.fulfill({
-        status, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: status === 200 ? JSON.stringify(dashboardBody) : "{}"
-      });
-      return;
-    }
-    await route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: false, error: "not_found" })
-    });
+  await mockOfficeRoutes(page, {
+    status: { ok: true, pin_required: false, pin_valid: true },
+    dashboard: () => dashboardBody && dashboardBody.__status
+      ? { httpStatus: dashboardBody.__status, body: {} }
+      : dashboardBody,
+    appsScript: () => ({ ok: false, error: "unauthorized" })
   });
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/javascript; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" },
-    body: route.request().url().includes("callback")
-      ? "cb(" + JSON.stringify({ ok: false, error: "unauthorized" }) + ");"
-      : JSON.stringify({ ok: false, error: "unauthorized" })
-  }));
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => {
     sessionStorage.setItem("jabis-office-google-session", "round32-oi-token");
@@ -275,39 +247,12 @@ test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬
       status: 200, contentType: "application/json; charset=utf-8",
       body: JSON.stringify(envelope)
     }));
-    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname.endsWith("/api/office/status")) {
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: "round32-status-pass" })
-        });
-        return;
-      }
-      if (pathname.endsWith("/api/office/dashboard")) {
-        /* 볼트 dashboard.json 은 아직 없다 — status 쪽 값이 덮이면 안 된다. */
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, found: false, obsidianInbox: null })
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: false, error: "not_found" })
-      });
+    await mockOfficeRoutes(page, {
+      status: { ok: true, pin_required: false, pin_valid: true, status_key: "round32-status-pass" },
+      /* 볼트 dashboard.json 은 아직 없다 — status 쪽 값이 덮이면 안 된다. */
+      dashboard: { ok: true, found: false, obsidianInbox: null },
+      appsScript: () => ({ ok: false, error: "unauthorized" })
     });
-    await page.route("https://script.google.com/**", route => route.fulfill({
-      status: 200, contentType: "application/javascript; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: false, error: "unauthorized" })
-    }));
-    await page.route("https://accounts.google.com/**", route => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-    }));
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {
       sessionStorage.setItem("jabis-office-google-session", "round32-oi-token");

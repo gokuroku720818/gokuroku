@@ -7,7 +7,7 @@
    4. 안내 줄을 누르면 지금 다시 동기화를 시도한다.
 */
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
 import { readFile } from "node:fs/promises";
@@ -115,46 +115,29 @@ function memoServer(options = {}) {
 
 async function mockRoutes(page, options = {}) {
   const server = memoServer(options);
-  await page.route("https://script.google.com/**", route => route.fulfill({
-    status: 200, contentType: "application/javascript; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" },
-    body: "cb({ok:true,tasks:[]});"
-  }));
-  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const req = route.request();
-    const pathname = new URL(req.url()).pathname;
-    const headers = { "access-control-allow-origin": "*" };
-    if (pathname.endsWith("/api/office/open-memos")) {
-      if (req.method() === "POST") {
-        if (server.state.authWrite) {
-          return route.fulfill({
-            status: 401, contentType: "application/json; charset=utf-8", headers,
-            body: JSON.stringify({ ok: false, error: "pin_required", message: "오피스 세션이 필요합니다." })
-          });
+  await mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    handlers: {
+      "/api/office/open-memos": ({ method, body }) => {
+        if (method === "POST") {
+          if (server.state.authWrite) {
+            return { httpStatus: 401, body: { ok: false, error: "pin_required", message: "오피스 세션이 필요합니다." } };
+          }
+          if (server.state.failWrite) {
+            return {
+              httpStatus: 503,
+              body: { ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }
+            };
+          }
+          return server.apply(body);
         }
-        if (server.state.failWrite) {
-          return route.fulfill({
-            status: 503, contentType: "application/json; charset=utf-8", headers,
-            body: JSON.stringify({ ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." })
-          });
-        }
-        let body = {};
-        try { body = JSON.parse(req.postData() || "{}"); } catch {}
-        return route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers, body: JSON.stringify(server.apply(body)) });
+        return {
+          ok: true, updated_at: "2026-12-04 19:00:00",
+          items: server.state.items, hidden_threads: server.state.hidden
+        };
       }
-      return route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8", headers,
-        body: JSON.stringify({ ok: true, updated_at: "2026-12-04 19:00:00", items: server.state.items, hidden_threads: server.state.hidden })
-      });
     }
-    return route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8", headers,
-      body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-    });
   });
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
   return server;
 }
 

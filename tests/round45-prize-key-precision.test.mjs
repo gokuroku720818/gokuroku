@@ -8,7 +8,7 @@
  */
 
 import test from "node:test";
-import { encryptStatusBody } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -196,39 +196,15 @@ async function startServer() {
   return { server, port: server.address().port };
 }
 
-function stubBrain(page) {
-  return page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    const json = (body, status = 200) => route.fulfill({
-      status, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body)
-    });
-    if (pathname.endsWith("/api/office/ssalmeok")) return json(SSALMEOK);
-    if (pathname.endsWith("/api/office/events")) return json(EVENTS);
-    if (pathname.endsWith("/api/office/status")) return json({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS });
-    if (pathname.endsWith("/api/office/dashboard")) return json({ ok: true, found: false, updated_at: "" });
-    if (pathname.endsWith("/api/office/briefings")) return json({ ok: true, items: [] });
-    if (pathname.endsWith("/api/office/automations")) return json({ ok: true, routines: [] });
-    if (pathname.endsWith("/api/office/open-memos")) return json({ ok: true, items: [] });
-    return json({ ok: false, error: "not_found" }, 404);
+async function stubBrain(page, { tasks = [] } = {}) {
+  return mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    ssalmeok: SSALMEOK,
+    events: EVENTS,
+    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } },
+    /* 이 파일은 POST 에도 목록을 돌려주는 계약을 쓴다(접수 뒤 화면이 목록을 다시 읽는다). */
+    appsScript: () => ({ ok: true, tasks })
   });
-}
-
-/* 작업함 스텁 — `rows` 를 그대로 읽으므로 테스트가 도중에 행을 밀어 넣을 수 있다(늦은 도착). */
-async function stubTasks(page, rows) {
-  const seen = [];
-  page.on("request", req => {
-    if (req.method() === "POST" && req.url().includes("script.google.com")) {
-      try { seen.push(JSON.parse(req.postData() || "{}")); } catch { /* form */ }
-    }
-  });
-  await page.route("https://script.google.com/**", async route => {
-    return route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: rows })
-    });
-  });
-  return { posts: seen };
 }
 
 async function drain(page) {
@@ -271,10 +247,9 @@ async function openPrizeSheet(page, name = PRIZE_NAME) {
 
 test("다른 기기가 제목을 고쳐 접수해도 같은 날짜·같은 경품은 '접수됨(비활성)'", async () => {
   await withPage({ width: 1440, height: 900 }, async (page, port) => {
-    const tasks = await stubTasks(page, [
+    const tasks = await stubBrain(page, { tasks: [
       taskRow({ text: calText({ title: "🎁 " + EDIT_TITLE + " 마감", prizeKey: PRIZE_KEY }), status: "done" })
-    ]);
-    await stubBrain(page);
+    ] });
     await openOffice(page, port);
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
 
@@ -293,8 +268,7 @@ test("다른 기기가 제목을 고쳐 접수해도 같은 날짜·같은 경�
 
 test("같은 날짜라도 다른 경품은 접수할 수 있다", async () => {
   await withPage({ width: 390, height: 844 }, async (page, port) => {
-    await stubTasks(page, [taskRow({ text: calText({ prizeKey: PRIZE_KEY }), status: "done" })]);
-    await stubBrain(page);
+    await stubBrain(page, { tasks: [taskRow({ text: calText({ prizeKey: PRIZE_KEY }), status: "done" })] });
     await openOffice(page, port);
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
 
@@ -309,8 +283,7 @@ test("같은 날짜라도 다른 경품은 접수할 수 있다", async () => {
 
 test("옛 버전이 남긴 행(원본 키 없음)도 날짜+제목이 같으면 막힌다", async () => {
   await withPage({ width: 390, height: 844 }, async (page, port) => {
-    await stubTasks(page, [taskRow({ text: calText({}), status: "pending" })]);
-    await stubBrain(page);
+    await stubBrain(page, { tasks: [taskRow({ text: calText({}), status: "pending" })] });
     await openOffice(page, port);
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
     const row = page.locator(".ssal-prize-row", { hasText: PRIZE_NAME });
@@ -323,8 +296,7 @@ test("옛 버전이 남긴 행(원본 키 없음)도 날짜+제목이 같으면 
 
 test("모달에서 제목을 고쳐 접수해도 원본 키가 실려 다른 기기에서 다시 접수되지 않는다", async () => {
   await withPage({ width: 1440, height: 900 }, async (page, port, ctx) => {
-    const tasks = await stubTasks(page, []);
-    await stubBrain(page);
+    const tasks = await stubBrain(page, { tasks: [] });
     await openOffice(page, port);
     await page.waitForSelector("[data-prize-cal]", { timeout: 8000 });
 
@@ -347,8 +319,7 @@ test("모달에서 제목을 고쳐 접수해도 원본 키가 실려 다른 기
     const other = await ctx.browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
     const page2 = await other.newPage();
     await page2.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, body: "" }));
-    await stubTasks(page2, [taskRow({ text: calendar, status: "pending" })]);
-    stubBrain(page2);
+    await stubBrain(page2, { tasks: [taskRow({ text: calendar, status: "pending" })] });
     await page2.goto(officeUrl(server, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page2.waitForFunction(() => !!(window.__office && window.__office.ready));
     await page2.evaluate(() => {
@@ -368,8 +339,7 @@ test("모달에서 제목을 고쳐 접수해도 원본 키가 실려 다른 기
 test("시트를 연 사이 다른 기기가 먼저 접수하면 보내지 않고 안내한다", async () => {
   await withPage({ width: 1440, height: 900 }, async (page, port) => {
     const rows = [];
-    const tasks = await stubTasks(page, rows);
-    await stubBrain(page);
+    const tasks = await stubBrain(page, { tasks: rows });
     await openOffice(page, port);
     await page.waitForSelector("[data-prize-cal]", { timeout: 8000 });
 

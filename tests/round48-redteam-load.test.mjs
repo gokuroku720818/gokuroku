@@ -14,7 +14,7 @@
 */
 
 import test from "node:test";
-import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -182,47 +182,25 @@ async function startFixtureServer() {
 
 async function mockOffice(page) {
   await page.addInitScript(() => { window.__xss = 0; });
-  const json = (body) => ({
-    status: 200, contentType: "application/json; charset=utf-8",
-    headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body)
+  await mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    events: { ok: true, updated_at: "2026-12-05 16:15:00", source: "Events!A1:Z200", items: heavyEvents(), counts: {}, owners: {} },
+    ssalmeok: SSALMEOK,
+    newsAnalyses: NEWS,
+    openMemos: OPEN_MEMOS,
+    dashboard: DASHBOARD,
+    automations: {
+      ok: true, updated_at: "2026-12-05 16:15:00",
+      routines: Array.from({ length: 30 }, (_, n) => ({
+        key: "run" + n, name: LONG_KO + n, schedule: "매일 0" + (n % 9) + ":00",
+        state: n % 2 ? "on" : "paused", last_result: "ok", last_run_at: "2026-12-05 08:00:00",
+        next_run_at: "2026-12-06 08:00:00", safe_run: true
+      }))
+    },
+    briefings: { ok: true, dates: [], items: [] },
+    marketQuotes: { ok: true, quotes: [] },
+    tasks: () => heavyTasks()
   });
-
-  await page.route(API + "/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/api/office/status")) return route.fulfill(json({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS }));
-    if (pathname.endsWith("/api/office/events")) return route.fulfill(json({ ok: true, updated_at: "2026-12-05 16:15:00", source: "Events!A1:Z200", items: heavyEvents(), counts: {}, owners: {} }));
-    if (pathname.endsWith("/api/office/ssalmeok")) return route.fulfill(json(SSALMEOK));
-    if (pathname.endsWith("/api/office/news-analyses")) return route.fulfill(json(NEWS));
-    if (pathname.endsWith("/api/office/open-memos")) return route.fulfill(json(OPEN_MEMOS));
-    if (pathname.endsWith("/api/office/dashboard")) return route.fulfill(json(DASHBOARD));
-    if (pathname.endsWith("/api/office/automations")) {
-      return route.fulfill(json({
-        ok: true, updated_at: "2026-12-05 16:15:00",
-        routines: Array.from({ length: 30 }, (_, n) => ({
-          key: "run" + n, name: LONG_KO + n, schedule: "매일 0" + (n % 9) + ":00",
-          state: n % 2 ? "on" : "paused", last_result: "ok", last_run_at: "2026-12-05 08:00:00",
-          next_run_at: "2026-12-06 08:00:00", safe_run: true
-        }))
-      }));
-    }
-    if (pathname.endsWith("/api/office/briefings")) return route.fulfill(json({ ok: true, dates: [], items: [] }));
-    if (pathname.endsWith("/api/office/market-quotes")) return route.fulfill(json({ ok: true, quotes: [] }));
-    return route.fulfill(json({ ok: false, error: "not_found" }));
-  });
-
-  await page.route("https://script.google.com/**", async route => {
-    const url = new URL(route.request().url());
-    const cb = url.searchParams.get("callback");
-    const payload = JSON.stringify({ ok: true, tasks: heavyTasks() });
-    await route.fulfill({
-      status: 200, contentType: "application/javascript; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: (cb ? cb + "(" : "") + payload + (cb ? ");" : "")
-    });
-  });
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
 }
 
 async function unlock(page) {

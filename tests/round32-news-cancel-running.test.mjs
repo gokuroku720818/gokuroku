@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 
 /* Round 32 — 이미 `running` 인 뉴스 분석 행의 취소 구분.
    앱은 시트를 직접 고칠 수 없어 `[서브봇] TASK_CANCEL #<Id>` 를 만들고 5분 워커가 처리하는데,
@@ -173,53 +174,17 @@ test("모바일 390×844 — running 행에는 취소 버튼이 없고, pending 
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
-    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname.endsWith("/api/office/status")) {
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-        });
-        return;
-      }
-      if (pathname.endsWith("/api/office/news-analyses")) {
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({
-            ok: true, updated_at: "2026-12-04 11:00:00",
-            items: [{ period: "6m", label: "6개월", title: "6개월 뉴스 분석", created_at: "2026-12-03 11:00:00",
-              markdown: "## 요약\n- 반도체 수출 회복", range_start: "2026-06-04", range_end: "2026-12-04" }]
-          })
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: false, error: "not_found" })
-      });
+    await mockOfficeRoutes(page, {
+      statusKey: TEST_PASS,
+      newsAnalyses: {
+        ok: true, updated_at: "2026-12-04 11:00:00",
+        items: [{ period: "6m", label: "6개월", title: "6개월 뉴스 분석", created_at: "2026-12-03 11:00:00",
+          markdown: "## 요약\n- 반도체 수출 회복", range_start: "2026-06-04", range_end: "2026-12-04" }]
+      },
+      tasks: () => TASKS,
+      postId: 902,
+      onPost: body => posted.push(body)
     });
-    await page.route("https://script.google.com/**", async route => {
-      const req = route.request();
-      const u = new URL(req.url());
-      let body = {};
-      if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} posted.push(body); }
-      const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
-      const payload = authorized
-        ? (req.method() === "POST" && body.action !== "list" ? { ok: true, id: 902 } : { ok: true, tasks: TASKS })
-        : { ok: false, error: "unauthorized" };
-      await route.fulfill({
-        status: 200, contentType: "application/javascript; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
-          JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "")
-      });
-    });
-    await page.route("https://accounts.google.com/**", route => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-    }));
 
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {

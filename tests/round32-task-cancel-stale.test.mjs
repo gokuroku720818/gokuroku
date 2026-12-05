@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 
 /* Round 32 레드팀 — 작업함/뉴스 취소가 **옛 DOM(그린 시점 키)에서도** 같은 일을 하는가.
@@ -107,53 +108,26 @@ test("모바일 390×844 — 옛 키를 든 취소 버튼도 Id 로 찾아 접�
   const control = { prepend: false };
   page.on("pageerror", error => errors.push(error.message));
   try {
-    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname.endsWith("/api/office/status")) {
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: false, error: "not_found" })
-      });
-    });
-    await page.route("https://script.google.com/**", async route => {
-      const req = route.request();
-      const u = new URL(req.url());
-      let body = {};
-      if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} posted.push(body); }
-      const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
-      let tasks = BASE_TASKS;
-      if (req.method() !== "POST" || body.action === "list") {
-        listCalls += 1;
-        /* 재연결 시점부터 새 행이 맨 앞에 끼어 모든 index 키가 한 칸씩 밀린다. */
-        if (control.prepend) {
-          tasks = [
-            { Id: 80, Task: "[서브봇] 방금 접수된 일", Room: "research", Status: "pending",
-              Reply: "", Result: "", CreatedAt: "2026-12-04 23:55:00", UpdatedAt: "2026-12-04 23:55:00" },
-            ...BASE_TASKS
-          ];
+    await mockOfficeRoutes(page, {
+      statusKey: TEST_PASS,
+      postId: 903,
+      onPost: body => posted.push(body),
+      appsScript: ({ method, body }) => {
+        let tasks = BASE_TASKS;
+        if (method !== "POST" || body.action === "list") {
+          listCalls += 1;
+          /* 재연결 시점부터 새 행이 맨 앞에 끼어 모든 index 키가 한 칸씩 밀린다. */
+          if (control.prepend) {
+            tasks = [
+              { Id: 80, Task: "[서브봇] 방금 접수된 일", Room: "research", Status: "pending",
+                Reply: "", Result: "", CreatedAt: "2026-12-04 23:55:00", UpdatedAt: "2026-12-04 23:55:00" },
+              ...BASE_TASKS
+            ];
+          }
         }
+        return method === "POST" && body.action !== "list" ? { ok: true, id: 903 } : { ok: true, tasks };
       }
-      const payload = authorized
-        ? (req.method() === "POST" && body.action !== "list" ? { ok: true, id: 903 } : { ok: true, tasks })
-        : { ok: false, error: "unauthorized" };
-      await route.fulfill({
-        status: 200, contentType: "application/javascript; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
-          JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "")
-      });
     });
-    await page.route("https://accounts.google.com/**", route => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-    }));
 
     await page.goto(officeUrl(url, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {

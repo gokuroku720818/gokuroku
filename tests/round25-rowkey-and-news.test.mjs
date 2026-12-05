@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 
 /* Round 25 — 정확성: 행 고유 키(__k)와 뉴스 기간별 최신 선택의 시각 비교.
@@ -185,41 +186,12 @@ test("모바일 390×844 — 겹친 Id 행에서 누른 그 행이 열리고 복
     } catch (err) { /* 클립보드가 없는 브라우저는 앱의 textarea 경로를 쓴다 */ }
   });
   try {
-    await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-      const pathname = new URL(route.request().url()).pathname;
-      if (pathname.endsWith("/api/office/status")) {
-        await route.fulfill({
-          status: 200, contentType: "application/json; charset=utf-8",
-          headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: false, error: "not_found" })
-      });
+    await mockOfficeRoutes(page, {
+      statusKey: TEST_PASS,
+      tasks: DUPLICATE_TASKS,
+      postId: 901,
+      onPost: body => posted.push(body)
     });
-    await page.route("https://script.google.com/**", async route => {
-      const req = route.request();
-      const u = new URL(req.url());
-      let body = {};
-      if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} posted.push(body); }
-      const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
-      const payload = authorized
-        ? (req.method() === "POST" && body.action !== "list" ? { ok: true, id: 901 } : { ok: true, tasks: DUPLICATE_TASKS })
-        : { ok: false, error: "unauthorized" };
-      await route.fulfill({
-        status: 200, contentType: "application/javascript; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: (u.searchParams.get("callback") ? u.searchParams.get("callback") + "(" : "") +
-          JSON.stringify(payload) + (u.searchParams.get("callback") ? ");" : "")
-      });
-    });
-    await page.route("https://accounts.google.com/**", route => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-    }));
 
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => {

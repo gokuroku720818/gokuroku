@@ -14,6 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { openOffice, startStaticServer } from "./lib/office-page.mjs";
 
 const TEST_PASS = "round47-pass";
@@ -21,35 +22,7 @@ const MIN_GC = 124;
 const MIN_SW = 224;
 
 async function mockOffice(page) {
-  await page.route("https://ai-debate-room-us.onrender.com/**", async route => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/api/office/status")) {
-      await route.fulfill({
-        status: 200, contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, pin_required: false, pin_valid: true, status_key: TEST_PASS })
-      });
-      return;
-    }
-    await route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: false, error: "not_found" })
-    });
-  });
-  await page.route("https://script.google.com/**", async route => {
-    const url = new URL(route.request().url());
-    const payload = JSON.stringify({ ok: true, tasks: [] });
-    await route.fulfill({
-      status: 200, contentType: "application/javascript; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: (url.searchParams.get("callback") ? url.searchParams.get("callback") + "(" : "") +
-        payload + (url.searchParams.get("callback") ? ");" : "")
-    });
-  });
-  await page.route("https://accounts.google.com/**", route => route.fulfill({
-    status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-  }));
+  await mockOfficeRoutes(page, { statusKey: TEST_PASS, appsScript: () => ({ ok: true, tasks: [] }) });
 }
 
 async function unlock(page) {
