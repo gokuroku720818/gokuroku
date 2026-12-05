@@ -9,7 +9,7 @@
 */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readText, readTextSettled, waitText, waitTextEquals } from "./lib/stable-text.mjs";
+import { readText, waitTextEquals, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -203,9 +203,9 @@ test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장�
     assert.match(await listText(/장보기/), /장보기/);
     assert.match(await listText(/회의 준비/), /회의 준비/);
     assert.match(await listText(/세금 신고/), /세금 신고/, "상태 목록 항목이 보여야 합니다");
-    assert.doesNotMatch(await readTextSettled(page, "#dash-open-tasks", "숨긴 항목이 없는지 확인하는 부재 단언"), /정수기 필터/, "hidden_threads 의 항목은 숨습니다");
+    await expectTextGone(page, "#dash-open-tasks", /정수기 필터/, "hidden_threads 의 항목은 숨습니다");
     assert.equal(await waitTextEquals(page, "#dash-open-count", "3건"), "3건", "메모 2 + 보이는 상태 1");
-    assert.match(await waitText(page, "#dash-open-sub", /메모 2건/), /메모 2건/);
+    await expectText(page, "#dash-open-sub", /메모 2건/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);
 
     /* 추가 */
@@ -297,7 +297,7 @@ test("목록을 못 받아도 기기에 있던 메모를 보여 준다", async (
     });
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForFunction(() => /캐시 메모/.test(document.getElementById("dash-open-tasks").textContent));
-    assert.match(await waitText(page, "#dash-memo-note", /받지 못했|기기에만/), /받지 못했|기기에만/);
+    await expectText(page, "#dash-memo-note", /받지 못했|기기에만/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();

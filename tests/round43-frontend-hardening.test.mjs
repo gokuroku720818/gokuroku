@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { fakeStorage, makeMemoryApi, envelopeOf, extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, expectText } from "./lib/stable-text.mjs";
 
 /* Round 43 — 오공육공 검수 반영 프런트 6건.
    5) brainApiAllowed: 운영 페이지에서 루프백 주소 금지(설정 저장·로드에도 같은 검증)
@@ -289,7 +289,7 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
     await page.waitForSelector("#cal-modal.open");
     await page.click("#cal-submit");
     await page.waitForSelector(".ssal-prize-cal.is-done");
-    assert.match(await readText(page, ".ssal-prize-cal.is-done", /접수됨/), /접수됨/);
+    await expectText(page, ".ssal-prize-cal.is-done", /접수됨/);
     assert.equal(await page.locator("[data-prize-cal]").count(), 0, "접수 뒤에도 버튼이 남아 있습니다");
     const before = posts.length;
     assert.ok(before >= 1, "일정 접수 요청이 나가지 않았습니다");

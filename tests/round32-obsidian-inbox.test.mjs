@@ -210,7 +210,7 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
   try {
     await opened.page.waitForFunction(() => document.getElementById("dash-obsidian-note")?.textContent.includes("본폰이 올리면"));
     assert.equal(await readText(opened.page, "#dash-obsidian-tag", "기록 없음"), "기록 없음");
-    assert.match(await readText(opened.page, "#dash-obsidian-list", /아직 퀵 메모 동기화 기록이 없습니다/), /아직 퀵 메모 동기화 기록이 없습니다/);
+    await expectText(opened.page, "#dash-obsidian-list", /아직 퀵 메모 동기화 기록이 없습니다/);
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
@@ -223,8 +223,8 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
   });
   try {
     await opened.page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent === "대기 0건");
-    assert.match(await readText(opened.page, "#dash-obsidian-list", /대기 중인 퀵 메모가 없습니다/), /대기 중인 퀵 메모가 없습니다/);
-    assert.doesNotMatch(await readTextSettled(opened.page, "#dash-obsidian-note", "값이 깨진 payload 에서 최근 커밋 문구가 안 나오는지 보는 부재 단언"), /최근 커밋/);
+    await expectText(opened.page, "#dash-obsidian-list", /대기 중인 퀵 메모가 없습니다/);
+    await expectTextGone(opened.page, "#dash-obsidian-note", /최근 커밋/);
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
@@ -246,7 +246,7 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
 /* ── status.enc.json 경로(본폰이 현황에 함께 실어 보내는 경우) ───────── */
 
 import { pbkdf2Sync, randomBytes, createCipheriv } from "node:crypto";
-import { readText, readTextSettled } from "./lib/stable-text.mjs";
+import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 
 function encryptStatus(pass, payload) {
   const salt = randomBytes(16);
@@ -329,8 +329,8 @@ test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬
     await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
     await page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent.includes("대기 3건"));
     assert.equal(await readText(page, "#dash-obsidian-tag", "대기 3건"), "대기 3건");
-    assert.match(await readText(page, "#dash-obsidian-list", /빈돈이 산책/), /빈돈이 산책/);
-    assert.match(await readText(page, "#dash-obsidian-note", /최근 커밋 12\/05 00:58/), /최근 커밋 12\/05 00:58/);
+    await expectText(page, "#dash-obsidian-list", /빈돈이 산책/);
+    await expectText(page, "#dash-obsidian-note", /최근 커밋 12\/05 00:58/);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

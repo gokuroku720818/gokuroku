@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { waitText } from "./lib/stable-text.mjs";
+import { expectText } from "./lib/stable-text.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
@@ -179,8 +179,8 @@ test("모바일 390×844 — 저장 중 도착한 목록·실패가 새 메모�
     await page.waitForTimeout(2200);
     assert.ok(events.post === 1, "저장 POST 가 나가지 않았습니다: " + JSON.stringify(events));
     assert.ok(events.get > before, "저장 중 목록 GET 이 일어나지 않아 경합을 재현하지 못했습니다");
-    assert.match(await waitText(page, "#dash-open-tasks", /새로 적은 메모/), /새로 적은 메모/, "목록 응답이 기기 메모를 지웠습니다");
-    assert.match(await waitText(page, "#dash-open-tasks", /기존 메모/), /기존 메모/, "서버 목록도 사라지면 안 됩니다");
+    await expectText(page, "#dash-open-tasks", /새로 적은 메모/, "목록 응답이 기기 메모를 지웠습니다");
+    await expectText(page, "#dash-open-tasks", /기존 메모/, "서버 목록도 사라지면 안 됩니다");
     /* 저장이 실패했으니 기기에 pending 으로 남고, 지워지지 않은 채 다음 시도에 올라간다. */
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-open-memos-v1") || "{}"));
     assert.equal(saved.pending, true);
@@ -201,9 +201,9 @@ test("모바일 390×844 — 저장 중 목록 GET 이 실패해도 옛 스냅�
     await addMemo(page, "두 번째 레이스", "GET 실패");
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.waitForTimeout(2500);
-    assert.match(await waitText(page, "#dash-open-tasks", /두 번째 레이스/), /두 번째 레이스/);
+    await expectText(page, "#dash-open-tasks", /두 번째 레이스/);
     /* 저장이 성공했으면 서버 응답(rev 6)으로 최종 목록이 갱신된다. */
-    assert.match(await waitText(page, "#dash-open-tasks", /두 번째 레이스/), /두 번째 레이스/);
+    await expectText(page, "#dash-open-tasks", /두 번째 레이스/);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);
