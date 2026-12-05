@@ -2,7 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { chromium } from "playwright";
+import { injectFailure } from "./lib/failure.mjs";
+import { APPS_SCRIPT_ORIGIN, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+
+/* 잠금 화면은 GSI 스텁이 필요하고(테스트 origin 은 OAuth 허용 목록에 없다), Apps Script 는 부르지
+   않는 것이 이 테스트의 전제다. 두 목 모두 공용 헬퍼가 건다 — 손으로 적던 라우트는 Round 58 에
+   사라졌다. */
+async function mockLockedPage(page) {
+  await mockOfficeRoutes(page, { appsScript: false });
+  await injectFailure(page, APPS_SCRIPT_ORIGIN, { abort: "failed" });
+}
 
 test("locked first load renders without uncaught browser errors on desktop and mobile", async () => {
   const { server, url } = await startStatusServer();
@@ -10,12 +20,10 @@ test("locked first load renders without uncaught browser errors on desktop and m
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
       const context = await browser.newContext({ viewport, serviceWorkers: "block" });
-      /* 테스트 origin은 Google OAuth 허용 목록에 없어 GSI 스크립트가 403과 경고를 남긴다.
-         검증 대상은 우리 앱이므로 로그인 스크립트는 빈 스텁으로 대체한다. */
-      await context.route("https://accounts.google.com/**", route => route.fulfill({
-        status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-      }));
       const page = await context.newPage();
+      /* 테스트 origin은 Google OAuth 허용 목록에 없어 GSI 스크립트가 403과 경고를 남긴다.
+         검증 대상은 우리 앱이므로 로그인 스크립트는 공용 목(GSI 스텁)으로 대체한다. */
+      await mockLockedPage(page);
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -51,10 +59,7 @@ test("legacy password migrates to tab session and plaintext status cache is remo
       localStorage.setItem("jabis-office-status-v3", JSON.stringify({ privateNote: "must-not-persist" }));
     });
     const page = await context.newPage();
-    await page.route("https://script.google.com/**", route => route.abort());
-    await page.route("https://accounts.google.com/**", route => route.fulfill({
-      status: 200, contentType: "text/javascript; charset=utf-8", body: "/* gsi stubbed */"
-    }));
+    await mockLockedPage(page);
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => sessionStorage.getItem("jabis-office-pass") === "legacy-test-password");
     const storage = await page.evaluate(() => ({

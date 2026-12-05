@@ -26,6 +26,11 @@
    — 원인은 제품이 아니라 목 서버다. 그래서 `startStatusServer` 는 서버를 열기 전에 캐시 목록의
    모든 확장자가 MIME 표에 있는지 확인하고, 없으면 **그 확장자를 이름으로 대며 던진다**
    (조용한 octet-stream 낙하 금지). 표를 넓히는 곳도 이 파일 한 곳이다.
+
+   Round 58 — 캐시 목록 파서가 `var ASSETS = [...]` 문자 그대로에 의존하지 않는다. `const`·`let`,
+   분할 선언(`const CORE = [...]; const ASSETS = [...CORE, "./app.js"]`), 뒤에 덧붙이는 모양
+   (`ASSETS = ASSETS.concat([...])`·`ASSETS.push([...])`)을 읽고, 주석 속 따옴표는 자산으로
+   보지 않는다. `sw.js` 를 다듬었다고 목 서버가 못 뜽 화면 테스트가 전부 빨개지는 일을 막는다.
 */
 
 import { createServer } from "node:http";
@@ -67,13 +72,121 @@ export const MIME = Object.freeze({
   ".pdf": "application/pdf"
 });
 
-/* `sw.js` 의 `var ASSETS = [...]` 목록 — 캐시하는 자산의 정본. */
+/* `sw.js` 의 캐시 목록 — `ASSETS` 의 정본. 선언 키워드(`var`·`let`·`const`)와 배열을 나눠 쓰는
+   짜임새를 견딘다(Round 58).
+
+   Round 57 까지는 `/var\s+ASSETS\s*=\s*\[([\s\S]*?)\];/` 한 정규식이었다. `sw.js` 를 `const ASSETS`
+   로 바꾸거나 배열을 둘로 나누면(`const CORE = [...]; const ASSETS = [...CORE, "./app.js"]`)
+   목록을 못 읽어 **테스트 서버가 뜨지 않는다** — 제품이 멀쩡한데 화면 테스트만 전부 빨개진다.
+
+   이제는 작은 해석기다. 선언된 배열 상수를 모아 두고, `ASSETS` 에 대입되는 식에서 문자열을
+   뽑으면서 `...다른배열` 은 그 상수로 펼친다. `ASSETS = ASSETS.concat([...])`·`ASSETS.push([...])`
+   처럼 뒤에서 덧붙이는 모양도 같은 목록으로 본다. 주석은 먼저 지운다(주석 속 따옴표 문자열이
+   자산으로 새지 않게).
+ */
 export function assetPaths(swSource) {
-  const block = String(swSource || "").match(/var\s+ASSETS\s*=\s*\[([\s\S]*?)\];/);
-  if (!block) {
-    throw new Error("status-server: sw.js 에서 `var ASSETS = [...];` 목록을 찾지 못했습니다 — 캐시 정본을 읽지 못하면 MIME 정합도 확인할 수 없습니다");
+  const source = stripComments(String(swSource || ""));
+  const arrays = arrayConstants(source);
+  const found = [];
+  const sites = [
+    ...source.matchAll(/\bASSETS\s*=(?!=)\s*/g),
+    ...source.matchAll(/\bASSETS\s*\.\s*(?:concat|push)\s*\(\s*/g)
+  ].sort((a, b) => a.index - b.index);
+  if (!sites.length) {
+    throw new Error(
+      "status-server: sw.js 에서 `ASSETS` 선언을 찾지 못했습니다 — 캐시 정본을 읽지 못하면 MIME 정합도 확인할 수 없습니다"
+    );
   }
-  return [...block[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  for (const site of sites) {
+    const start = site.index + site[0].length;
+    const literal = /\[/.test(source[start] || "") ? balancedArray(source, start) : null;
+    if (!literal) continue;
+    found.push(...expandArray(literal.body, arrays, 0));
+  }
+  if (!found.length) {
+    throw new Error(
+      "status-server: sw.js 의 `ASSETS` 에서 자산 경로를 하나도 읽지 못했습니다 — 목록이 비었거나 배열이 아닙니다"
+    );
+  }
+  return [...new Set(found)];
+}
+
+/* 블록·줄 주석 제거 — 따옴표 안의 `//`(URL)는 건드리지 않는다. */
+function stripComments(source) {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      out += ch;
+      if (ch === "\\") { out += source[i + 1] || ""; i += 1; continue; }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") { quote = ch; out += ch; continue; }
+    if (ch === "/" && source[i + 1] === "/") {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      out += "\n";
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "*") {
+      i += 2;
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) i += 1;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/* `[` 위치에서 시작하는 배열 리터럴의 본문과 끝 위치 — 중괄호·따옴표를 세며 맞춘다. */
+function balancedArray(source, start) {
+  if (source[start] !== "[") return null;
+  let depth = 0;
+  let quote = "";
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === "\\") { i += 1; continue; }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") { quote = ch; continue; }
+    if (ch === "[") depth += 1;
+    else if (ch === "]") {
+      depth -= 1;
+      if (depth === 0) return { body: source.slice(start + 1, i), end: i };
+    }
+  }
+  return null;
+}
+
+/* `const NAME = [...]` 로 선언된 배열 상수 — 펼치기(`...NAME`)의 대상. */
+function arrayConstants(source) {
+  const table = new Map();
+  for (const match of source.matchAll(/(?:^|[^.\w$])(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?=\[)/g)) {
+    const start = match.index + match[0].length;
+    const literal = balancedArray(source, start);
+    if (literal && !table.has(match[1])) table.set(match[1], literal.body);
+  }
+  return table;
+}
+
+/* 배열 본문 → 문자열 목록. `...이름` 은 그 상수로 펼친다(깊이 제한으로 순환 선언에서 멈춘다). */
+function expandArray(body, arrays, depth) {
+  const out = [];
+  const tokens = body.match(/\.\.\.[A-Za-z_$][\w$]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g) || [];
+  for (const token of tokens) {
+    if (token.startsWith("...")) {
+      const name = token.slice(3);
+      const nested = arrays.get(name);
+      if (nested !== undefined && depth < 4) out.push(...expandArray(nested, arrays, depth + 1));
+      continue;
+    }
+    out.push(token.slice(1, -1));
+  }
+  return out;
 }
 
 /* 자산 목록의 확장자(쿼리·해시 제거, 디렉터리 항목 제외). */

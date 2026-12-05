@@ -58,6 +58,12 @@
 
    이 변경은 동작을 새로 만들지 않는다 — `unlocked-e2e.test.mjs` 가 200줄 넘게 손으로 적던
    같은 계약을 한 곳으로 올린 것이다.
+
+   Round 58 — 남은 손수 라우트(Apps Script 목·경품 응답)를 옵션으로 흡수하고, `tasks` 를
+   **비동기 함수**로도 받는다(`tasks: async (ctx) => …`). 늦게 도착하는 목록·응답을 테스트가
+   직접 만들 수 있어, `stability-h3-m5-m6` 처럼 라우트를 손으로 걸던 곳이 관축(`control`)만 쓰게 된다.
+   실패 주입은 이 파일이 아니라 `tests/lib/failure.mjs` 의 `injectFailure` 가 맡는다(목은 정상 응답,
+   실패는 그 뒤에 덧입힌다 — 겹칠 때 나중에 건 규칙이 이긴다).
 */
 
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
@@ -448,7 +454,8 @@ export async function mockOfficeRoutes(page, options = {}) {
 
     const pass = options.pass === undefined ? options.statusKey ?? "" : options.pass;
     const authorized = !pass || (method === "POST" ? body.pw === pass : url.searchParams.get("pw") === pass);
-    let tasks = resolve(options.tasks === undefined ? [] : options.tasks, ctx);
+    /* Round 58 — `tasks` 가 함수면 비동기일 수 있다(늦게 오는 응답을 테스트가 직접 만든다). */
+    let tasks = await resolve(options.tasks === undefined ? [] : options.tasks, ctx);
     if (!Array.isArray(tasks)) tasks = [];
     const isList = method !== "POST" || body.action === "list" || body.action === "tasks";
     /* Round 57 — Apps Script 읽기 계약(POST `action:"list"` 도입 전·후)을 옵션 하나로 흡수한다. */

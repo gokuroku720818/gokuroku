@@ -1,5 +1,6 @@
 import test from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, httpReply, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { injectFailure } from "./lib/failure.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -257,7 +258,7 @@ const TEST_PASS = "round40-pass";
 
 const encryptedStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
-async function routeOffice(page, handlers) {
+async function routeOffice(page, scenario = {}) {
   await page.route("**/data/status.enc.json*", (route) => route.fulfill({
     status: 200, contentType: "application/json; charset=utf-8",
     body: JSON.stringify(encryptedStatus(TEST_PASS, { agent: { state: "가동 중" }, updatedAt: "2026-12-05 08:10:00" }))
@@ -266,11 +267,8 @@ async function routeOffice(page, handlers) {
     statusKey: TEST_PASS,
     newsAnalyses: { ok: true, items: [] },
     fallback: { ok: true, items: [] },
-    handlers: {
-      "/api/office/news-analyses": handlers.analyses
-        ? (ctx) => handlers.analyses(ctx.route, { "access-control-allow-origin": "*" })
-        : { ok: true, items: [] }
-    }
+    /* Round 58 — 작업함 읽기 시나리오도 라우트를 손으로 걸지 않고 목 옵션으로 넘긴다. */
+    appsScript: scenario.appsScript
   });
 }
 
@@ -295,24 +293,17 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
   page.on("console", (message) => {
     if (message.type() === "error" && !/status of 429/.test(message.text())) errors.push(message.text());
   });
-  const state = { analyses: 0 };
   try {
-    await routeOffice(page, {
-      analyses: async (route, cors) => {
-        state.analyses += 1;
-        await new Promise((resolve) => setTimeout(resolve, 350));
-        await route.fulfill({ status: 429, contentType: "application/json; charset=utf-8", headers: cors,
-          body: JSON.stringify({ ok: false, error: "throttled" }) });
-      }
+    /* Round 58 — 반복되던 실패 주입 네 줄은 공용 헬퍼 하나다(429 + 느린 응답). */
+    await routeOffice(page, {});
+    const analysesFailure = await injectFailure(page, "/api/office/news-analyses", {
+      status: 429, body: { ok: false, error: "throttled" }, delayMs: 350
     });
-    await page.route("https://script.google.com/**", (route) => route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: [] }) }));
 
     await unlock(page, url);
     await page.click('[data-screen="news"]');
     await page.waitForSelector("#news-backoff:not([hidden]) .news-backoff-retry", { timeout: 15000 });
-    const before = state.analyses;
+    const before = analysesFailure.seen();
 
     await page.click("#news-backoff [data-news-retry]");
     /* 진행 중에는 안내와 버튼이 남되 비활성 `재시도 중…` 이다(Round 41) — 예전에는 안내가
@@ -320,10 +311,10 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
     await page.waitForFunction(() => window.__office.news().retrying === true, null, { timeout: 3000 });
     await page.waitForSelector("#news-backoff [data-news-retry][disabled]", { timeout: 3000 });
     await expectText(page, "#news-backoff [data-news-retry]", /재시도 중/);
-    const busyReads = state.analyses;
+    const busyReads = analysesFailure.seen();
     await page.evaluate(() => document.querySelector("#news-backoff [data-news-retry]").click());
     await page.waitForTimeout(200);
-    assert.equal(state.analyses, busyReads, "진행 중 버튼이 요청을 하나 더 냈습니다");
+    assert.equal(analysesFailure.seen(), busyReads, "진행 중 버튼이 요청을 하나 더 냈습니다");
 
     /* 실패하면 같은 규칙으로 다시 물러나고, 버튼은 최소 간격 동안 비활성이다.
        Round 40 은 진행 중(busy)에 안내가 사라졌지만, Round 41 부터는 busy 도 비활성 버튼으로
@@ -333,10 +324,10 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
     const guard = await page.evaluate(() => window.__office.news());
     assert.ok(guard.retryGuardMs > 0, "가드 남은 시간이 없습니다");
     await expectText(page, "#news-backoff [data-news-retry]", /잠시 후 다시/);
-    const after = state.analyses;
+    const after = analysesFailure.seen();
     await page.evaluate(() => document.querySelector("#news-backoff [data-news-retry]").click());
     await page.waitForTimeout(700);
-    assert.equal(state.analyses, after, "비활성 버튼이 요청을 냈습니다");
+    assert.equal(analysesFailure.seen(), after, "비활성 버튼이 요청을 냈습니다");
     assert.ok(after > before, "첫 수동 재시도가 요청을 내지 않았습니다");
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -361,20 +352,21 @@ test("모바일 — 작업함 패널에도 watch 지연 안내가 뜨고, 재시
   });
   const state = { tasks: 0 };
   try {
-    await routeOffice(page, {});
-    await page.route("https://script.google.com/**", async (route) => {
-      state.tasks += 1;
-      const cors = { "access-control-allow-origin": "*" };
-      if (state.tasks === 1) {
-        return route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: cors,
-          body: JSON.stringify({ ok: true, tasks: [{
-            Id: "7", Status: "pending", Room: "news-analysis",
-            Task: "[뉴스분석] period=1w 기간=1주일 2026-12-01~2026-12-05",
-            CreatedAt: "2026-12-05 07:50:00"
-          }] }) });
+    /* 첫 작업함 읽기는 취소 접수 행을 돌려주고, 그 뒤는 429 — 손으로 걸던 Apps Script 목을 옵션으로 옮겼다. */
+    await routeOffice(page, {
+      appsScript: () => {
+        state.tasks += 1;
+        if (state.tasks === 1) {
+          return {
+            ok: true, read_via: "post", tasks: [{
+              Id: "7", Status: "pending", Room: "news-analysis",
+              Task: "[뉴스분석] period=1w 기간=1주일 2026-12-01~2026-12-05",
+              CreatedAt: "2026-12-05 07:50:00"
+            }]
+          };
+        }
+        return httpReply({ ok: false, error: "throttled" }, { status: 429 });
       }
-      return route.fulfill({ status: 429, contentType: "application/json; charset=utf-8", headers: cors,
-        body: JSON.stringify({ ok: false, error: "throttled" }) });
     });
 
     /* 취소를 접수한 뉴스 행 — watch(작업함 폴링) 일정이 서는 조건. */

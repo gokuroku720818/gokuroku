@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
+import { injectFailure } from "./lib/failure.mjs";
 import { MOBILE_VIEWPORT, openOffice, startStaticServer } from "./lib/office-page.mjs";
 
 /* Round 41 (이어서) — 서버 `/api/office/status` 의 `pin_required` 는 이제 "세션 **또는** PIN 이
@@ -55,8 +56,8 @@ async function routeStatus(page, payload) {
     status: () => payload,
     fallback: httpReply({ ok: false, error: "not_found" }, { status: 404 })
   });
-  await page.route("**/data/status.enc.json*", (route) => route.fulfill({
-    status: 404, contentType: "application/json; charset=utf-8", body: "{}" }));
+  /* 현황 파일이 없는 배포 — 포트를 모르는 origin 이라 경로 끝으로 잡는다(Round 58). */
+  await injectFailure(page, "**/data/status.enc.json", { status: 404, body: {} });
 }
 
 async function signIn(page, url) {
