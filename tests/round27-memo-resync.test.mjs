@@ -7,7 +7,7 @@
    4. 안내 줄을 누르면 지금 다시 동기화를 시도한다.
 */
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
 
@@ -90,13 +90,10 @@ async function mockRoutes(page, options = {}) {
       "/api/office/open-memos": ({ method, body }) => {
         if (method === "POST") {
           if (server.state.authWrite) {
-            return { httpStatus: 401, body: { ok: false, error: "pin_required", message: "오피스 세션이 필요합니다." } };
+            return httpReply({ ok: false, error: "pin_required", message: "오피스 세션이 필요합니다." }, { status: 401 });
           }
           if (server.state.failWrite) {
-            return {
-              httpStatus: 503,
-              body: { ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }
-            };
+            return httpReply({ ok: false, error: "state_write_unavailable", message: "서버 저장이 설정되지 않았습니다." }, { status: 503 });
           }
           return server.apply(body);
         }

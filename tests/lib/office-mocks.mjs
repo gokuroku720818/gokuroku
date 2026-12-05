@@ -36,7 +36,6 @@
    `office` 를 넘기면 그 함수가 오피스 응답을 전부 맡는다(등록·GSI·Apps Script 는 공용).
 
    Round 56 — 봉투 판정·옵션 이름·경로 접미사 세 곳의 조용한 실수를 막는다.
-
    - **오타 옵션 키** — `openMemo`(→ `openMemos`)처럼 틀린 키는 지금까지 조용히 무시되고 그
      경로는 기본 응답을 받았다. 화면이 빈 목록을 보는 테스트가 "제품이 목록을 안 그린다"로
      오해된다. 이제 모르는 키는 던진다(쓸 수 있는 키를 함께 보여 준다).
@@ -46,6 +45,19 @@
    - **봉투 오독** — `contentType` 속성이 있으면 봉투로 보았다. 실제 payload 가 `contentType`
      을 가진 순간(예: 업로드 메타데이터) 응답이 payload 대신 `{ok:false}` 로 바뀌었다.
      이제 봉투는 `httpStatus`(정수)나 전용 심볼(`httpReply`)로만 표시한다.
+
+   Round 57 — 테스트 파일에 남아 있던 **Apps Script 읽기 계약**과 **카톡 프록시 네 갈래**를
+   옵션으로 흡수한다.
+
+   - Apps Script: `readViaPost` — `true`(POST `action:"list"` 로 읽기: `read_via:"post"`,
+     GET 은 `read_via` 만 붙임), `"broken"`(POST 목록을 `unknown_action` 으로 거절 — GET 폴백 확인),
+     `"flaky"`(첫 POST 목록만 회선 단절). 관축은 `control.gets`·`control.posts`·`control.flaky`.
+   - 카톡: `kakao: { messages, archiveMessages, outbox, limit, status, hasMore }` —
+     `/api/office/kakao/status|outbox|inbox|send` 를 계약대로 답한다. 관축은 `control.kakao`.
+     경로별로 다른 답이 필요하면 언제든 `handlers` 가 이긴다(가장 구체적인 규칙 우선).
+
+   이 변경은 동작을 새로 만들지 않는다 — `unlocked-e2e.test.mjs` 가 200줄 넘게 손으로 적던
+   같은 계약을 한 곳으로 올린 것이다.
 */
 
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
@@ -145,7 +157,7 @@ function isReplyEnvelope(value) {
 const ALLOWED_OPTIONS = new Set([
   "status", "ssalmeok", "events", "dashboard", "briefings", "automations", "openMemos",
   "newsAnalyses", "marketQuotes", "groupChat", "statusKey", "handlers", "fallback",
-  "tasks", "pass", "postId", "onPost", "appsScript", "office", "gsi"
+  "tasks", "pass", "postId", "onPost", "appsScript", "office", "gsi", "readViaPost", "kakao"
 ]);
 
 function assertKnownOptions(options) {
@@ -224,6 +236,90 @@ function readPostedBody(request) {
   }
 }
 
+/* 카톡 프록시 기본 답 — 경로만 알면 계약이 정해진다(`/api/office/kakao/*`). */
+const KAKAO_PATHS = [
+  "/api/office/kakao/status",
+  "/api/office/kakao/outbox",
+  "/api/office/kakao/inbox",
+  "/api/office/kakao/send"
+];
+
+function outboxCounts(items) {
+  const counts = { pending: 0, claimed: 0, delivered: 0, failed: 0 };
+  for (const item of items) {
+    const key = String((item && item.status) || "");
+    if (Object.prototype.hasOwnProperty.call(counts, key)) counts[key] += 1;
+  }
+  return counts;
+}
+
+/* 카톡 경로 하나의 응답 — 설정이 명시한 필드는 그대로 이긴다(픽스처가 계약이다). */
+function kakaoPayload(pathKey, ctx) {
+  const config = ctx.options.kakao || {};
+  const messages = Array.isArray(config.messages) ? config.messages : [];
+  const outbox = Array.isArray(config.outbox) ? config.outbox : [];
+  const { url, body } = ctx;
+  if (pathKey === "/api/office/kakao/status") {
+    return {
+      ok: true,
+      inbound_count: messages.length,
+      max_inbound: 200,
+      outbox_counts: outboxCounts(outbox),
+      known_rooms: [...new Set(messages.map((item) => item && item.room).filter(Boolean))],
+      allowed_rooms: [],
+      max_msg_chars: 4000,
+      ...(config.status || {})
+    };
+  }
+  if (pathKey === "/api/office/kakao/outbox") {
+    const room = url.searchParams.get("room") || "";
+    const status = url.searchParams.get("status") || "";
+    let list = outbox;
+    if (room) list = list.filter((item) => item.room === room);
+    if (status) list = list.filter((item) => item.status === status);
+    return {
+      ok: true,
+      room: room || null,
+      count: list.length,
+      limit: config.outboxLimit === undefined ? 100 : Number(config.outboxLimit),
+      counts: outboxCounts(outbox),
+      items: list
+    };
+  }
+  if (pathKey === "/api/office/kakao/inbox") {
+    const room = url.searchParams.get("room") || "";
+    const before = Number(url.searchParams.get("before") || 0);
+    /* `before` 가 있으면 지난 날 아카이브에서 이어 읽는 페이지다. */
+    const source = before ? (Array.isArray(config.archiveMessages) ? config.archiveMessages : []) : messages;
+    const list = source.filter(
+      (item) => (!room || item.room === room) && (!before || Number(item.received_ms || 0) < before)
+    );
+    const hasMore = before
+      ? Boolean(config.hasMoreArchive)
+      : typeof config.hasMore === "function"
+        ? Boolean(config.hasMore(room))
+        : Boolean(config.hasMore);
+    return {
+      ok: true,
+      room: room || null,
+      count: list.length,
+      limit: config.limit === undefined ? 300 : Number(config.limit),
+      has_more: hasMore,
+      source: "memory+archive",
+      messages: list
+    };
+  }
+  /* send — 예약 응답. 자동 발송이 아니라 큐에 넣었다는 계약이다. */
+  if (typeof config.send === "function") return config.send(ctx);
+  return {
+    ok: true,
+    id: config.sendId === undefined ? "kb_e2e_1" : config.sendId,
+    status: "pending",
+    room: body && body.room,
+    created_at: new Date().toISOString()
+  };
+}
+
 /* 페이지에 오피스 API·Apps Script·GSI 목을 한 번에 건다.
  *
  * options
@@ -233,12 +329,18 @@ function readPostedBody(request) {
  * - handlers : `{ "/api/office/...": (ctx) => 응답 }` — 경로별 맞춤. 경로는 endsWith 로 맞춘다
  * - fallback : 위에 없는 오피스 경로의 응답(기본 `{ok:false,error:"not_found"}` 200)
  * - tasks / pass / postId / onPost / appsScript : Apps Script 목
+ * - readViaPost : Apps Script 읽기 계약 — true(POST `action:"list"`), "broken"(POST 목록 거절),
+ *   "flaky"(첫 POST 목록만 회선 단절). GET 은 `read_via:"post"` 로 배포 상태를 알린다
+ * - kakao : `{ messages, archiveMessages, outbox, limit, status, hasMore }` — `/api/office/kakao/*`
+ *   네 경로(상태·발신 이력·수신함·보내기)를 계약대로 답한다. `handlers` 가 있으면 그쪽이 이긴다
  * - office : 오피스 경로 판정을 통째로 직접 하는 함수(ctx). 넘기면 위 표는 쓰지 않는다
  * - gsi : false 면 GSI 스텁을 걸지 않는다
  *
  * 모르는 옵션 키는 던진다(Round 56) — 오타를 조용히 무시하면 그 경로만 기본 응답을 받는다.
  *
- * 돌려주는 값: `{ calls, posts, options }` — calls 는 오피스 호출 기록, posts 는 Apps Script POST 본문.
+ * 돌려주는 값: `{ calls, posts, postCalls, gets, kakao, flaky, options }` — calls 는 오피스 호출 기록,
+ * posts 는 Apps Script POST 본문(기존 계약), postCalls 는 `{url, body}`, gets 는 Apps Script GET,
+ * kakao 는 `/api/office/kakao/*` 호출(오버라이드로 처리된 요청도 포함), flaky 는 주입한 회선 단절 수.
  */
 export async function mockOfficeRoutes(page, options = {}) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
@@ -246,9 +348,18 @@ export async function mockOfficeRoutes(page, options = {}) {
   }
   assertKnownOptions(options);
   assertHandlerKeys(options.handlers);
+  if (options.kakao !== undefined && (!options.kakao || typeof options.kakao !== "object" || Array.isArray(options.kakao))) {
+    throw new TypeError("mockOfficeRoutes: kakao 는 { messages, archiveMessages, outbox, limit, status, hasMore } 객체여야 합니다");
+  }
+  if (options.readViaPost !== undefined && ![true, false, "broken", "flaky"].includes(options.readViaPost)) {
+    throw new TypeError(`mockOfficeRoutes: readViaPost 는 true·false·"broken"·"flaky" 중 하나여야 합니다 (받은 값: ${JSON.stringify(options.readViaPost)})`);
+  }
   const calls = [];
   const posts = [];
-  const control = { calls, posts, options };
+  const postCalls = [];
+  const gets = [];
+  const kakao = [];
+  const control = { calls, posts, postCalls, gets, kakao, flaky: 0, options };
 
   await page.route(`${OFFICE_API_ORIGIN}/**`, async (route) => {
     const request = route.request();
@@ -258,6 +369,10 @@ export async function mockOfficeRoutes(page, options = {}) {
     const body = method === "POST" ? readPostedBody(request) : {};
     const ctx = { route, request, url, pathname, method, body, control, options };
     calls.push({ method, pathname, at: Date.now() });
+    if (pathname.startsWith("/api/office/kakao/")) {
+      /* 카톡 프록시 관축 — "이 화면이 자동 발송을 하지 않았나"를 로그 하나로 본다. */
+      kakao.push(method === "POST" ? { url: request.url(), method, body } : { url: request.url(), method });
+    }
 
     if (options.office) {
       await options.office(ctx);
@@ -283,6 +398,14 @@ export async function mockOfficeRoutes(page, options = {}) {
       return;
     }
 
+    if (options.kakao !== undefined) {
+      const kakaoKey = pickPathKey(pathname, KAKAO_PATHS);
+      if (kakaoKey) {
+        await fulfill(route, replyOf(kakaoPayload(kakaoKey, ctx), ctx));
+        return;
+      }
+    }
+
     await fulfill(
       route,
       replyOf(options.fallback === undefined ? { ok: false, error: "not_found" } : options.fallback, ctx)
@@ -298,6 +421,7 @@ export async function mockOfficeRoutes(page, options = {}) {
     if (method === "POST") {
       body = readPostedBody(request);
       posts.push(body);
+      postCalls.push({ url: request.url(), body });
       if (options.onPost) options.onPost(body, { request, url });
     }
     const ctx = { route, request, url, pathname: url.pathname, method, body, control, options };
@@ -327,11 +451,28 @@ export async function mockOfficeRoutes(page, options = {}) {
     let tasks = resolve(options.tasks === undefined ? [] : options.tasks, ctx);
     if (!Array.isArray(tasks)) tasks = [];
     const isList = method !== "POST" || body.action === "list" || body.action === "tasks";
-    const payload = authorized
-      ? isList
-        ? { ok: true, tasks }
-        : { ok: true, id: options.postId === undefined ? 1 : options.postId }
-      : { ok: false, error: "unauthorized" };
+    /* Round 57 — Apps Script 읽기 계약(POST `action:"list"` 도입 전·후)을 옵션 하나로 흡수한다. */
+    const readMode = options.readViaPost || false;
+    if (method !== "POST") gets.push({ url: request.url() });
+    let payload;
+    if (method === "POST" && isList && readMode) {
+      if (readMode === "broken") {
+        payload = { ok: false, error: "unknown_action" };
+      } else if (readMode === "flaky" && control.flaky === 0) {
+        /* 첫 POST 읽기만 회선 단절로 끊는다 — 서버가 POST 를 모르는 것과 구분해야 한다. */
+        control.flaky += 1;
+        await route.abort("failed");
+        return;
+      } else {
+        payload = authorized ? { ok: true, tasks, read_via: "post" } : { ok: false, error: "unauthorized" };
+      }
+    } else if (authorized) {
+      payload = isList
+        ? { ok: true, tasks, ...(readMode ? { read_via: "post" } : {}) }
+        : { ok: true, id: options.postId === undefined ? 1 : options.postId };
+    } else {
+      payload = { ok: false, error: "unauthorized" };
+    }
     const callback = url.searchParams.get("callback");
     await route.fulfill({
       status: 200,

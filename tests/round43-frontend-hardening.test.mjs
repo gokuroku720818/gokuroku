@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusBody, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
@@ -171,9 +171,9 @@ test("readTombstoneSpill 은 봉투를 한 번만 읽는다", () => {
 async function stubBrain(page, { ssalmeokStatus = 200, appsScript } = {}) {
   return mockOfficeRoutes(page, {
     statusKey: TEST_PASS,
-    ssalmeok: ssalmeokStatus === 200 ? SSALMEOK : { httpStatus: ssalmeokStatus, body: { ok: false, error: "state_read_failed" } },
+    ssalmeok: ssalmeokStatus === 200 ? SSALMEOK : httpReply({ ok: false, error: "state_read_failed" }, { status: ssalmeokStatus }),
     events: EVENTS,
-    fallback: { httpStatus: 404, body: { ok: false, error: "not_found" } },
+    fallback: httpReply({ ok: false, error: "not_found" }, { status: 404 }),
     appsScript: appsScript || (() => ({ ok: true, tasks: [] }))
   });
 }

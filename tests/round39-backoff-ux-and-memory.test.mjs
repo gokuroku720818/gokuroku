@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -217,7 +217,7 @@ test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주
         "/api/office/news-analyses": () => {
           state.analyses += 1;
           return state.fail429
-            ? { httpStatus: 429, body: { ok: false, error: "throttled" } }
+            ? httpReply({ ok: false, error: "throttled" }, { status: 429 })
             : { ok: true, items: [], updated_at: "2026-12-05 07:40:00" };
         }
       },

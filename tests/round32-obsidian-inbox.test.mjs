@@ -1,5 +1,5 @@
 import test from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
@@ -95,7 +95,7 @@ async function openDashboard(browser, url, dashboardBody) {
   await mockOfficeRoutes(page, {
     status: { ok: true, pin_required: false, pin_valid: true },
     dashboard: () => dashboardBody && dashboardBody.__status
-      ? { httpStatus: dashboardBody.__status, body: {} }
+      ? httpReply({}, { status: dashboardBody.__status })
       : dashboardBody,
     appsScript: () => ({ ok: false, error: "unauthorized" })
   });

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
-import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 
 import { readFile } from "node:fs/promises";
 
@@ -76,7 +76,7 @@ async function openDashboard(browser, url, { postStatus = 500, failSecondGet = f
           events.post += 1;
           await new Promise(resolve => setTimeout(resolve, 1500));   // 저장이 떠 있는 동안 목록 응답이 먼저 도착
           if (postStatus !== 200) {
-            return { httpStatus: postStatus, body: { ok: false, error: "state_write_unavailable" } };
+            return httpReply({ ok: false, error: "state_write_unavailable" }, { status: postStatus });
           }
           const savedTitle = (body.memo && body.memo.title) || "새로 적은 메모";
           return {
@@ -86,7 +86,7 @@ async function openDashboard(browser, url, { postStatus = 500, failSecondGet = f
         }
         events.get += 1;
         const fail = failSecondGet && events.get >= 2;
-        return fail ? { httpStatus: 500, body: {} } : BASE_MEMOS;
+        return fail ? httpReply({}, { status: 500 }) : BASE_MEMOS;
       }
     },
     appsScript: () => ({ ok: false, error: "unauthorized" })
