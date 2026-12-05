@@ -64,9 +64,16 @@
    직접 만들 수 있어, `stability-h3-m5-m6` 처럼 라우트를 손으로 걸던 곳이 관축(`control`)만 쓰게 된다.
    실패 주입은 이 파일이 아니라 `tests/lib/failure.mjs` 의 `injectFailure` 가 맡는다(목은 정상 응답,
    실패는 그 뒤에 덧입힌다 — 겹칠 때 나중에 건 규칙이 이긴다).
+
+   Round 59 — 라우트 처리 한 벌을 `settleRoute`(`tests/lib/page-gone.mjs`)로 감싼다. `tasks` 가 늦게
+   답하는 사이 테스트가 페이지를 닫으면 `route.fulfill` 이 "Target page … has been closed" 예외를
+   내는데, 그것은 제품 결함이 아니라 테스트가 만든 상태다. 닫힌 페이지의 응답 실패만 삼키고,
+   페이지가 살아 있는데 난 목 오류는 그대로 던진다.
 */
 
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
+
+import { settleRoute } from "./page-gone.mjs";
 
 export const STATUS_KDF_ITER = 150000;
 
@@ -367,7 +374,7 @@ export async function mockOfficeRoutes(page, options = {}) {
   const kakao = [];
   const control = { calls, posts, postCalls, gets, kakao, flaky: 0, options };
 
-  await page.route(`${OFFICE_API_ORIGIN}/**`, async (route) => {
+  await page.route(`${OFFICE_API_ORIGIN}/**`, (route) => settleRoute(route, async () => {
     const request = route.request();
     const url = new URL(request.url());
     const pathname = url.pathname;
@@ -416,10 +423,10 @@ export async function mockOfficeRoutes(page, options = {}) {
       route,
       replyOf(options.fallback === undefined ? { ok: false, error: "not_found" } : options.fallback, ctx)
     );
-  });
+  }));
 
   if (options.appsScript !== false) {
-    await page.route(`${APPS_SCRIPT_ORIGIN}/**`, async (route) => {
+    await page.route(`${APPS_SCRIPT_ORIGIN}/**`, (route) => settleRoute(route, async () => {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
@@ -487,16 +494,16 @@ export async function mockOfficeRoutes(page, options = {}) {
       headers: CORS,
       body: callback ? `${callback}(${JSON.stringify(payload)});` : JSON.stringify(payload)
     });
-    });
+    }));
   }
 
   if (options.gsi !== false) {
     await page.route(`${GSI_ORIGIN}/**`, (route) =>
-      route.fulfill({
+      settleRoute(route, () => route.fulfill({
         status: 200,
         contentType: "text/javascript; charset=utf-8",
         body: GSI_STUB
-      })
+      }))
     );
   }
 
