@@ -491,10 +491,10 @@ async function openContext(viewport = { width: 1280, height: 800 }, extraTasks =
 async function until(check, timeoutMs = 4000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    if (check()) return true;
+    if (await check()) return true;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  return check();
+  return await check();
 }
 
 async function unlockPage(page) {
@@ -506,9 +506,21 @@ async function unlockPage(page) {
   const locked = await page.evaluate(() => document.documentElement.classList.contains("locked"));
   if (locked) {
     await page.evaluate(() => {
-      sessionStorage.setItem("jabis-office-google-session", "e2e-google-token");
-      sessionStorage.setItem("jabis-office-pass", "google-session");
-      window.dispatchEvent(new Event("office-google-authenticated"));
+      /* 앱의 로그인 콜백 리스너가 아직 붙기 전(느린 첫 로드·CPU 경합)에 이벤트를 보내면
+         그 이벤트는 조용히 사라져 화면이 잠긴 채로 남는다 — 그러면 이후 모든 대기가
+         30초 타임아웃으로 끝나 '엉뚱한 곳에서 흔들리는' 플래이크가 된다(Round 46 원인 추적).
+         잠금이 풀릴 때까지 같은 이벤트를 다시 보낸다(핸들러는 멱등 — 세션을 다시 확인할 뿐). */
+      const fire = () => {
+        sessionStorage.setItem("jabis-office-google-session", "e2e-google-token");
+        sessionStorage.setItem("jabis-office-pass", "google-session");
+        window.dispatchEvent(new Event("office-google-authenticated"));
+      };
+      fire();
+      const timer = setInterval(() => {
+        if (!document.documentElement.classList.contains("locked")) { clearInterval(timer); return; }
+        fire();
+      }, 120);
+      setTimeout(() => clearInterval(timer), 15000);
     });
   }
   await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
@@ -1662,9 +1674,13 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-cancel');
     assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /요청 접수 · 분석 대기/);
 
-    /* ① 취소 접수 — 같은 기간은 '취소 중'으로 잠기고 확인 버튼이 생긴다 */
+    /* ① 취소 접수 — 같은 기간은 '취소 중'으로 잠기고 확인 버튼이 생긴다.
+       기다리는 신호는 **화면과 접수 기록**(버튼·시트로 나간 POST)이다. 토스트 문구는 3.2초 뒤
+       사라지고 다른 알림(중복 가드·부분 실패·재연결)에 덮이므로, 연타로 한 번 더 들어온 클릭이
+       '방금 같은 요청' 안내로 덮으면 30초 타임아웃이 났다(Round 46 원인 추적). */
     await page.click('#news-period-list details[data-period="1m"] .news-acc-cancel');
-    await page.waitForFunction(() => /취소 요청/.test(document.getElementById("toast")?.textContent || ""));
+    assert.ok(await until(() => posts.some(p => String(p.task || "").startsWith("[서브봇] TASK_CANCEL #640")), 8000),
+      "취소 접수가 시트로 나가지 않았습니다");
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
     assert.match(await page.textContent('#news-period-list details[data-period="1m"]'), /취소 요청됨/);
     assert.equal(await page.isDisabled('#news-period-btns [data-news-period="1m"]'), true,
@@ -1673,8 +1689,15 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     assert.equal(await page.locator('#news-period-list details[data-period="1m"] .news-acc-request').count(), 0,
       "취소 대기 중인데 같은 기간 재접수 버튼이 있습니다");
 
-    /* ② 12분 지연 흉내 — 저장된 취소 시각을 앞당기고 다시 열면 경과·지연을 알린다 */
-    await page.evaluate(() => {
+    /* ② 12분 지연 흉내 — 저장된 취소 시각을 앞당기고 다시 열면 경과·지연을 알린다.
+       저장은 POST 성공 콜백에서 동기적으로 이뤄지지만, 테스트가 먼저 읽으면 빈 봉투를
+       앞당겨 아무것도 바꾸지 못할 수 있다 — 항목이 생길 때까지 기다린다. */
+    assert.ok(await until(() => page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem("jabis-office-task-cancel-v1") || "{}");
+      const items = raw && raw.v === 2 ? raw.items : raw;
+      return Object.keys(items || {}).length > 0;
+    }).catch(() => false), 4000), "취소 요청이 기기에 저장되지 않았습니다");
+    const shifted = await page.evaluate(() => {
       /* Round 42 — 저장은 한 봉투({v:2, items, drops, spill})다. 값은 items 안에서 고친다. */
       const key = "jabis-office-task-cancel-v1";
       const raw = JSON.parse(localStorage.getItem(key) || "{}");
@@ -1682,7 +1705,9 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
       const items = envelope ? raw.items : raw;
       Object.keys(items).forEach(id => { items[id] = Number(items[id]) - 12 * 60 * 1000; });
       localStorage.setItem(key, JSON.stringify(envelope ? { ...raw, items: items } : items));
+      return Object.keys(items).length;
     });
+    assert.ok(shifted > 0, "앞당길 취소 기록이 없습니다");
     await page.reload({ waitUntil: "networkidle" });
     await page.click('[data-screen="news"]');
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
@@ -1690,14 +1715,17 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     assert.match(waitingText, /취소 요청됨 · 12분/);
     assert.match(waitingText, /워커 응답이 늦어지고 있어요/);
 
-    /* ③ 아직 pending 이면 확인 버튼은 '아직 반영 안 됨'을 사실대로 알린다 */
+    /* ③ 아직 pending 이면 확인 버튼은 '아직 반영 안 됨'을 사실대로 알린다.
+       확인 결과 문구는 두 갈래 중 하나이므로 '어느 쪽이든 떴다'를 기다린 뒤 내용을 본다. */
     await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
-    await page.waitForFunction(() => /아직 취소가 반영되지 않았어요/.test(document.getElementById("toast")?.textContent || ""));
+    await page.waitForFunction(() => /아직 취소가 반영되지 않았어요|취소가 반영됐어요/.test(document.getElementById("toast")?.textContent || ""));
+    assert.match(await page.textContent("#toast"), /아직 취소가 반영되지 않았어요/);
 
-    /* ④ 워커가 canceled 로 바꾸면 확인 한 번에 화면이 따라잡고 재접수를 연다 */
+    /* ④ 워커가 canceled 로 바꾸면 확인 한 번에 화면이 따라잡고 재접수를 연다.
+       기다리는 신호는 버튼이 아니라 **화면 상태**(재접수 버튼·'취소를 마쳤어요')이다. */
     pendingNews.Status = "canceled";
     await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
-    await page.waitForFunction(() => /취소가 반영됐어요/.test(document.getElementById("toast")?.textContent || ""));
+    await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-request');
     const doneText = await page.textContent('#news-period-list details[data-period="1m"]');
     assert.match(doneText, /취소를 마쳤어요/);
     assert.match(doneText, /분석 다시 요청/);
@@ -1710,7 +1738,9 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     assert.match(await page.textContent("#news-confirm-text"), /^1개월 뉴스 분석을 접수할까요\?$/);
     await page.click("#news-confirm-yes");
     await page.waitForFunction(() => document.getElementById("news-confirm").hidden === true);
-    await page.waitForFunction(() => /1개월/.test(document.getElementById("toast")?.textContent || ""));
+    /* 재접수도 토스트가 아니라 시트로 나간 POST 로 확인한다(토스트는 덮일 수 있는 신호). */
+    assert.ok(await until(() => posts.filter(p => p.room === "news-analysis").length === 1, 8000),
+      "재접수가 시트로 나가지 않았습니다");
     const newsPosts = posts.filter(p => p.room === "news-analysis");
     assert.equal(newsPosts.length, 1, "재접수가 중복 행을 만들었습니다");
     assert.match(newsPosts[0].task, /\[뉴스분석\] period=1m/);
