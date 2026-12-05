@@ -45,7 +45,8 @@ function makeEvents(initial) {
     /* 마감 연도 범위 — evDueDate 가 백엔드·검사기와 같은 1900~2100 을 본다(Round 41). */
     "var EV_DUE_YEAR_MIN = 1900, EV_DUE_YEAR_MAX = 2100;\n" +
     ["esc", "safeUrl", "shortWhen", "emptyStateHTML", "ymd", "evOwnerOf", "evStatusOf", "evRows", "evDueDate", "evDueRank", "evSort",
-      "evCount", "evOwnerCount", "evStatusCount", "evRowHTML", "eventsHTML", "evFiltersHTML", "evSummaryHTML"].map(extractFn).join("\n") +
+      "evCount", "evOwnerCount", "evStatusCount", "ssalFailKind", "ssalFailReason",
+      "evRowHTML", "eventsHTML", "evFiltersHTML", "evSummaryHTML"].map(extractFn).join("\n") +
     "\nreturn { state: evState, eventsHTML: eventsHTML, evRowHTML: evRowHTML, evOwnerOf: evOwnerOf, evStatusOf: evStatusOf," +
     " evRows: evRows, evSort: evSort, evFiltersHTML: evFiltersHTML, evSummaryHTML: evSummaryHTML };";
   return new Function(source)();
