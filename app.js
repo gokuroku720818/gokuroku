@@ -2114,6 +2114,17 @@
     if (!taskIdOk(id)) { pushToast("작업 번호가 올바르지 않아 취소하지 않았습니다"); return; }
     var endBusy = beginBusyButton(btn, "요청 중…", "✕ 취소");
     postTask("[서브봇] TASK_CANCEL #" + String(id).trim(), "ceo", function (ok, fail) {
+      /* 같은 취소를 1.5초 안에 두 번 눌렀다(연타, 또는 다시 그리기 사이 같은 클릭이 두 번 도달).
+         첫 요청은 이미 시트로 나갔으므로 '보내지 못했어요'는 거짓이다 — 접수된 것으로 알리고
+         같은 기억을 다시 찍어 15분 대기 창이 끊기지 않게 한다(Round 46). */
+      if (!ok && String(fail) === "duplicate") {
+        rememberCancelRequest(id);
+        saveCancelRequested();
+        renderPanel();
+        refreshTasksSoon();
+        pushToast("🛑 취소 요청을 이미 접수했어요 · 워커가 곧 취소합니다");
+        return;
+      }
       if (!ok) {
         endBusy();
         pushToast("❌ " + taskSendFailureText(fail, "취소 요청을 보내지 못했어요 ·"));

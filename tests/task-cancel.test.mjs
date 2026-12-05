@@ -54,3 +54,19 @@ test("한 번 누르면 확인만 하고, 두 번째 클릭에만 작업함에 �
   assert.match(cancel, /refreshTasksSoon\(\)/, "접수 뒤 작업함 다시 읽기(공통 헬퍼)");
   assert.doesNotMatch(cancel, /fetch\(/, "Apps Script 직접 쓰기 없음");
 });
+
+test("연타로 두 번 도달한 취소는 실패가 아니라 '이미 접수'로 알린다 (Round 46)", () => {
+  /* postTask 는 같은 (본문, 방)을 1.5초 안에 두 번 보내지 않는다(`duplicate`). 두 번째 클릭이
+     그 가드에 걸리면 첫 요청은 이미 시트로 나갔는데 화면은 "❌ 보내지 못했어요"를 띄웠다 —
+     성공한 취소를 실패로 오해하게 만들고, e2e 가 토스트 문구를 기다리다 깨지는 원인이었다. */
+  const cancel = bodyOf(app, "function cancelTask");
+  const duplicateAt = cancel.indexOf('String(fail) === "duplicate"');
+  const failureAt = cancel.indexOf("taskSendFailureText(fail");
+  assert.notEqual(duplicateAt, -1, "중복 가드를 실패로 알리면 성공한 취소가 실패로 보입니다");
+  assert.ok(duplicateAt < failureAt, "중복 분기가 일반 실패 안내보다 먼저입니다");
+  assert.match(cancel, /이미 접수했어요/, "이미 나간 취소는 그렇게 알립니다");
+  const duplicate = cancel.slice(duplicateAt, failureAt);
+  assert.match(duplicate, /rememberCancelRequest\(id\)/, "접수 기억을 다시 찍어 15분 창을 이어 갑니다");
+  assert.match(duplicate, /refreshTasksSoon\(\)/, "시트 상태를 다시 읽습니다");
+  assert.doesNotMatch(duplicate, /taskSendFailureText/, "중복은 실패 문구를 쓰지 않습니다");
+});
