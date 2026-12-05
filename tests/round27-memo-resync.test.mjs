@@ -197,8 +197,6 @@ async function openPage(options = {}) {
   return { context, page, errors, server };
 }
 
-const noteText = page => readText(page, "#dash-memo-note");
-
 async function addMemo(page, title, body) {
   await page.click("#dash-memo-add");
   await page.fill("#dash-memo-title", title);

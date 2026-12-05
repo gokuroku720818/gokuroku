@@ -47,10 +47,12 @@ test("모든 e2e 가 textContent 단일 읽기 대신 readText 를 쓴다", asyn
   assert.deepEqual(offenders, [], "단일 읽기는 경합에서 이전 값을 읽습니다. readText(page, selector, 기대값) 로 바꾸세요:\n" + offenders.join("\n"));
 });
 
-test("readText 는 기대값이 있으면 그 값까지 기다리고, 없으면 두 프레임 안정될 때까지 기다린다", async () => {
+test("readText 는 기대 패턴이 필수이고, 패턴 없는 읽기는 readTextSettled 로 사유와 함께만 쓴다", async () => {
   const lib = await readFile(new URL("./lib/stable-text.mjs", import.meta.url), "utf8");
   assert.match(lib, /export async function readText\(page, selector, pattern, options = \{\}\)/);
-  assert.match(lib, /if \(pattern !== undefined\) return waitText\(page, selector, pattern, options\)/);
+  assert.match(lib, /if \(pattern === undefined \|\| pattern === null \|\| pattern === ""\)/, "패턴 없이 부르면 던진다");
+  assert.match(lib, /export async function readTextSettled\(page, selector, why, options = \{\}\)/);
+  assert.match(lib, /if \(typeof why !== "string" \|\| !why\.trim\(\)\)/, "사유 없는 안정 읽기는 던진다");
   assert.match(lib, /requestAnimationFrame/);
   assert.match(lib, /now === last/, "그리기 중간 값을 읽지 않도록 같은 값이 두 번 나올 때까지 기다린다");
 });

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, readTextSettled } from "./lib/stable-text.mjs";
 
 /* Round 25 — 정확성: 행 고유 키(__k)와 뉴스 기간별 최신 선택의 시각 비교.
 
@@ -246,7 +246,7 @@ test("모바일 390×844 — 겹친 Id 행에서 누른 그 행이 열리고 복
     await page.click("#panel-body .task-row:has-text('겹친 Id 새 사본')");
     await page.waitForSelector("#task-modal.open");
     assert.match(await readText(page, "#tm-title", /겹친 Id 새 사본/), /겹친 Id 새 사본/);
-    assert.doesNotMatch(await readText(page, "#tm-result"), /옛 결과/);
+    assert.doesNotMatch(await readTextSettled(page, "#tm-result", "새 제목이 그려진 뒤 옛 결과가 안 남았는지 보는 부재 단언"), /옛 결과/);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.getElementById("task-modal").hidden === true);
 

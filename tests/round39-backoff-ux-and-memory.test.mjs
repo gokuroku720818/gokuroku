@@ -267,7 +267,7 @@ test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주
       const text = (box && box.textContent) || "";
       return /자동 재시도/.test(text) && /약 \d+분/.test(text);
     }, null, { timeout: 5000 });
-    const text = await readText(page, "#news-backoff");
+    const text = await readText(page, "#news-backoff", /자동 재시도/);
     assert.match(text, /자동 재시도/);
     assert.match(text, /약 \d+분/);
     const info = await page.evaluate(() => window.__office.news());

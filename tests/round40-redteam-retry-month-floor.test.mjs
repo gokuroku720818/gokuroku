@@ -399,7 +399,7 @@ test("모바일 — 작업함 패널에도 watch 지연 안내가 뜨고, 재시
     await page.waitForFunction(() => window.__office.news().tasksBackoff === true, null, { timeout: 15000 });
     await page.click("#dash-tasks-btn");
     await page.waitForSelector("#tasks-backoff:not([hidden]) [data-news-retry]", { timeout: 8000 });
-    const text = await readText(page, "#tasks-backoff");
+    const text = await readText(page, "#tasks-backoff", /작업함 확인 지연/);
     assert.match(text, /작업함 확인 지연/);
 
     const reads = await page.evaluate(() => window.__office.news().tasksReads);

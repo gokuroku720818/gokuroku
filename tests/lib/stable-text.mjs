@@ -1,4 +1,4 @@
-/* 화면 값이 **안정될 때까지** 기다렸다가 읽는다 (Round 50).
+/* 화면 값이 **안정될 때까지** 기다렸다가 읽는다 (Round 50 · Round 53).
 
    Round 48~49 는 취소·거절·백오프 배지처럼 늦게 그려지는 라벨 몇 개를 `waitForFunction` 으로
    기다리도록 고쳤다. 대시보드 건수·토스트에는 같은 모양의 단일 읽기
@@ -9,6 +9,16 @@
    `waitText`     : 셀렉터의 textContent 가 패턴에 맞을 때까지 기다린 뒤 같은 값을 돌려준다.
    `waitTextEquals`: 정확히 같은 문자열이 될 때까지 기다린다(건수·배지).
    `waitTextGone` : 패턴이 사라질 때까지 기다린다(목록에서 빠지는 행).
+
+   Round 53 — "안정될 때까지"만으로는 **이미 안정된 옛 값**을 막지 못한다. 목록을 다시 그리기
+   전 화면은 이전 값으로도 안정적이므로, `readText(page, sel)` 는 두 프레임 같은 값을 읽고
+   기대 패턴과 어긋난 옛 값을 그대로 돌려줄 수 있었다. 이제 규칙은 둘로 나뉜다.
+
+   - `readText(page, sel, pattern)` — 기대 패턴 **필수**. 단언과 같은 식을 넘기면 "그 값이
+     나타날 때까지" 기다린 뒤 읽는다. 패턴 없이 부르면 던진다(옛 값으로 조용히 통과하지 않게).
+   - `readTextSettled(page, sel, why)` — 기대 패턴을 쓸 수 없는 자리(부재 단언·전후 비교·여러
+     값을 이어서 검사)만. 왜 기대값이 없는지 사유를 **글자로** 남기고, 두 프레임 안정된 뒤 읽는다.
+     사유가 없으면 던진다 — "그냥 읽기"가 다시 슬그머니 늘지 않게.
 
    반환값으로 단언하면 실패 메시지에 실제 값이 남고, 기다림은 `waitForFunction` 하나로 모인다. */
 
@@ -41,15 +51,27 @@ export async function waitTextEquals(page, selector, expected, options = {}) {
   return waitText(page, selector, new RegExp(`^${escapeRegExp(expected)}$`), options);
 }
 
-/* `page.textContent()` 한 번 읽기는 금지하고 이 함수만 쓴다 (Round 52).
-
-   기다림은 두 층이다.
-   - `pattern` 을 주면 그 글자가 나타날 때까지 기다린다(가장 정확 — 단언과 같은 식을 넘긴다).
-   - 주지 않으면 엘리먼트 글자가 **두 프레임 연속 같아질 때까지** 기다린다(그리기 중간 값을 읽지 않는다).
-   두 경우 모두 마지막 값은 `page.textContent` 로 한 번 더 읽어 돌려준다 — 반환값은 예전과 같은 문자열이다. */
+/* 기대 패턴이 있는 읽기 — e2e 의 기본. 패턴을 빠뜨리면 옛 값으로도 통과할 수 있으므로 던진다. */
 export async function readText(page, selector, pattern, options = {}) {
-  if (pattern !== undefined) return waitText(page, selector, pattern, options);
-  await page.waitForFunction(({ sel }) => Boolean(document.querySelector(sel)), { sel: selector }, { timeout: options.timeout || 8000 });
+  if (pattern === undefined || pattern === null || pattern === "") {
+    throw new Error(
+      `readText(${selector}) 에 기대 패턴이 없습니다 — 기다릴 값을 넘기거나, 기대값을 쓸 수 없는 ` +
+        `자리면 readTextSettled(page, selector, "사유") 를 쓰세요`
+    );
+  }
+  return waitText(page, selector, pattern, options);
+}
+
+/* 기대 패턴을 쓸 수 없는 읽기 — 왜 없는지를 사유로 남긴다(부재 단언·전후 비교·복합 검사). */
+export async function readTextSettled(page, selector, why, options = {}) {
+  if (typeof why !== "string" || !why.trim()) {
+    throw new Error(`readTextSettled(${selector}) 에 사유가 없습니다 — 기대값을 못 쓰는 이유를 적으세요`);
+  }
+  await page.waitForFunction(
+    ({ sel }) => Boolean(document.querySelector(sel)),
+    { sel: selector },
+    { timeout: options.timeout || 8000 }
+  );
   await page.evaluate(async (sel) => {
     const el = document.querySelector(sel);
     let last = el ? el.textContent || "" : null;

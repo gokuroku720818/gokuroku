@@ -1,6 +1,7 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readText, waitText } from "./lib/stable-text.mjs";
+import { readText, readTextSettled, waitText } from "./lib/stable-text.mjs";
+import { readKtInboxLimit } from "./lib/kt-limit.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -10,6 +11,9 @@ import { chromium } from "playwright";
 import { officeUrl } from "./lib/office-page.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+/* 카톡 목록 상한은 제품 코드(app.js)의 `KT_INBOX_LIMIT` 한 곳에서 파생한다 — 픽스처가 300 을
+   다시 적으면 제품 상한을 고칠 때 목 서버만 옛 값으로 남는다(Round 53). */
+const KT_INBOX_LIMIT = await readKtInboxLimit();
 const TEST_PASS = "test-e2e-pass";
 const KAKAO_NOW = Date.now();
 const KAKAO_MESSAGES = [
@@ -341,7 +345,7 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
           status: 200,
           contentType: "application/json; charset=utf-8",
           headers: { "access-control-allow-origin": "*" },
-          body: JSON.stringify({ ok: true, room: room || null, count: older.length, limit: 300, has_more: false, source: "memory+archive", messages: older })
+          body: JSON.stringify({ ok: true, room: room || null, count: older.length, limit: KT_INBOX_LIMIT, has_more: false, source: "memory+archive", messages: older })
         });
         return;
       }
@@ -350,7 +354,7 @@ async function setupMockRoutes(page, extraTasks = [], options = {}) {
         status: 200,
         contentType: "application/json; charset=utf-8",
         headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: 300, has_more: room === "친가", source: "memory+archive", messages: list })
+        body: JSON.stringify({ ok: true, room: room || null, count: list.length, limit: KT_INBOX_LIMIT, has_more: room === "친가", source: "memory+archive", messages: list })
       });
       return;
     }
@@ -941,7 +945,7 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     await unlockPage(page);
     await page.click("#tasks-btn");
     await page.waitForSelector("#panel-body [data-task='101']");
-    const first = await readText(page, "#tasks-foot");
+    const first = await readText(page, "#tasks-foot", /작업함 1건 · \d{2}:\d{2} 갱신$/);
     assert.match(first, /작업함 1건 · \d{2}:\d{2} 갱신$/);
 
     const failHandler = route => route.fulfill({
@@ -955,7 +959,7 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     await page.waitForTimeout(400);
     await page.click("#refresh-btn");
     await page.waitForFunction(() => /기준 · 연결 지연/.test(document.getElementById("tasks-foot").textContent), null, { timeout: 5000 });
-    const stalled = await readText(page, "#tasks-foot");
+    const stalled = await readText(page, "#tasks-foot", /기준 · 연결 지연/);
     assert.match(stalled, /작업함 1건 · \d{2}:\d{2} 기준 · 연결 지연$/);
     assert.match(await readText(page, "#panel-body .p-state", /작업함 연결 지연/), /작업함 연결 지연/);
 
@@ -979,11 +983,11 @@ test("작업함 담당 필터가 비었을 때 '작업 없음'이라고 잘못 �
     /* 픽스처에는 자비스 작업 1건뿐 — 릴레이 필터는 0건이다. */
     await page.click('#panel-body [data-task-filter="relay"]');
     await page.waitForSelector('#panel-body [data-task-filter="relay"].is-on');
-    const all = await readText(page, '#panel-body [data-task-filter="all"]');
+    const all = await readText(page, '#panel-body [data-task-filter="all"]', /1/);
     assert.match(all, /1/, "전체 건수는 그대로 보여야 합니다");
-    const relay = await readText(page, '#panel-body [data-task-filter="relay"]');
+    const relay = await readText(page, '#panel-body [data-task-filter="relay"]', /0/);
     assert.match(relay, /0/);
-    const body = await readText(page, "#panel-body");
+    const body = await readText(page, "#panel-body", /이 담당의 처리 중 작업은 없습니다/);
     assert.match(body, /이 담당의 처리 중 작업은 없습니다/, body.slice(0, 400));
     assert.match(body, /이 담당의 완료된 작업은 없습니다/);
     /* 진짜 작업이 없을 때(전체)의 문구는 그대로 남는다 */
@@ -1001,7 +1005,7 @@ test("대시보드 수동 새로고침은 실제 결과대로 알린다 — 실�
   try {
     await unlockPage(page);
     await page.waitForSelector("#dash-refresh-btn");
-    const before = await readText(page, "#dash-open-count");
+    const before = await readTextSettled(page, "#dash-open-count", "실패 전 기준값을 그대로 비교하려는 읽기 — 값 자체가 가변");
 
     /* 현황(status.enc.json)과 작업함(Apps Script)을 모두 실패시킨다. */
     const failStatus = route => route.fulfill({
@@ -1017,16 +1021,16 @@ test("대시보드 수동 새로고침은 실제 결과대로 알린다 — 실�
       () => /새로고침 일부 실패/.test(document.getElementById("live-log").textContent),
       null, { timeout: 8000 }
     );
-    const feed = await readText(page, "#live-log");
+    const feed = await readText(page, "#live-log", /새로고침 일부 실패/);
     assert.match(feed, /현황/);
     assert.match(feed, /작업함/);
 
     /* 거짓 성공 문구를 쓰지 않는다 */
-    const toast = await readText(page, "#toast");
+    const toast = await readTextSettled(page, "#toast", "거짓 성공 문구가 없는지 보는 부재 단언 — 기다릴 문구가 없다");
     assert.doesNotMatch(toast, /대시보드 · 작업함 · 시세를 갱신했습니다/, toast);
 
     /* 실패한 새로고침이 기존 KPI 값을 지우지 않는다(마지막 값 유지) */
-    assert.equal(await readText(page, "#dash-open-count"), before);
+    assert.equal(await readText(page, "#dash-open-count", before), before);
 
     /* 버튼은 다시 눌릴 수 있는 상태로 풀린다 */
     await page.waitForFunction(() => !document.getElementById("dash-refresh-btn").disabled, null, { timeout: 8000 });
@@ -1080,7 +1084,7 @@ test("POST 읽기가 실패하면 이번 세션은 예전 GET 경로로 돌아�
     assert.ok(seen.post.some(item => item.body.action === "list"), "먼저 POST 읽기를 시도합니다");
     assert.ok(seen.get.length > getsAfterUnlock, "실패하면 GET ?pw=로 폴백해야 합니다");
     await page.waitForSelector("#panel-body [data-task='101']");
-    assert.doesNotMatch(await readText(page, "#tasks-foot"), /연결 지연/);
+    assert.doesNotMatch(await readTextSettled(page, "#tasks-foot", "POST 폴백 뒤 연결 지연 문구가 없는지 보는 부재 단언"), /연결 지연/);
     /* POST 실패는 일부러 주입한 것이므로 콘솔 오류에서 제외한다. */
     assert.deepEqual(errors.filter(message => !/unknown_action|status of 500/.test(message)), []);
   } finally {
@@ -1098,7 +1102,7 @@ test("연결 설정에는 서버 주소만 있고 PIN 입력란은 없다 (Round
     await page.waitForSelector("#b-cfg-box:not([hidden]) #b-api-url");
     assert.equal(await page.locator("#b-pin").count(), 0, "폐기된 PIN 입력란이 남아 있습니다");
     assert.equal(await page.locator("button[data-pin-clear]").count(), 0);
-    const box = await readText(page, "#b-cfg-box");
+    const box = await readTextSettled(page, "#b-cfg-box", "폐기된 PIN 문구가 없는지 보는 부재 단언");
     assert.doesNotMatch(box, /PIN/);
     assert.deepEqual(errors, []);
   } finally {
@@ -1168,7 +1172,7 @@ test("💬 피클 대화 — 5개 전용 방이 기록·입력창을 분리하�
       await page.waitForSelector('#b-thread-wrap .gc-task-turn[data-task="401"]');
       assert.equal(await page.locator(".gc-subtab").count(), 5, "방은 5개여야 합니다");
       for (const [tab, name] of [["chat", "자비스"], ["uwon", "우현"], ["servant", "서브봇"], ["agents", "릴레이 채팅방"], ["obsidian", "옵시디언 검색방"]]) {
-        assert.match(await readText(page, `[data-gc-tab-btn="${tab}"]`), new RegExp(name), `${name} 방 버튼이 없습니다`);
+        assert.match(await readText(page, `[data-gc-tab-btn="${tab}"]`, new RegExp(name)), new RegExp(name), `${name} 방 버튼이 없습니다`);
       }
       /* 기본 방(자비스)에는 자비스 작업만 보인다 */
       assert.equal(await page.locator('#b-thread-wrap .gc-task-turn[data-task="401"]').count(), 1);
@@ -1712,7 +1716,7 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     await page.reload({ waitUntil: "networkidle" });
     await page.click('[data-screen="news"]');
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-check');
-    const waitingText = await readText(page, '#news-period-list details[data-period="1m"]');
+    const waitingText = await readText(page, '#news-period-list details[data-period="1m"]', /취소 요청됨 · 12분/);
     assert.match(waitingText, /취소 요청됨 · 12분/);
     assert.match(waitingText, /워커 응답이 늦어지고 있어요/);
 
@@ -1727,7 +1731,7 @@ test("📰 뉴스 취소 지연 — 취소 접수부터 시트 전이·같은 �
     pendingNews.Status = "canceled";
     await page.click('#news-period-list details[data-period="1m"] .news-acc-check');
     await page.waitForSelector('#news-period-list details[data-period="1m"] .news-acc-request');
-    const doneText = await readText(page, '#news-period-list details[data-period="1m"]');
+    const doneText = await readText(page, '#news-period-list details[data-period="1m"]', /취소를 마쳤어요/);
     assert.match(doneText, /취소를 마쳤어요/);
     assert.match(doneText, /분석 다시 요청/);
     assert.equal(await page.isDisabled('#news-period-btns [data-news-period="1m"]'), false,
@@ -2217,7 +2221,7 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
     assert.equal(await page.locator("#kt-rooms .kt-room").count(), 3, "복구 뒤에도 저장된 방 목록은 그대로여야 합니다");
     assert.equal(await page.locator("#kt-chip").evaluate(el => el.classList.contains("is-error")), false, "복구됐는데 오류색 배지가 남았습니다");
     assert.equal(await page.locator("#kt-wake").isVisible(), false, "복구 뒤 '깨우는 중'이 남았습니다");
-    assert.doesNotMatch(await readText(page, "#kt-queue"), /⚠/, "성공한 새로고침 뒤에 오류 문구가 남았습니다");
+    assert.doesNotMatch(await readTextSettled(page, "#kt-queue", "복구 뒤 오류 문구가 남았는지 보는 부재 단언"), /⚠/, "성공한 새로고침 뒤에 오류 문구가 남았습니다");
     assert.deepEqual(errors.filter(message => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_ABORTED|Failed to fetch/.test(message)), []);
   } finally {
     await context.close();
@@ -2258,7 +2262,7 @@ test("🔄 모바일 390×844 — 릴레이 4단계 파이프가 가로 스크�
     assert.equal(await page.locator("#gc-agent-pipe .gc-pipe-step").count(), 4);
     const pipeBox = await pipe.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
     assert.ok(pipeBox.sw <= pipeBox.cw + 1, `파이프 가로 넘침 ${pipeBox.sw - pipeBox.cw}px`);
-    const texts = (await readText(page, "#gc-agent-pipe")).replace(/\s+/g, "");
+    const texts = (await readTextSettled(page, "#gc-agent-pipe", "4단계 라벨을 공백 제거해 비교하려는 읽기 — 한 라벨로 기다릴 수 없다")).replace(/\s+/g, "");
     for (const label of ["1단계프롬프트변환", "2단계초안", "3단계팩트체크·실전팁", "4단계최종정리"]) {
       assert.ok(texts.includes(label), `${label} 가 모바일에 보이지 않습니다`);
     }
@@ -2318,7 +2322,7 @@ test("긴 제목·본문 속 '릴레이 4단계'에 속지 않고 바통 단계�
     );
 
     /* 접두사는 화면에서 걷어 내고, 긴 제목은 레이아웃을 밀지 않는다. */
-    const title = await readText(page, '.gc-relay-thread[data-task="214"] .gc-relay-user-bubble');
+    const title = await readText(page, '.gc-relay-thread[data-task="214"] .gc-relay-user-bubble', /광주 주말 나들이 코스 비교/);
     assert.ok(!title.includes("[릴레이 3단계"), "접두사가 제목에 남아 있습니다");
     assert.match(title, /광주 주말 나들이 코스 비교/);
     const thread = await page.locator('.gc-relay-thread[data-task="214"]').evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));

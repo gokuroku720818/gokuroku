@@ -255,12 +255,11 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
         box => /ssalmeok\.json/.test((document.getElementById(box) || {}).textContent || ""),
         id, { timeout: 8000 }
       );
-      const text = await readText(page, `#${id}`);
+      const text = await readText(page, `#${id}`, /불러오지 못했어요/);
       assert.match(text, /불러오지 못했어요/, `${id}`);
       assert.match(text, /서버 응답 오류|연결을 확인|Google 세션/, `${id} 가 실패 이유를 알리지 않습니다`);
     }
-    const note = await readText(page, "#dash-ssal-note");
-    assert.match(note, /ssalmeok\.json 을 불러오지 못했어요/);
+    const note = await readText(page, "#dash-ssal-note", /ssalmeok\.json 을 불러오지 못했어요/);
   });
 
   await withPage({ width: 390, height: 844 }, async (page, port) => {
@@ -270,11 +269,10 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
     await page.waitForFunction(() => /events\.json/.test((document.getElementById("dash-ssal-prizes") || {}).textContent || ""), { timeout: 8000 });
-    const prizes = await readText(page, "#dash-ssal-prizes");
+    const prizes = await readText(page, "#dash-ssal-prizes", /경품 이벤트\(events\.json\)을 불러오지 못했어요/);
     assert.match(prizes, /경품 이벤트\(events\.json\)을 불러오지 못했어요/);
     assert.match(prizes, /서버 응답 오류|연결을 확인|Google 세션/);
-    const note = await readText(page, "#dash-ssal-note");
-    assert.match(note, /events\.json 도 불러오지 못했어요/);
+    const note = await readText(page, "#dash-ssal-note", /events\.json 도 불러오지 못했어요/);
   });
 });
 
