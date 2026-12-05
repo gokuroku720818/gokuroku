@@ -2505,6 +2505,21 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
 .ssal-code-panel { flex: 1 1 40px; min-width: 0; color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
 .ssal-code-value { font: 800 11.5px var(--mono); color: var(--accent, #69b9ed); letter-spacing: .04em; overflow-wrap: anywhere; }
 .ssal-code-rule { flex: 1 1 100%; color: var(--muted-2); font-size: 9.5px; overflow-wrap: anywhere; }
+.ssal-copy, .ssal-prize-cal, .ssal-filter {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: rgba(127, 212, 255, .08);
+  color: var(--muted);
+  font: 700 9.5px var(--mono);
+  cursor: pointer;
+  min-height: 22px;
+}
+.ssal-copy:hover, .ssal-prize-cal:hover, .ssal-filter:hover { color: var(--text); border-color: var(--accent, #69b9ed); }
+.ssal-copy.is-copied { background: rgba(95, 208, 138, .18); border-color: rgba(95, 208, 138, .5); color: #5fd08a; }
+.ssal-filter.is-on { background: rgba(127, 212, 255, .2); border-color: var(--accent, #69b9ed); color: var(--text); }
+.ssal-prize-cal { margin-left: auto; }
 
 .ssal-income-date { flex: 0 0 auto; color: var(--muted-2); font: 700 10px var(--mono); }
 .ssal-income-amount { flex: 0 0 auto; color: var(--ok, #5fd08a); font: 800 11px var(--mono); }

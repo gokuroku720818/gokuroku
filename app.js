@@ -3077,7 +3077,7 @@
      목록 버튼은 모달만 열고, 작업함 POST 는 시트의 '등록'을 눌렀을 때만 나간다(자동 등록 금지).
      참석자 초대·외부 발송은 하지 않고, 서브봇 워커가 구글 캘린더에 넣는다. */
   var calModal = document.getElementById("cal-modal");
-  var calState = { key: "", busy: false };
+  var calState = { key: "", busy: false, source: "kt" };
 
   function kstToday() {
     var k = kst();
@@ -3153,6 +3153,32 @@
   }
 
   /* 날짜·시간이 있는 후보면 그 값으로, 없으면 오늘 날짜·종일로 채운다(사용자가 고칠 수 있다). */
+  /* 일정 시트를 여는 한 곳 — 카톡 할 일(kt)과 경품 마감(prize)이 같은 폼·같은 접수 경로를 쓴다.
+     source 는 '어디서 열었나'만 구분하고, 검문·payload·POST 는 그대로 공유한다. */
+  function openCalendarSheet(opts) {
+    var o = opts || {};
+    if (!calModal || calState.busy) return false;
+    calState.key = o.key || "";
+    calState.source = o.source === "prize" ? "prize" : "kt";
+    var chip = document.getElementById("cal-chip");
+    if (chip) chip.textContent = calState.source === "prize" ? "🎁 경품 마감" : "📅 일정";
+    var titleEl = document.getElementById("cal-summary");
+    var dateEl = document.getElementById("cal-date");
+    var timeEl = document.getElementById("cal-time");
+    var memoEl = document.getElementById("cal-memo");
+    if (titleEl) titleEl.value = String(o.title || "").slice(0, 80);
+    if (dateEl) dateEl.value = o.date || kstToday();
+    if (timeEl) timeEl.value = o.time || "";
+    if (memoEl) memoEl.value = String(o.memo || "").slice(0, 500);
+    calError("");
+    var submit = document.getElementById("cal-submit");
+    if (submit) submit.disabled = false;
+    calModal.hidden = false;
+    calModal.classList.add("open");
+    if (titleEl) titleEl.focus();
+    return true;
+  }
+
   function ktOpenCalendar(index) {
     var t = ktDraft.todos[index];
     if (!t || !calModal || calState.busy) return;
@@ -3160,20 +3186,11 @@
     var date = /^\d{4}-\d{2}-\d{2}/.test(when) ? when.slice(0, 10) : "";
     var time = when.length >= 16 ? when.slice(11, 16) : "";
     calState.key = t.task;
-    var titleEl = document.getElementById("cal-summary");
-    var dateEl = document.getElementById("cal-date");
-    var timeEl = document.getElementById("cal-time");
-    var memoEl = document.getElementById("cal-memo");
-    if (titleEl) titleEl.value = String(t.title || t.task).slice(0, 80);
-    if (dateEl) dateEl.value = date || kstToday();
-    if (timeEl) timeEl.value = time || "";
-    if (memoEl) memoEl.value = String(t.task).slice(0, 500);
-    calError("");
-    var submit = document.getElementById("cal-submit");
-    if (submit) submit.disabled = false;
-    calModal.hidden = false;
-    calModal.classList.add("open");
-    if (titleEl) titleEl.focus();
+    openCalendarSheet({
+      source: "kt", key: t.task,
+      title: String(t.title || t.task).slice(0, 80),
+      date: date || kstToday(), time: time, memo: String(t.task).slice(0, 500)
+    });
   }
 
   function closeCalendar() {
@@ -3205,8 +3222,16 @@
       calState.busy = false;
       endBusy();
       if (!ok) { calError("등록 요청을 보내지 못했습니다 · 연결을 확인해 주세요"); return; }
-      ktDraft.calRegistered[key] = true;
+      var source = calState.source;
       closeCalendar();
+      if (source === "prize") {
+        paintSsalPrizes();
+        refreshTasksSoon();
+        pushToast("🎁 경품 마감을 일정으로 접수했어요 · 서브봇 워커가 캘린더에 넣습니다");
+        addLive("🎁 경품 마감 일정 접수 · " + title.slice(0, 40), "task");
+        return;
+      }
+      ktDraft.calRegistered[key] = true;
       ktPaint();
       refreshTasksSoon();
       pushToast("📅 일정 등록을 접수했어요 · 서브봇 워커가 캘린더에 넣습니다");
@@ -6331,7 +6356,9 @@
                   surveys[], routines[], counts{} } — 낯선 모양도 여기서 한 번 더 다듬는다. */
   var ssal = {
     loaded: false, loading: false, at: 0, error: "",
-    summary: {}, codes: [], income: [], surveys: [], routines: [], updated: "", source: ""
+    summary: {}, codes: [], income: [], surveys: [], routines: [], updated: "", source: "",
+    /* 설문 '미완료만' 토글 — 기본은 전체. 탭을 닫으면 다시 전체로 돌아간다(저장하지 않는다). */
+    surveyTodoOnly: false
   };
   var SSAL_AMOUNT_MAX = 999999999;
   var SSAL_CODES_MAX = 20;
@@ -6447,8 +6474,49 @@
     return ssal.codes.map(function (row) {
       return '<li class="ssal-code"><span class="ssal-code-panel">' + esc(row.panel || "—") + '</span>' +
         '<b class="ssal-code-value">' + esc(row.code) + '</b>' +
+        '<button type="button" class="ssal-copy" data-ssal-copy="' + esc(row.code) + '"' +
+        ' aria-label="' + esc(row.panel || row.code) + ' 추천코드 복사">📋 복사</button>' +
         (row.rule ? '<span class="ssal-code-rule">' + esc(row.rule) + '</span>' : "") + '</li>';
     }).join("");
+  }
+
+  /* 클립보드 복사 — HTTPS 가 아니거나 권한이 거부되면 임시 textarea + execCommand 로 폴백한다. */
+  function ssalCopyText(text) {
+    var value = String(text || "");
+    if (!value) return Promise.reject(new Error("empty"));
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(value).catch(function () { return ssalCopyFallback(value); });
+    }
+    return ssalCopyFallback(value);
+  }
+  function ssalCopyFallback(value) {
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      area.style.top = "0";
+      document.body.appendChild(area);
+      try {
+        area.select();
+        var ok = document.execCommand && document.execCommand("copy");
+        ok ? resolve() : reject(new Error("copy_failed"));
+      } catch (e) { reject(e); }
+      finally { if (area.parentNode) area.parentNode.removeChild(area); }
+    });
+  }
+  /* 복사 완료 피드백 — 버튼 글자만 잠깐 바꾸고 원래대로 돌린다(다시 그려져도 안전). */
+  function ssalCopyFeedback(btn, ok) {
+    if (!btn) return;
+    if (!btn.getAttribute("data-label")) btn.setAttribute("data-label", btn.textContent || "📋 복사");
+    btn.textContent = ok ? "✅ 복사됨" : "⚠ 복사 실패";
+    btn.classList.toggle("is-copied", !!ok);
+    setTimeout(function () {
+      if (!btn.isConnected) return;
+      btn.textContent = btn.getAttribute("data-label") || "📋 복사";
+      btn.classList.remove("is-copied");
+    }, 1600);
   }
 
   function ssalIncomeHTML() {
@@ -6460,9 +6528,16 @@
     }).join("");
   }
 
+  function ssalSurveyRows() {
+    if (!ssal.surveyTodoOnly) return ssal.surveys;
+    return ssal.surveys.filter(function (row) { return !row.done; });
+  }
+
   function ssalSurveysHTML() {
     if (!ssal.surveys.length) return '<li class="ssal-empty">설문 패널 기록이 없습니다</li>';
-    return ssal.surveys.map(function (row) {
+    var rows = ssalSurveyRows();
+    if (!rows.length) return '<li class="ssal-empty">미완료 설문이 없습니다 · 모두 마쳤어요 🎉</li>';
+    return rows.map(function (row) {
       var name = row.url
         ? '<a class="ssal-panel-link" href="' + esc(safeUrl(row.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(row.name) + '</a>'
         : '<span class="ssal-panel-name">' + esc(row.name) + '</span>';
@@ -6503,8 +6578,14 @@
     }).sort(function (a, b) {
       return evDueDate(a && a.deadline).localeCompare(evDueDate(b && b.deadline));
     }).slice(0, SSAL_PRIZE_ROWS_MAX).map(function (item) {
-      return '<li class="ssal-prize-row"><span class="ssal-prize-name">' + esc(ssalText(item.event, 60) || "—") + '</span>' +
-        '<span class="ssal-prize-due">마감 ' + esc(shortWhen(String(item.deadline || ""))) + '</span></li>';
+      var evName = ssalText(item.event, 60) || "경품";
+      var due = evDueDate(item && item.deadline);
+      /* D-Day 캘린더 등록 — 기존 일정 등록 확인 시트(#cal-modal)를 그대로 쓰고, 누를 때만 접수한다. */
+      return '<li class="ssal-prize-row"><span class="ssal-prize-name">' + esc(evName) + '</span>' +
+        '<span class="ssal-prize-due">마감 ' + esc(shortWhen(String(item.deadline || ""))) + '</span>' +
+        (due ? '<button type="button" class="ssal-prize-cal" data-prize-cal="' + esc(due) + '"' +
+          ' data-prize-name="' + esc(evName) + '" aria-label="' + esc(evName) + ' 마감을 캘린더에 등록">📅</button>' : "") +
+        '</li>';
     }).join("");
     return '<li class="ssal-prize-chips" aria-label="경품 상태별 건수">' + chips + '</li>' +
       (soon || '<li class="ssal-empty">예정된 마감이 없습니다</li>');
@@ -6537,7 +6618,15 @@
     if (routinesBox) setHTML(routinesBox, ssal.loaded ? ssalRoutinesHTML() : ssalWaitingHTML());
     paintSsalPrizes();
     var done = ssal.surveys.filter(function (row) { return row.done; }).length;
+    var todo = ssal.surveys.length - done;
     dashText("dash-ssal-surveys-count", ssal.surveys.length ? done + "/" + ssal.surveys.length : "—");
+    var filterBtn = document.getElementById("dash-ssal-surveys-filter");
+    if (filterBtn) {
+      filterBtn.hidden = !ssal.surveys.length;
+      filterBtn.textContent = ssal.surveyTodoOnly ? "미완료 " + todo : "미완료만";
+      filterBtn.setAttribute("aria-pressed", ssal.surveyTodoOnly ? "true" : "false");
+      filterBtn.classList.toggle("is-on", ssal.surveyTodoOnly);
+    }
     dashText("dash-ssal-tag", !ssal.loaded ? "—" : ssal.surveys.length ? "설문 " + done + "/" + ssal.surveys.length : "총 " + ssalMoney(ssal.summary.total_earned));
     dashText("dash-ssal-note", !ssal.loaded
       ? (ssal.error ? "쌀먹 현황을 불러오지 못했어요 · state 브랜치 ssalmeok.json" : "state 브랜치 ssalmeok.json · 읽기 전용")
@@ -6545,14 +6634,51 @@
   }
   (function bindSsalmeok() {
     var btn = document.getElementById("dash-ssal-refresh");
-    if (!btn) return;
-    btn.addEventListener("click", function () {
+    if (btn) btn.addEventListener("click", function () {
       var end = beginBusyButton(btn, "…", "⟳");
       ssal.error = "";
       paintSsalmeok();
       loadSsalmeok(true);
       loadEvents(true);
       setTimeout(end, 400);
+    });
+    /* 다시 그려도 리스너가 쌓이지 않게 카드 한 곳에서 위임한다. */
+    var board = document.getElementById("dash-ssalmeok");
+    if (!board) return;
+    board.addEventListener("click", function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var copyBtn = t.closest("[data-ssal-copy]");
+      if (copyBtn) {
+        var code = copyBtn.getAttribute("data-ssal-copy") || "";
+        ssalCopyText(code).then(function () {
+          ssalCopyFeedback(copyBtn, true);
+          pushToast("📋 추천코드 " + code + " 복사됨");
+        }).catch(function () {
+          ssalCopyFeedback(copyBtn, false);
+          pushToast("복사하지 못했어요 · 코드를 길게 눌러 복사해 주세요");
+        });
+        return;
+      }
+      var calBtn = t.closest("[data-prize-cal]");
+      if (calBtn) {
+        var due = calBtn.getAttribute("data-prize-cal") || "";
+        var name = calBtn.getAttribute("data-prize-name") || "경품";
+        openCalendarSheet({
+          source: "prize",
+          key: "prize:" + due + ":" + name,
+          title: "🎁 " + name + " 마감",
+          date: due, time: "",
+          memo: "경품 응모 마감 · " + name
+        });
+        return;
+      }
+      var filter = t.closest("[data-ssal-surveys-todo]");
+      if (filter) {
+        ssal.surveyTodoOnly = !ssal.surveyTodoOnly;
+        paintSsalmeok();
+        blip(720, 0.05);
+      }
     });
   })();
 
