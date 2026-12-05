@@ -181,10 +181,10 @@ test("모바일 390×844 — 대기 건수·최근 커밋·최근 제목을 카�
   try {
     await page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent.includes("대기 3건"));
     assert.equal(await readText(page, "#dash-obsidian-tag", "대기 3건"), "대기 3건");
-    const list = await readText(page, "#dash-obsidian-list");
+    const list = await readText(page, "#dash-obsidian-list", /약국 재고 정리/);
     assert.match(list, /약국 재고 정리/);
     assert.match(list, /12월 카드값 확인/);
-    const note = await readText(page, "#dash-obsidian-note");
+    const note = await readText(page, "#dash-obsidian-note", /최근 커밋 12\/05 09:58/);
     assert.match(note, /최근 커밋 12\/05 09:58/);
     assert.match(note, /누적 128건/);
     /* 주입 시도는 텍스트로만 남는다 — 요소가 만들어지지 않고 스크립트도 실행되지 않는다. */
@@ -224,7 +224,7 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
   try {
     await opened.page.waitForFunction(() => document.getElementById("dash-obsidian-tag")?.textContent === "대기 0건");
     assert.match(await readText(opened.page, "#dash-obsidian-list", /대기 중인 퀵 메모가 없습니다/), /대기 중인 퀵 메모가 없습니다/);
-    assert.doesNotMatch(await readText(opened.page, "#dash-obsidian-note"), /최근 커밋/);
+    assert.doesNotMatch(await readTextSettled(opened.page, "#dash-obsidian-note", "값이 깨진 payload 에서 최근 커밋 문구가 안 나오는지 보는 부재 단언"), /최근 커밋/);
     assert.deepEqual(opened.errors, []);
   } finally {
     await opened.context.close();
@@ -246,7 +246,7 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
 /* ── status.enc.json 경로(본폰이 현황에 함께 실어 보내는 경우) ───────── */
 
 import { pbkdf2Sync, randomBytes, createCipheriv } from "node:crypto";
-import { readText } from "./lib/stable-text.mjs";
+import { readText, readTextSettled } from "./lib/stable-text.mjs";
 
 function encryptStatus(pass, payload) {
   const salt = randomBytes(16);

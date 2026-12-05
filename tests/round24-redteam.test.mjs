@@ -373,7 +373,7 @@ test("모바일 390×844 — 악의적 작업 행이 작업함·정렬·모달�
     assert.deepEqual(order, ["41", "42", "A-12", "45", "44"], JSON.stringify(doneTitles));
 
     /* 처리 중: 제로폭 담당(서브봇) 행이 서브봇으로 분류된다. */
-    assert.match(await readText(page, "#panel-body"), /서브봇/, "제로폭 담당 행이 서브봇 배지를 받아야 합니다");
+    assert.match(await readText(page, "#panel-body", /서브봇/), /서브봇/, "제로폭 담당 행이 서브봇 배지를 받아야 합니다");
 
     /* 비정규 Id 행을 눌러도 상세 모달이 열린다(Number() 였다면 아무 일도 없었다). */
     await page.click("#panel-body [data-task='A-12']");

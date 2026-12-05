@@ -44,7 +44,7 @@ function fnOf(name) {
 
 test("토스트 문구는 e2e 표면에서만 돌려준다(소스 계약)", () => {
   const view = extractFn("toastView");
-  assert.match(view, /if \(includeText\) view\.text = last \? last\.text : ""/, "문구는 조건부로만 실린다");
+  assert.match(view, /if \(includeText\) \{[\s\S]*view\.text = last \? last\.text : ""/, "문구는 조건부로만 실린다");
   assert.match(view, /kind: last \? last\.kind : ""/, "사건 종류는 실사용에도 남는다");
   assert.match(view, /code: last \? last\.code : ""/, "사건 코드는 실사용에도 남는다");
   assert.match(app, /toast: function \(\) \{ return toastView\(dbgText\); \}/);

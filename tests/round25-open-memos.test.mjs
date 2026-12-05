@@ -9,7 +9,7 @@
 */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readText, waitText, waitTextEquals } from "./lib/stable-text.mjs";
+import { readText, readTextSettled, waitText, waitTextEquals } from "./lib/stable-text.mjs";
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -198,12 +198,12 @@ async function openPage(options = {}) {
 test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장된다 (390×844)", async () => {
   const { context, page, errors, server } = await openPage();
   try {
-    const listText = () => readText(page, "#dash-open-tasks");
+    const listText = (pattern) => readText(page, "#dash-open-tasks", pattern);
     await page.waitForFunction(() => document.querySelectorAll("#dash-open-tasks li.memo").length === 2);
-    assert.match(await listText(), /장보기/);
-    assert.match(await listText(), /회의 준비/);
-    assert.match(await listText(), /세금 신고/, "상태 목록 항목이 보여야 합니다");
-    assert.doesNotMatch(await listText(), /정수기 필터/, "hidden_threads 의 항목은 숨습니다");
+    assert.match(await listText(/장보기/), /장보기/);
+    assert.match(await listText(/회의 준비/), /회의 준비/);
+    assert.match(await listText(/세금 신고/), /세금 신고/, "상태 목록 항목이 보여야 합니다");
+    assert.doesNotMatch(await readTextSettled(page, "#dash-open-tasks", "숨긴 항목이 없는지 확인하는 부재 단언"), /정수기 필터/, "hidden_threads 의 항목은 숨습니다");
     assert.equal(await waitTextEquals(page, "#dash-open-count", "3건"), "3건", "메모 2 + 보이는 상태 1");
     assert.match(await waitText(page, "#dash-open-sub", /메모 2건/), /메모 2건/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);

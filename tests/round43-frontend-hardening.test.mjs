@@ -253,7 +253,7 @@ test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러�
         box => /불러오지 못했어요/.test((document.getElementById(box) || {}).textContent || ""),
         id, { timeout: 8000 }
       );
-      const text = await readText(page, `#${id}`);
+      const text = await readText(page, `#${id}`, /불러오지 못했어요/);
       assert.doesNotMatch(text, /불러오는 중…/, `${id} 가 로딩에 고착됐습니다`);
     }
   } finally {

@@ -270,7 +270,7 @@ for (const viewport of VIEWPORTS) {
       await page.waitForFunction(() =>
         (document.getElementById("dash-ssal-prizes")?.textContent || "").includes("동해소주"));
 
-      const summary = await readText(page, "#dash-ssal-summary");
+      const summary = await readText(page, "#dash-ssal-summary", /총 누적/);
       assert.match(summary, /총 누적/);
       assert.match(summary, /20,712/);
       assert.match(summary, /8,133/);
@@ -287,7 +287,7 @@ for (const viewport of VIEWPORTS) {
       assert.equal(await readText(page, "#dash-ssal-surveys-count", "2/3"), "2/3");
       assert.match(await readText(page, "#dash-ssal-routines", /참스토어 출석체크/), /참스토어 출석체크/);
       assert.match(await readText(page, "#dash-ssal-routines", /정지/), /정지/);
-      const prizes = await readText(page, "#dash-ssal-prizes");
+      const prizes = await readText(page, "#dash-ssal-prizes", /동해소주 리뷰 이벤트/);
       assert.match(prizes, /동해소주 리뷰 이벤트/);
       assert.match(prizes, /크리스마스 경품/);
       /* 지난 마감(11/20)은 '앞으로 올' 목록에 넣지 않는다. */
@@ -368,7 +368,7 @@ test("모바일 390×844 — 파일은 있으나 비어 있으면 '기록 없음
     assert.match(await readText(page, "#dash-ssal-income", /수익 내역이 아직 없습니다/), /수익 내역이 아직 없습니다/);
     assert.match(await readText(page, "#dash-ssal-routines", /루틴 기록이 없습니다/), /루틴 기록이 없습니다/);
     /* 값이 비어도 타일은 0 으로 그린다(빈칸·undefined 금지). */
-    const summary = await readText(page, "#dash-ssal-summary");
+    const summary = await readText(page, "#dash-ssal-summary", /총 누적/);
     assert.match(summary, /총 누적/);
     assert.match(summary, /0\/0/);
     assert.equal(await readText(page, "#dash-ssal-tag", "총 0"), "총 0");

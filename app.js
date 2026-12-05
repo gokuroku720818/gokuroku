@@ -8336,22 +8336,27 @@
      만 보아, 자동화 브라우저로 열린 실사용 화면(확장·주입 스크립트)에서도 제어 훅이 열렸다.
      e2e 테스트는 주소에 `e2e=1` 을 붙여 같은 훅을 쓴다. 돌려주는 값은 얼려 호출자가 내부
      배열·객체를 바꾸지 못하게 한다. */
-  /* 문구 원문은 테스트 표시(`?e2e=1`)에서만 — 실사용 진단은 사건 코드만 돌려준다(Round 52). */
+  /* 문구 원문과 시각·순번은 테스트 표시(`?e2e=1`)에서만 — 실사용 진단은 **지금 보이는 사건**만(Round 53).
+     Round 52 는 문구만 감췄는데, `at`(마지막 토스트 시각)과 `seq`(페이지를 열고 난 뒤 토스트 횟수),
+     `recent[].seq` 가 남아 확장·주입 스크립트가 활동 시각과 횟수를 복원할 수 있었다. 토스트는
+     화면에 3.2초만 뜨는 알림이고, 진단 표면은 그 알림의 **장기 기록**이 되어서는 안 된다. */
   function toastView(includeText) {
     var last = toastState.last;
     var view = {
-      seq: toastState.seq,
       kind: last ? last.kind : "",
       code: last ? last.code : "",
-      at: last ? last.at : 0,
       visible: toastEl.classList.contains("show"),
       recent: Object.freeze(toastState.log.map(function (t) {
         return Object.freeze(includeText
           ? { text: t.text, seq: t.seq, kind: t.kind, code: t.code }
-          : { seq: t.seq, kind: t.kind, code: t.code });
+          : { kind: t.kind, code: t.code });
       }))
     };
-    if (includeText) view.text = last ? last.text : "";
+    if (includeText) {
+      view.seq = toastState.seq;
+      view.at = last ? last.at : 0;
+      view.text = last ? last.text : "";
+    }
     return Object.freeze(view);
   }
   var dbgSurface = {

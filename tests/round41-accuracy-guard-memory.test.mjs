@@ -435,7 +435,7 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
       const btn = document.querySelector("#news-backoff [data-news-retry]");
       return !!btn && btn.disabled && /잠시 후 다시/.test(btn.textContent || "");
     }, null, { timeout: 8000 });
-    const label = await readText(page, "#news-backoff [data-news-retry]");
+    const label = await readText(page, "#news-backoff [data-news-retry]", /잠시 후 다시/);
     assert.match(label, /잠시 후 다시/, label);
 
     /* 예전에는 이 자리에서 20초가 지나도 라벨·비활성이 멈춰 있었다(다시 그리는 타이머가 없었다). */

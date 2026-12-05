@@ -474,7 +474,7 @@ test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅
     }];
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.waitForFunction(() => window.__office.news().awaiting === 0, null, { timeout: 20000 });
-    const text = await readText(page, '#news-period-list details[data-period="1m"]');
+    const text = await readText(page, '#news-period-list details[data-period="1m"]', /테스트 뉴스 요약/);
     assert.match(text, /테스트 뉴스 요약/, "결과 본문이 화면에 표시된다");
     const after = await page.evaluate(() => localStorage.getItem("jabis-office-news-awaiting-v1"));
     assert.ok(!after || !Object.keys(readStoredItems(after)).includes("1m"), "끝난 대기는 저장소에서도 지운다");
