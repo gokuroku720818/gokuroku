@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 34 — 단순화·효율 9사이클.
    1) 뉴스 화면 동기화 타이머 3벌(취소 단계표·결과 단계표·30초 interval)을 **일정표 하나 +
@@ -222,31 +223,7 @@ test("에셋·캐시 버전을 함께 올렸다", () => {
 
 /* ── 모바일 390×844 실측 — 거절된 작업 카드에 취소 버튼이 없다 ────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round34-pass";
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 const REFUSED_TARGET = {
   Id: 82, Task: "[서브봇] 긴 조사 작업", Room: "research", Status: "running",
@@ -263,7 +240,7 @@ const PENDING_TARGET = {
 };
 
 test("모바일 390×844 — 거절된 작업 카드는 '중단 불가', 대기 작업은 취소 버튼", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();

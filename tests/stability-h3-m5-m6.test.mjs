@@ -3,21 +3,14 @@
 import test, { before, after } from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { join } from "node:path";
+
 import { chromium } from "playwright";
 import { officeUrl } from "./lib/office-page.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_PASS = "test-e2e-pass";
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
-
 const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture() {  const now = new Date().toISOString();
@@ -60,28 +53,6 @@ const STALE_TASKS = [
 ];
 
 let sharedServer = null, sharedUrl = "", sharedBrowser = null;
-
-async function startServer() {
-  const envelope = JSON.stringify(encryptStatusFixture(statusFixture()));
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(envelope);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch { res.writeHead(404).end("not found"); }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 async function mockRoutes(page, options = {}) {
   const ctl = { armSlow: false, listCount: 0, methods: [] };
@@ -136,7 +107,7 @@ async function mockRoutes(page, options = {}) {
 }
 
 before(async () => {
-  const started = await startServer();
+  const started = await startStatusServer(encryptStatusFixture(statusFixture()));
   sharedServer = started.server;
   /* 내부 제어 훅은 e2e 표시를 붙인 테스트 화면에서만 쓴다 — 주소 조합은 공용 헬퍼가 한다. */
   sharedUrl = officeUrl(started.url, { e2e: true });

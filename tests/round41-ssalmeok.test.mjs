@@ -1,12 +1,12 @@
 import test from "node:test";
 import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 import { readText, expectText } from "./lib/stable-text.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 41 — 🪙 쌀먹 대시보드 (비서실 연동).
    본폰 자비스(@ajiu1)가 볼트 state 브랜치 `06_Archive/_system/ssalmeok.json` 에 올린
@@ -99,13 +99,6 @@ test("카드 마크업·데이터 계약·캐시 버전이 한 곳에 정의되�
 
 /* ── 실측(e2e) ─────────────────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
-
 /* 현황(status.enc.json)을 실제로 복호화해야 잠금 해제 뒤 paintDashboard 가 돌아
    경품(/api/office/events)·자동화·브리핑까지 함께 읽는다. 비밀번호는 서버가
    `/api/office/status` 의 `status_key` 로 내려 주는 값과 같아야 한다. */
@@ -164,29 +157,6 @@ const EVENTS = {
   owners: { 오공: 2, 우현: 1 }
 };
 
-async function startServer(statusEnvelope) {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json" && statusEnvelope) {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(statusEnvelope);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
-
 async function openDashboard(browser, url, viewport, options = {}) {
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -212,7 +182,7 @@ async function openDashboard(browser, url, viewport, options = {}) {
 }
 
 async function withDashboard(viewport, options, run) {
-  const { server, url } = await startServer(STATUS_ENVELOPE);
+  const { server, url } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const opened = await openDashboard(browser, url, viewport, options);
   try {

@@ -1,14 +1,14 @@
 import test from "node:test";
 import { encryptStatusBody, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 44 — 레드팀 11사이클: 경품 일정 중복 접수(서버 정본) · 쌀먹 실패 출처 구분.
    1) localStorage 기억이 없는 다른 기기·시크릿 창에서도, 작업함에 같은 마감의
@@ -22,12 +22,6 @@ const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"
-};
 const TEST_PASS = "round44-pass";
 
 const encryptStatusFixture = (payload) => encryptStatusBody(payload, TEST_PASS);
@@ -101,26 +95,6 @@ test("버전 표시는 gc120 / sw v220 이상이다", () => {
 
 /* ── 실측 하네스 ───────────────────────────────────────────────────── */
 
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    if (pathname === "/data/status.enc.json") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(STATUS_ENVELOPE);
-      return;
-    }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(await readFile(file));
-    } catch { res.writeHead(404).end("not found"); }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, port: server.address().port };
-}
-
 async function stubBrain(page, { ssalmeokStatus = 200, eventsStatus = 200, tasks = [], delayMs = 0 } = {}) {
   return mockOfficeRoutes(page, {
     statusKey: TEST_PASS,
@@ -144,7 +118,7 @@ async function drain(page) {
 }
 
 async function withPage(viewport, run) {
-  const { server, port } = await startServer();
+  const { server, port } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();

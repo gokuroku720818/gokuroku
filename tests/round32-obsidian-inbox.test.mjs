@@ -1,10 +1,9 @@
 import test from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 
 /* Round 32 (추가 지시) — 📓 옵시디언 퀵 메모 인박스 카드.
@@ -88,31 +87,6 @@ test("에셋·캐시 버전을 올렸다", () => {
 
 /* ── 모바일 390×844 실측 ─────────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
-
 async function openDashboard(browser, url, dashboardBody) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -136,7 +110,7 @@ async function openDashboard(browser, url, dashboardBody) {
 }
 
 test("모바일 390×844 — 대기 건수·최근 커밋·최근 제목을 카드에 보여 준다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const { context, page, errors } = await openDashboard(browser, url, {
     ok: true, found: true, updated_at: "2026-12-05T10:02:00+09:00",
@@ -175,7 +149,7 @@ test("모바일 390×844 — 대기 건수·최근 커밋·최근 제목을 카�
 });
 
 test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 깨지지 않는다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
 
   /* 1) 파일은 있지만 obsidianInbox 가 없다. */
@@ -219,11 +193,12 @@ test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 �
 /* ── status.enc.json 경로(본폰이 현황에 함께 실어 보내는 경우) ───────── */
 
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 const encryptStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
 test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();

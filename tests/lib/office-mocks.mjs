@@ -34,6 +34,18 @@
 
    값은 그대로 JSON 200 이 되고, 상태 코드가 필요하면 `{ httpStatus, body }` 를 돌려준다.
    `office` 를 넘기면 그 함수가 오피스 응답을 전부 맡는다(등록·GSI·Apps Script 는 공용).
+
+   Round 56 — 봉투 판정·옵션 이름·경로 접미사 세 곳의 조용한 실수를 막는다.
+
+   - **오타 옵션 키** — `openMemo`(→ `openMemos`)처럼 틀린 키는 지금까지 조용히 무시되고 그
+     경로는 기본 응답을 받았다. 화면이 빈 목록을 보는 테스트가 "제품이 목록을 안 그린다"로
+     오해된다. 이제 모르는 키는 던진다(쓸 수 있는 키를 함께 보여 준다).
+   - **handlers 접미사** — 경로는 `endsWith` 로 맞췄는데, 키를 긴 순서로 보지 않아 `/events`
+     와 `/events-archive` 처럼 한쪽이 다른 쪽의 접미사인 두 규칙이 있으면 **선언 순서**가 답을
+     바꿨다. 이제 `/` 로 시작하는 키만 받고(접미사가 경로 경계에 붙게), 가장 긴 키가 이긴다.
+   - **봉투 오독** — `contentType` 속성이 있으면 봉투로 보았다. 실제 payload 가 `contentType`
+     을 가진 순간(예: 업로드 메타데이터) 응답이 payload 대신 `{ok:false}` 로 바뀌었다.
+     이제 봉투는 `httpStatus`(정수)나 전용 심볼(`httpReply`)로만 표시한다.
 */
 
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
@@ -102,18 +114,93 @@ const OFFICE_PATHS = {
 
 const CORS = { "access-control-allow-origin": "*" };
 
+/* 봉투 표시 — payload 객체가 우연히 가진 속성(`contentType`·`status`·`body`)과 절대 섞이지
+   않게 심볼을 쓴다. `httpStatus`(정수)는 기존 테스트가 쓰는 명시적 신호라 그대로 인정한다. */
+export const REPLY = Symbol.for("pickle.officeMock.reply");
+
+/**
+ * 상태 코드·Content-Type 을 지정하는 봉투 — `contentType` 만으로 봉투를 판정하지 않는다.
+ *
+ *   handlers: { "/api/office/export": () => httpReply("a,b\n1,2", { contentType: "text/csv" }) }
+ *   handlers: { "/api/office/broken": () => httpReply({ ok: false }, { status: 503 }) }
+ */
+export function httpReply(body, options = {}) {
+  const status = options.status === undefined ? 200 : options.status;
+  if (!Number.isInteger(status) || status < 100 || status > 599) {
+    throw new TypeError(`httpReply: status 는 100~599 의 정수여야 합니다 (받은 값: ${status})`);
+  }
+  const envelope = { [REPLY]: true, status, body };
+  if (options.contentType !== undefined) envelope.contentType = String(options.contentType);
+  if (options.headers !== undefined) envelope.headers = options.headers;
+  return envelope;
+}
+
+/* 명시적 봉투인가 — 목록에 없는 속성만 있는 객체는 payload 다. */
+function isReplyEnvelope(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (value[REPLY] === true) return true;
+  return Number.isInteger(value.httpStatus) && Object.prototype.hasOwnProperty.call(value, "body");
+}
+
+const ALLOWED_OPTIONS = new Set([
+  "status", "ssalmeok", "events", "dashboard", "briefings", "automations", "openMemos",
+  "newsAnalyses", "marketQuotes", "groupChat", "statusKey", "handlers", "fallback",
+  "tasks", "pass", "postId", "onPost", "appsScript", "office", "gsi"
+]);
+
+function assertKnownOptions(options) {
+  const unknown = Object.keys(options).filter((key) => !ALLOWED_OPTIONS.has(key));
+  if (!unknown.length) return;
+  const allowed = [...ALLOWED_OPTIONS].sort().join(", ");
+  throw new TypeError(
+    `mockOfficeRoutes: 알 수 없는 옵션 키 ${unknown.map((key) => `\`${key}\``).join(", ")} — ` +
+    `오타라면 조용히 기본 응답을 받게 됩니다. 쓸 수 있는 키: ${allowed}`
+  );
+}
+
+function assertHandlerKeys(handlers) {
+  if (handlers === undefined) return;
+  if (!handlers || typeof handlers !== "object" || Array.isArray(handlers)) {
+    throw new TypeError("mockOfficeRoutes: handlers 는 { \"/api/office/...\": 응답 } 객체여야 합니다");
+  }
+  for (const key of Object.keys(handlers)) {
+    if (!key.startsWith("/")) {
+      throw new TypeError(
+        `mockOfficeRoutes: handlers 키 \`${key}\` 는 \`/\` 로 시작해야 합니다 — ` +
+        "그래야 접미사가 경로 경계에 붙어 `/events` 가 `/events-archive` 를 삼키지 않습니다"
+      );
+    }
+    if (/[?#]/.test(key)) {
+      throw new TypeError(`mockOfficeRoutes: handlers 키 \`${key}\` 에 쿼리·해시를 넣을 수 없습니다`);
+    }
+  }
+}
+
+/* 경로에 걸리는 키 하나 — 가장 긴 키(가장 구체적인 규칙)가 이긴다. 같은 길이로 둘이 걸리면 모호하다. */
+function pickPathKey(pathname, keys) {
+  const matches = keys.filter((key) => pathname === key || pathname.endsWith(key));
+  if (matches.length <= 1) return matches[0];
+  matches.sort((a, b) => b.length - a.length);
+  if (matches[0].length === matches[1].length) {
+    throw new Error(`mockOfficeRoutes: 경로 ${pathname} 에 규칙 둘이 같은 길이로 걸립니다: ${matches.join(", ")}`);
+  }
+  return matches[0];
+}
+
 function resolve(value, ctx) {
   return typeof value === "function" ? value(ctx) : value;
 }
 
-/* 값 → `{status, body}`. `httpStatus` 가 있으면 상태 코드를 바꾼다. */
+/* 값 → `{status, body}`. 봉투(`httpReply`·`{httpStatus, body}`)만 상태 코드를 바꾼다. */
 function replyOf(value, ctx) {
   const resolved = resolve(value, ctx);
-  if (resolved && typeof resolved === "object" && (Number.isInteger(resolved.httpStatus) || resolved.contentType)) {
+  if (isReplyEnvelope(resolved)) {
+    const status = resolved[REPLY] === true ? resolved.status : resolved.httpStatus;
     return {
-      status: Number.isInteger(resolved.httpStatus) ? resolved.httpStatus : 200,
+      status: Number.isInteger(status) ? status : 200,
       body: resolved.body === undefined ? { ok: false, error: "mock_error" } : resolved.body,
-      contentType: resolved.contentType
+      contentType: resolved.contentType,
+      headers: resolved.headers
     };
   }
   return { status: 200, body: resolved };
@@ -124,7 +211,7 @@ async function fulfill(route, reply, contentType = "application/json; charset=ut
   await route.fulfill({
     status: reply.status,
     contentType: reply.contentType || contentType,
-    headers: CORS,
+    headers: { ...CORS, ...(reply.headers || {}) },
     body
   });
 }
@@ -149,9 +236,16 @@ function readPostedBody(request) {
  * - office : 오피스 경로 판정을 통째로 직접 하는 함수(ctx). 넘기면 위 표는 쓰지 않는다
  * - gsi : false 면 GSI 스텁을 걸지 않는다
  *
+ * 모르는 옵션 키는 던진다(Round 56) — 오타를 조용히 무시하면 그 경로만 기본 응답을 받는다.
+ *
  * 돌려주는 값: `{ calls, posts, options }` — calls 는 오피스 호출 기록, posts 는 Apps Script POST 본문.
  */
 export async function mockOfficeRoutes(page, options = {}) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("mockOfficeRoutes: 옵션은 객체여야 합니다");
+  }
+  assertKnownOptions(options);
+  assertHandlerKeys(options.handlers);
   const calls = [];
   const posts = [];
   const control = { calls, posts, options };
@@ -170,7 +264,7 @@ export async function mockOfficeRoutes(page, options = {}) {
       return;
     }
 
-    const customKey = Object.keys(options.handlers || {}).find((key) => pathname.endsWith(key));
+    const customKey = pickPathKey(pathname, Object.keys(options.handlers || {}));
     if (customKey) {
       const handler = options.handlers[customKey];
       const value = typeof handler === "function" ? await handler(ctx) : handler;
@@ -178,7 +272,7 @@ export async function mockOfficeRoutes(page, options = {}) {
       return;
     }
 
-    const key = Object.keys(OFFICE_PATHS).find((path) => pathname.endsWith(path));
+    const key = pickPathKey(pathname, Object.keys(OFFICE_PATHS));
     if (key) {
       const name = OFFICE_PATHS[key];
       let value = options[name] === undefined ? DEFAULT_OFFICE[name] : options[name];
@@ -211,13 +305,16 @@ export async function mockOfficeRoutes(page, options = {}) {
     if (options.appsScript) {
       const reply = await options.appsScript(ctx);
       if (reply === undefined) return; /* 핸들러가 직접 fulfill 했다 */
-      /* `{status, body}` 봉투와 순수 payload 둘 다 받는다 — 대부분은 payload 만 돌려준다. */
-      const envelope = reply.body !== undefined || reply.status !== undefined || reply.contentType !== undefined;
+      /* `{status, body}` 봉투와 순수 payload 둘 다 받는다 — 대부분은 payload 만 돌려준다.
+         Round 56 — `contentType` 만으로 봉투를 판정하지 않는다(실제 payload 가 그 속성을 가질 수 있다). */
+      const envelope = isReplyEnvelope(reply) ||
+        (reply && typeof reply === "object" && Number.isInteger(reply.status) &&
+          Object.prototype.hasOwnProperty.call(reply, "body"));
       const payload = envelope ? reply.body : reply;
       const text = typeof payload === "string" ? payload : JSON.stringify(payload);
       const callback = url.searchParams.get("callback");
       await route.fulfill({
-        status: (envelope && reply.status) || 200,
+        status: (envelope && (reply.status || reply.httpStatus)) || 200,
         contentType: (envelope && reply.contentType) || "application/javascript; charset=utf-8",
         headers: CORS,
         body: callback ? `${callback}(${text});` : text

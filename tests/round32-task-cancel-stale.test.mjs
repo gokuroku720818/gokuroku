@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+
 import { chromium } from "playwright";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
+import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 32 레드팀 — 작업함/뉴스 취소가 **옛 DOM(그린 시점 키)에서도** 같은 일을 하는가.
    버튼은 그린 시점의 행 키(`index~Id~CreatedAt`)를 들고 있다. 뒤로가기 캐시(bfcache)로
@@ -62,31 +62,7 @@ test("에셋·캐시 버전을 올렸다", () => {
 
 /* ── 모바일 390×844 실측 ─────────────────────────────────────────── */
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const mime = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml", ".png": "image/png"
-};
 const TEST_PASS = "round32-stale-pass";
-
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const file = normalize(join(root, relative));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end("not found");
-    }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${server.address().port}/` };
-}
 
 const BASE_TASKS = [
   { Id: 71, Task: "[뉴스분석] period=1w 기간=1주일 2026-11-28~2026-12-04", Room: "news-analysis", Status: "running",
@@ -98,7 +74,7 @@ const BASE_TASKS = [
 ];
 
 test("모바일 390×844 — 옛 키를 든 취소 버튼도 Id 로 찾아 접수된다", async () => {
-  const { server, url } = await startServer();
+  const { server, url } = await startStatusServer();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
