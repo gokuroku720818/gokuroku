@@ -20,9 +20,23 @@
    같은 라우트를 나중에 걸면 Playwright 규칙상 **나중 것이 먼저** 이기므로, 공용 목을 건 뒤에
    부르면 그 경로만 실패한다. `times` 를 다 쓰면 `route.fallback()` 으로 공용 목이 이어 받는다
    (예: 한 번 500, 그다음 성공).
+
+   Round 59 — "실패 뒤 성공"을 세는 방식을 넓힌다.
+
+   - **`sequence`** — 요청마다 다른 답을 차례로 준다. `[500, 200]` 처럼 상태 코드 배열이거나,
+     `["pass", { status: 503, delayMs: 80 }, { status: 500, times: 2 }]` 처럼 객체 배열이다.
+     숫자는 상태 코드이고 **400 미만은 성공 회복**이라 본문은 공용 목이 정한다(`[500, 200]` = 한 번
+     실패 뒤 정상). `"pass"`/`"through"` 도 공용 목에 넘김. 객체의 `times` 는 그 단계 반복.
+     시퀀스를 다 쓰면 그 뒤 요청은 공용 목이 받는다(무한 실패를 원하면 마지막에 `{ status: 500 }`).
+   - **경로별 소진 카운터** — `path` 에 배열을 주면 경로마다 자기 카운터·시퀀스를 갖는다.
+     `injectFailure(page, ["/api/office/status", "/api/office/events"], { times: 1 })` 는 두 경로를
+     **각각 한 번씩** 실패시킨다(한 카운터를 나눠 쓰지 않는다). 경로별 소진은 `counts`/`seen(path)`.
+   - **닫힌 페이지** — 응답 대기 중 테스트가 페이지를 닫으면 `route.fulfill` 이 던진다. 그 예외는
+     테스트가 만든 상태이므로 `settleRoute` 가 삼킨다(페이지가 살아 있으면 그대로 던진다).
  */
 
 import { OFFICE_API_ORIGIN } from "./office-mocks.mjs";
+import { settleRoute } from "./page-gone.mjs";
 
 const CORS = { "access-control-allow-origin": "*" };
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -30,6 +44,8 @@ export const ABORT_CODES = [
   "aborted", "internetdisconnected", "failed", "timedout",
   "connectionrefused", "connectionreset", "connectionclosed"
 ];
+/* 시퀀스 객체 단계에서 쓸 수 있는 키 — 오타(`stat`·`delay`)를 조용히 무시하지 않는다. */
+const STEP_KEYS = new Set(["status", "abort", "body", "contentType", "headers", "delayMs", "passThrough", "times"]);
 
 /* 경로 → match 함수. Playwright 의 glob 대신 URL 판정을 쓴다.
    `/api/office/events*` 같은 글롭은 `/api/office/events-archive` 까지 삼킨다 — 실패가 엉뚱한
@@ -63,11 +79,85 @@ function normalizeBody(body, status) {
   return body;
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/* 시퀀스 한 단계 → `{ status, abort, body, contentType, headers, delayMs, passThrough, times }`.
+   `times` 는 그 단계를 몇 번 반복할지다(기본 1). 모르는 키·잘못된 값은 던진다.
+   숫자(또는 본문 없는 객체)의 400 미만 상태 코드는 **성공 회복**이다 — 그 요청은 공용 목이
+   본문을 정하게 넘긴다(`[500, 200]` = 한 번 실패 뒤 정상). 직접 본문을 주려면 `body` 를 적는다. */
+export function normalizeSequenceStep(raw, index = 0) {
+  const where = `injectFailure: sequence[${index}]`;
+  if (typeof raw === "number") {
+    if (!Number.isInteger(raw) || raw < 100 || raw > 599) {
+      throw new TypeError(`${where} 상태 코드는 100~599 정수입니다 (받은 값: ${raw})`);
+    }
+    return raw < 400 ? { status: raw, passThrough: true, times: 1 } : { status: raw, times: 1 };
+  }
+  if (raw === "pass" || raw === "through") return { passThrough: true, times: 1 };
+  if (!isPlainObject(raw)) {
+    throw new TypeError(`${where} 는 상태 코드 숫자, "pass", 또는 객체여야 합니다 (받은 값: ${JSON.stringify(raw)})`);
+  }
+  for (const key of Object.keys(raw)) {
+    if (!STEP_KEYS.has(key)) {
+      throw new TypeError(`${where} 에 모르는 키 ${JSON.stringify(key)} — 쓸 수 있는 키: ${[...STEP_KEYS].join(", ")}`);
+    }
+  }
+  const step = { times: 1 };
+  if (raw.status !== undefined) {
+    if (!Number.isInteger(raw.status) || raw.status < 100 || raw.status > 599) {
+      throw new TypeError(`${where}.status 는 100~599 정수입니다 (받은 값: ${raw.status})`);
+    }
+    step.status = raw.status;
+  }
+  if (raw.abort !== undefined) {
+    if (raw.abort !== true && typeof raw.abort !== "string") {
+      throw new TypeError(`${where}.abort 는 true 또는 오류 코드 문자열입니다 (받은 값: ${raw.abort})`);
+    }
+    const code = raw.abort === true ? "failed" : raw.abort;
+    if (!ABORT_CODES.includes(code)) {
+      throw new TypeError(`${where}.abort: 알 수 없는 코드 ${code} — ${ABORT_CODES.join(", ")}`);
+    }
+    step.abort = code;
+  }
+  for (const key of ["body", "contentType", "headers"]) {
+    if (raw[key] !== undefined) step[key] = raw[key];
+  }
+  if (step.headers !== undefined && !isPlainObject(step.headers)) {
+    throw new TypeError(`${where}.headers 는 객체여야 합니다 (받은 값: ${JSON.stringify(step.headers)})`);
+  }
+  if (step.contentType !== undefined && typeof step.contentType !== "string") {
+    throw new TypeError(`${where}.contentType 은 문자열이어야 합니다 (받은 값: ${JSON.stringify(step.contentType)})`);
+  }
+  if (raw.passThrough !== undefined) step.passThrough = Boolean(raw.passThrough);
+  if (raw.delayMs !== undefined) {
+    if (typeof raw.delayMs !== "number" || !Number.isFinite(raw.delayMs) || raw.delayMs < 0) {
+      throw new TypeError(`${where}.delayMs 는 0 이상의 유한한 숫자입니다 (받은 값: ${raw.delayMs})`);
+    }
+    step.delayMs = raw.delayMs;
+  }
+  if (raw.times !== undefined) {
+    if (!Number.isInteger(raw.times) || raw.times < 1) {
+      throw new TypeError(`${where}.times 는 1 이상의 정수입니다 (받은 값: ${raw.times})`);
+    }
+    step.times = raw.times;
+  }
+  /* 본문을 스스로 정하지 않은 400 미만 단계는 공용 목에 넘긴다 — `[500, 200]` 의 200 은
+     "회복(정상 응답)"이지 빈 `{ok:false}` 가 아니다. */
+  if (step.passThrough === undefined && step.status !== undefined && step.status < 400 &&
+      step.body === undefined && step.abort === undefined) {
+    step.passThrough = true;
+  }
+  return step;
+}
+
 /**
- * 경로 하나에 실패를 주입한다.
+ * 경로 하나(또는 여러 경로)에 실패를 주입한다.
  *
  * @param {import("playwright").Page} page
- * @param {string} path `/api/office/...` · 전체 URL · 접미사 `**`(그 경로로 시작하는 모든 요청)
+ * @param {string|string[]} path `/api/office/...` · 전체 URL · 접미사 `**`(그 경로로 시작하는 모든 요청).
+ *   배열이면 경로마다 소진 카운터를 따로 둔다(각자 `times`/`sequence` 를 처음부터 쓴다).
  * @param {object} [options]
  *   - `status` 실패 상태 코드(기본 500). `abort` 를 주면 무시된다.
  *   - `abort` `true`("failed") 또는 Playwright 오류 코드 문자열 — 요청 자체를 끊는다
@@ -75,15 +165,24 @@ function normalizeBody(body, status) {
  *   - `contentType` 기본 `application/json; charset=utf-8`
  *   - `headers` CORS 위에 덧붙인다
  *   - `times` 몇 번까지 실패시킬지(기본 무한). 다 쓰면 `route.fallback()` 으로 공용 목이 이어 받는다
+ *   - `sequence` 요청마다 다른 답 — 상태 코드 숫자·`"pass"`·객체(`times` 로 반복)의 배열. `times` 와 함께 쓸 수 없다.
+ *     400 미만 상태 코드는 성공 회복(공용 목이 본문을 정함), 직접 본문을 주려면 `body` 를 적는다
  *   - `delayMs` 응답 전 지연(느린 서버 시나리오)
  *   - `passThrough` 지연만 주고 응답은 뒤에 걸린 공용 목에 맡긴다(`route.fallback`) — "느린 성공"
  *   - `origin` 상대 경로의 기준(기본 오피스 API)
  *
- * @returns {{ count: number, restore: () => Promise<void>, seen: () => number }}
+ * @returns {{ count: number, counts: Record<string, number>, seen: (path?: string) => number, restore: () => Promise<void> }}
  */
 export async function injectFailure(page, path, options = {}) {
   if (!page || typeof page.route !== "function") {
     throw new TypeError("injectFailure: Playwright page 가 필요합니다");
+  }
+  const paths = (Array.isArray(path) ? path : [path]).map((item) => String(item ?? "").trim());
+  if (!paths.length || paths.some((item) => !item)) {
+    throw new TypeError("injectFailure: 경로가 필요합니다(예: \"/api/office/events\")");
+  }
+  if (new Set(paths).size !== paths.length) {
+    throw new TypeError(`injectFailure: 같은 경로가 두 번 들어 있습니다 — ${paths.join(", ")}`);
   }
   const {
     status = 500,
@@ -94,6 +193,7 @@ export async function injectFailure(page, path, options = {}) {
     times = Infinity,
     delayMs = 0,
     passThrough = false,
+    sequence,
     origin,
     prefix
   } = options || {};
@@ -108,40 +208,93 @@ export async function injectFailure(page, path, options = {}) {
   if (!(times === Infinity || (Number.isInteger(times) && times > 0))) {
     throw new TypeError(`injectFailure: times 는 1 이상의 정수 또는 Infinity 입니다 (받은 값: ${times})`);
   }
-  const matcher = failureMatcher(path, { origin, prefix });
-  const state = { count: 0 };
-  const handler = async (route) => {
-    if (state.count >= times) {
-      /* 주입이 끝났다 — 뒤에 걸린 공용 목이 이 요청을 처리한다. */
-      await route.fallback();
+  if (delayMs !== 0 && (typeof delayMs !== "number" || !Number.isFinite(delayMs) || delayMs < 0)) {
+    throw new TypeError(`injectFailure: delayMs 는 0 이상의 유한한 숫자입니다 (받은 값: ${delayMs})`);
+  }
+  if (sequence !== undefined && times !== Infinity) {
+    throw new TypeError("injectFailure: sequence 와 times 는 함께 쓸 수 없습니다 — 반복은 단계 객체의 times 로 적으세요");
+  }
+  let steps;
+  if (sequence !== undefined) {
+    if (!Array.isArray(sequence) || !sequence.length) {
+      throw new TypeError("injectFailure: sequence 는 비어 있지 않은 배열이어야 합니다");
+    }
+    steps = sequence.map((raw, index) => normalizeSequenceStep(raw, index));
+  }
+  const base = { status, abort: abortCode, body, contentType, headers, delayMs, passThrough };
+
+  const matchers = paths.map((item) => failureMatcher(item, { origin, prefix }));
+  const states = paths.map(() => ({ count: 0, index: 0, repeat: 0 }));
+
+  /* 이 경로가 쓸 다음 단계 — 없으면 null(공용 목이 받는다). */
+  const nextStep = (state) => {
+    if (!steps) return state.count >= times ? null : base;
+    while (state.index < steps.length) {
+      const step = steps[state.index];
+      if (state.repeat < step.times) {
+        state.repeat += 1;
+        return step;
+      }
+      state.index += 1;
+      state.repeat = 0;
+    }
+    return null;
+  };
+
+  const handlerFor = (state) => async (route) => {
+    const step = nextStep(state);
+    if (!step) {
+      await settleRoute(route, () => route.fallback());
       return;
     }
     state.count += 1;
-    if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    if (passThrough) {
-      /* "느린 성공" — 응답 내용은 공용 목이 정한다. */
-      await route.fallback();
+    const delay = step.delayMs === undefined ? 0 : step.delayMs;
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (step.passThrough) {
+      await settleRoute(route, () => route.fallback());
       return;
     }
-    if (abortCode) {
-      await route.abort(abortCode);
+    if (step.abort) {
+      await settleRoute(route, () => route.abort(step.abort));
       return;
     }
-    const resolved = normalizeBody(body, status);
-    const payload = typeof resolved === "function" ? resolved({ route, url: new URL(route.request().url()) }) : resolved;
-    await route.fulfill({
-      status,
-      contentType,
-      headers: { ...CORS, ...headers },
-      body: typeof payload === "string" ? payload : JSON.stringify(payload)
+    const stepStatus = step.status === undefined ? status : step.status;
+    await settleRoute(route, async () => {
+      const resolved = normalizeBody(step.body === undefined ? body : step.body, stepStatus);
+      const payload = typeof resolved === "function"
+        ? resolved({ route, url: new URL(route.request().url()) })
+        : resolved;
+      await route.fulfill({
+        status: stepStatus,
+        contentType: step.contentType || contentType,
+        headers: { ...CORS, ...headers, ...(step.headers || {}) },
+        body: typeof payload === "string" ? payload : JSON.stringify(payload)
+      });
     });
   };
-  await page.route(matcher, handler);
+
+  const handlers = states.map((state) => handlerFor(state));
+  for (let index = 0; index < matchers.length; index += 1) {
+    await page.route(matchers[index], handlers[index]);
+  }
   return {
-    get count() { return state.count; },
-    seen: () => state.count,
+    /* 경로별 소진 — 반환 시점의 값이 아니라 **읽는 시점**의 값이다(프록시). */
+    get count() { return states.reduce((sum, state) => sum + state.count, 0); },
+    get counts() {
+      const now = {};
+      for (let index = 0; index < paths.length; index += 1) now[paths[index]] = states[index].count;
+      return now;
+    },
+    seen: (which) => {
+      if (which === undefined) return states.reduce((sum, state) => sum + state.count, 0);
+      const index = paths.indexOf(String(which).trim());
+      return index === -1 ? 0 : states[index].count;
+    },
     restore: async () => {
-      if (typeof page.unroute === "function") await page.unroute(matcher, handler);
+      if (typeof page.unroute !== "function") return;
+      for (let index = 0; index < matchers.length; index += 1) {
+        await page.unroute(matchers[index], handlers[index]);
+      }
     }
   };
 }
@@ -149,12 +302,19 @@ export async function injectFailure(page, path, options = {}) {
 /* 여러 경로를 한 번에 — `{ "/api/office/events": { status: 500 }, ... }` */
 export async function injectFailures(page, entries, options = {}) {
   const controls = [];
+  const order = [];
   for (const [path, entry] of Object.entries(entries || {})) {
+    order.push(path);
     controls.push(await injectFailure(page, path, { ...options, ...entry }));
   }
+  const byPath = (key) => {
+    const index = order.indexOf(String(key).trim());
+    return index === -1 ? 0 : controls[index].seen();
+  };
   return {
     controls,
-    seen: (key) => controls[key]?.seen?.() ?? 0,
+    seen: byPath,
+    counts: () => Object.fromEntries(order.map((path) => [path, byPath(path)])),
     restore: async () => {
       for (const control of controls.reverse()) await control.restore();
     }
