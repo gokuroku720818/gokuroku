@@ -154,6 +154,8 @@ test("사유 붙은 안정 읽기는 테스트에서 더 쓰지 않는다(부재
 test("expectText·expectTextGone 을 쓰는 파일은 모두 import 한다", async () => {
   const offenders = [];
   for (const { name, source } of await testSources()) {
+    /* 정적 가드 파일은 검사 대상 문자열에 헬퍼 이름을 담는다(자기 자신을 위반으로 보지 않는다). */
+    if (name.endsWith("-guard.test.mjs")) continue;
     for (const helper of ["expectText", "expectTextGone"]) {
       const uses = new RegExp(`\\b${helper}\\(`).test(source);
       const imports = new RegExp(`import \\{[^}]*\\b${helper}\\b[^}]*\\} from "\\./lib/stable-text\\.mjs"`).test(source);

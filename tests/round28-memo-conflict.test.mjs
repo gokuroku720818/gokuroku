@@ -10,9 +10,9 @@
    6. 2열 KPI·목록은 200건·6,000자·XSS 문자열에도 넘치지 않고 스크립트를 실행하지 않는다.
 */
 import test, { before, after } from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
+import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -27,15 +27,7 @@ const mime = {
   ".svg": "image/svg+xml", ".png": "image/png"
 };
 
-function encryptStatusFixture(payload, password = TEST_PASS) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const iter = 150000;
-  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter, salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), generatedAt: payload.generatedAt };
-}
+const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture(tasks = [
   { title: "세금 신고", note: "12월 마감", tone: "warn", status: "확인", due: "12-10" },
@@ -299,7 +291,6 @@ async function openPage(options = {}) {
   return { context, page, errors, server };
 }
 
-const listText = (page, pattern) => readText(page, "#dash-open-tasks", pattern);
 
 async function addMemo(page, title, body) {
   await page.click("#dash-memo-add");
@@ -324,8 +315,8 @@ test("오프라인 A 복구 replace 가 그사이 B 가 추가한 메모를 지�
     const titles = server.state.items.map(item => item.title);
     assert.ok(titles.includes("A 오프라인") && titles.includes("B 온라인"), JSON.stringify(titles));
     assert.ok(titles.includes("장보기") && titles.includes("회의 준비"), "서버에 원래 있던 메모도 남아야 합니다");
-    assert.match(await listText(page, /A 오프라인/), /A 오프라인/);
-    assert.match(await listText(page, /B 온라인/), /B 온라인/);
+    await expectText(page, "#dash-open-tasks", /A 오프라인/);
+    await expectText(page, "#dash-open-tasks", /B 온라인/);
     await expectText(page, "#dash-open-count", /6건/);
     assert.ok(server.state.ops.some(op => op.op === "replace" && Array.isArray(op.deleted)), "tombstone 동봉 replace");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);
@@ -351,7 +342,7 @@ test("오프라인에서 완료한 메모는 tombstone 으로 지워지고 B 의
     assert.ok(server.state.items.some(item => item.id === "m-b"), "B 의 새 메모가 사라졌습니다");
     assert.ok(server.state.deleted.some(row => row.id === "m-1"), "삭제 tombstone 이 서버에 저장돼야 합니다");
     await expectTextGone(page, "#dash-open-tasks", /장보기/);
-    assert.match(await listText(page, /B 새 메모/), /B 새 메모/);
+    await expectText(page, "#dash-open-tasks", /B 새 메모/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();
@@ -376,8 +367,8 @@ test("오프라인 수정은 서버의 더 늦은 수정을 덮지 않고, 서�
     const byId = Object.fromEntries(server.state.items.map(item => [item.id, item]));
     assert.equal(byId["m-2"].memo, "A 가 고침", "A 의 수정이 서버 옛 값에 덮였습니다");
     assert.equal(byId["m-1"].title, "B 가 m-1 수정", "A 의 옛 사본이 B 의 늦은 수정을 덮었습니다");
-    assert.match(await listText(page, /A 가 고침/), /A 가 고침/);
-    assert.match(await listText(page, /B 가 m-1 수정/), /B 가 m-1 수정/);
+    await expectText(page, "#dash-open-tasks", /A 가 고침/);
+    await expectText(page, "#dash-open-tasks", /B 가 m-1 수정/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();
@@ -401,7 +392,7 @@ test("B 의 숨김 해제를 A 의 옛 숨김 스냅샷이 다시 숨기지 않�
     await page.waitForFunction(() => /서버에 저장되어/.test(document.getElementById("dash-memo-note").textContent));
     assert.deepEqual(server.state.hidden, [], "A 의 옛 숨김이 B 의 해제를 덮었습니다");
     assert.ok(server.state.unhidden.some(row => row.key === "정수기 필터|"));
-    assert.match(await listText(page, /A 메모/), /A 메모/);
+    await expectText(page, "#dash-open-tasks", /A 메모/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();
@@ -412,7 +403,7 @@ test("깨진 메모 payload 에도 화면이 죽지 않고 정상 행만 그린�
   const { context, page, errors } = await openPage({ brokenRead: true, expectedMemos: 0 });
   try {
     await page.waitForFunction(() => document.querySelectorAll("#dash-open-tasks li.memo").length === 1);
-    const text = await listText(page, /정상 메모/);
+    const text = await expectText(page, "#dash-open-tasks", /정상 메모/);
     assert.match(text, /정상 메모/);
     assert.doesNotMatch(text, /나쁜 id|중복|버림|broken/);
     await expectText(page, "#dash-open-count", /3건/, "정상 메모 1 + 숨기지 않은 상태 항목 2");
@@ -508,7 +499,7 @@ test("2열 KPI·목록은 200건·6,000자·XSS 문자열에도 넘치지 않는
     assert.ok(tiles.every(width => width > 100), "KPI 타일이 찌그러졌습니다: " + tiles.join(","));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), true);
     assert.equal(await page.evaluate(() => window.__xss), undefined, "XSS 문자열이 실행됐습니다");
-    assert.match(await listText(page, /<img src=x/), /<img src=x/);
+    await expectText(page, "#dash-open-tasks", /<img src=x/);
     assert.deepEqual(errors.filter(text => !/Failed to load resource/.test(text)), []);
   } finally {
     await context.close();

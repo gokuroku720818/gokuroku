@@ -8,9 +8,9 @@
    4. 서버에 못 보내면 기기(localStorage)에 남기고 '기기에만 저장됨'이라고 알린다.
 */
 import test, { before, after } from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
-import { readText, waitTextEquals, expectText, expectTextGone } from "./lib/stable-text.mjs";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
+import { waitTextEquals, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -25,15 +25,7 @@ const mime = {
   ".svg": "image/svg+xml", ".png": "image/png"
 };
 
-function encryptStatusFixture(payload, password = TEST_PASS) {
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const iter = 150000;
-  const key = pbkdf2Sync(password, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { v: 1, alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", iter, salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), generatedAt: payload.generatedAt };
-}
+const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
 function statusFixture() {
   return {
@@ -198,11 +190,10 @@ async function openPage(options = {}) {
 test("메모 추가·수정·완료와 상태 항목 숨김이 서버에 저장된다 (390×844)", async () => {
   const { context, page, errors, server } = await openPage();
   try {
-    const listText = (pattern) => readText(page, "#dash-open-tasks", pattern);
     await page.waitForFunction(() => document.querySelectorAll("#dash-open-tasks li.memo").length === 2);
-    assert.match(await listText(/장보기/), /장보기/);
-    assert.match(await listText(/회의 준비/), /회의 준비/);
-    assert.match(await listText(/세금 신고/), /세금 신고/, "상태 목록 항목이 보여야 합니다");
+    await expectText(page, "#dash-open-tasks", /장보기/);
+    await expectText(page, "#dash-open-tasks", /회의 준비/);
+    await expectText(page, "#dash-open-tasks", /세금 신고/, "상태 목록 항목이 보여야 합니다");
     await expectTextGone(page, "#dash-open-tasks", /정수기 필터/, "hidden_threads 의 항목은 숨습니다");
     assert.equal(await waitTextEquals(page, "#dash-open-count", "3건"), "3건", "메모 2 + 보이는 상태 1");
     await expectText(page, "#dash-open-sub", /메모 2건/);

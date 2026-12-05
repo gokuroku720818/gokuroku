@@ -1,7 +1,7 @@
 import test from "node:test";
+import { encryptStatusEnvelope } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { chromium } from "playwright";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
@@ -255,13 +255,7 @@ test("밀려난 표식의 키를 다시 넣으면 살아난다 — 부활 방지
 
 const TEST_PASS = "round40-pass";
 
-function encryptedStatus(pass, payload) {
-  const salt = randomBytes(16), iv = randomBytes(12), iter = 150000;
-  const key = pbkdf2Sync(pass, salt, iter, 32, "sha256");
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]);
-  return { salt: salt.toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64"), iter };
-}
+const encryptedStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
 async function routeOffice(page, handlers) {
   await page.route("**/data/status.enc.json*", (route) => route.fulfill({
