@@ -1,5 +1,6 @@
 import test from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs";
+import { injectFailure } from "./lib/failure.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -360,7 +361,7 @@ const TEST_PASS = "round41-pass";
 
 const encryptedStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
-async function routeOffice(page, handlers) {
+async function routeOffice(page) {
   await page.route("**/data/status.enc.json*", (route) => route.fulfill({
     status: 200, contentType: "application/json; charset=utf-8",
     body: JSON.stringify(encryptedStatus(TEST_PASS, { agent: { state: "가동 중" }, updatedAt: "2026-12-05 08:10:00" }))
@@ -368,12 +369,7 @@ async function routeOffice(page, handlers) {
   await mockOfficeRoutes(page, {
     statusKey: TEST_PASS,
     newsAnalyses: { ok: true, items: [] },
-    fallback: { ok: true, items: [] },
-    handlers: {
-      "/api/office/news-analyses": handlers.analyses
-        ? (ctx) => handlers.analyses(ctx.route, { "access-control-allow-origin": "*" })
-        : { ok: true, items: [] }
-    }
+    fallback: { ok: true, items: [] }
   });
 }
 
@@ -397,18 +393,12 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
   page.on("console", (message) => {
     if (message.type() === "error" && !/status of 429/.test(message.text())) errors.push(message.text());
   });
-  const state = { analyses: 0 };
   try {
-    await routeOffice(page, {
-      analyses: async (route, cors) => {
-        state.analyses += 1;
-        await route.fulfill({ status: 429, contentType: "application/json; charset=utf-8", headers: cors,
-          body: JSON.stringify({ ok: false, error: "throttled" }) });
-      }
+    /* Round 58 — 손으로 쓰던 429 주입과 Apps Script 목은 공용 헬퍼가 맡는다(기본 목은 작업함 빈 목록). */
+    await routeOffice(page);
+    const analysesFailure = await injectFailure(page, "/api/office/news-analyses", {
+      status: 429, body: { ok: false, error: "throttled" }
     });
-    await page.route("https://script.google.com/**", (route) => route.fulfill({
-      status: 200, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, tasks: [] }) }));
 
     await unlock(page, url);
     await page.click('[data-screen="news"]');
@@ -416,7 +406,7 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
 
     await page.click("#news-backoff [data-news-retry]");
     await page.waitForSelector("#news-backoff [data-news-retry][disabled]", { timeout: 8000 });
-    const reads = state.analyses;
+    const reads = analysesFailure.seen();
     /* Round 51 — 요청은 진행 중(`재시도 중…`)과 비활성을 동시에 갖는다. 429 응답이 오기 전에
        한 번 읽으면 부하가 큰 CI 에서 `재시도 중…` 을 읽어 깨진다(단일 읽기 금지, Round 48 의 연장).
        "비활성 + 잠시 후 다시"로 **안정된 뒤** 읽는다. */
@@ -429,7 +419,7 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
 
     /* 예전에는 이 자리에서 20초가 지나도 라벨·비활성이 멈춰 있었다(다시 그리는 타이머가 없었다). */
     await page.waitForSelector("#news-backoff:not([hidden]) [data-news-retry]:not([disabled])", { timeout: 26000 });
-    assert.equal(state.analyses, reads, "다시 그리기만으로 요청이 나갔습니다");
+    assert.equal(analysesFailure.seen(), reads, "다시 그리기만으로 요청이 나갔습니다");
     /* 라벨은 한 번에 읽지 않는다 (Round 48) — 부하가 큰 CI 에서는 다시 그리기 사이로
        `다시 시도 중` 상태가 한 번 스칠 수 있다. "열린 채로 안정되는가"를 기다린다. */
     await page.waitForFunction(() => {
@@ -439,8 +429,8 @@ test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 
 
     /* 정말 열렸는가 — 누르면 요청이 한 번 나간다. */
     await page.click("#news-backoff [data-news-retry]");
-    for (let i = 0; i < 40 && state.analyses === reads; i += 1) await page.waitForTimeout(100);
-    assert.ok(state.analyses > reads, "열린 버튼이 요청을 내지 않았습니다: " + reads + " → " + state.analyses);
+    for (let i = 0; i < 40 && analysesFailure.seen() === reads; i += 1) await page.waitForTimeout(100);
+    assert.ok(analysesFailure.seen() > reads, "열린 버튼이 요청을 내지 않았습니다: " + reads + " → " + analysesFailure.seen());
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);

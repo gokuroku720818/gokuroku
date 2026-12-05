@@ -1,5 +1,6 @@
 import test, { before, after } from "node:test";
-import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
+import { APPS_SCRIPT_ORIGIN, OFFICE_API_ORIGIN, encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
+import { injectFailure, injectFailures } from "./lib/failure.mjs";
 import assert from "node:assert/strict";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
@@ -391,27 +392,25 @@ test("관제 대시보드가 KPI·추이·체크리스트·정기 자동화를 �
 });
 
 test("🎁 경품 이벤트 카드 — 필터·상태 칩·⟳ 시트 동기화 접수 (모바일 390×844)", async () => {
-  const { context, page, errors, seen } = await openContext({ width: 390, height: 844 });
+  /* 카드가 읽는 응답 구조를 그대로 고정한다 — items·counts·owners·updated_at.
+     Round 58 — 응답은 공용 목의 경품 핸들러로 넘기고, 라우트의 CORS·문자열화는 lib 한 곳에 둔다. */
+  const EVENTS = {
+    ok: true,
+    configured: true,
+    updated_at: "2026-12-04 09:10",
+    source: "Events!A1:Z200",
+    items: [
+      { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권", updated_at: "" },
+      { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-04", draw_date: "2026-12-18", status: "응모완료", link: "https://survey.example/y", note: "", updated_at: "" },
+      { id: "3", owner: "오공", event: "과거 응모", deadline: "", draw_date: "2026-12-02", status: "당첨", link: "", note: "", updated_at: "" }
+    ],
+    counts: { "응모완료": 1, "발표대기": 1, "당첨": 1, "미당첨": 0 },
+    owners: { "오공": 2, "우현": 1 }
+  };
+  const { context, page, errors, seen } = await openContext({ width: 390, height: 844 }, [], {
+    handlers: { "/api/office/events": () => EVENTS }
+  });
   try {
-    /* 카드가 읽는 응답 구조를 그대로 고정한다 — items·counts·owners·updated_at. */
-    await page.route("https://ai-debate-room-us.onrender.com/api/office/events", route => route.fulfill({
-      status: 200,
-      contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({
-        ok: true,
-        configured: true,
-        updated_at: "2026-12-04 09:10",
-        source: "Events!A1:Z200",
-        items: [
-          { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권", updated_at: "" },
-          { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-04", draw_date: "2026-12-18", status: "응모완료", link: "https://survey.example/y", note: "", updated_at: "" },
-          { id: "3", owner: "오공", event: "과거 응모", deadline: "", draw_date: "2026-12-02", status: "당첨", link: "", note: "", updated_at: "" }
-        ],
-        counts: { "응모완료": 1, "발표대기": 1, "당첨": 1, "미당첨": 0 },
-        owners: { "오공": 2, "우현": 1 }
-      })
-    }));
     await unlockPage(page);
     await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
     await expectText(page, "#dash-events-note", /2026-12-04 09:10/, "기준 시각(시트 동기화 시각)을 보인다");
@@ -760,13 +759,9 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     const first = await readText(page, "#tasks-foot", /작업함 1건 · \d{2}:\d{2} 갱신$/);
     assert.match(first, /작업함 1건 · \d{2}:\d{2} 갱신$/);
 
-    const failHandler = route => route.fulfill({
-      status: 500,
-      contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: false })
+    const failHandler = await injectFailure(page, APPS_SCRIPT_ORIGIN, {
+      status: 500, body: { ok: false }
     });
-    await page.route("https://script.google.com/**", failHandler);
     await page.click("#refresh-btn");
     await page.waitForTimeout(400);
     await page.click("#refresh-btn");
@@ -775,7 +770,7 @@ test("tasks panel keeps the last success time and reports a stalled connection a
     assert.match(stalled, /작업함 1건 · \d{2}:\d{2} 기준 · 연결 지연$/);
     await expectText(page, "#panel-body .p-state", /작업함 연결 지연/);
 
-    await page.unroute("https://script.google.com/**", failHandler);
+    await failHandler.restore();
     await page.click("#refresh-btn");
     await page.waitForFunction(() => /작업함 연결됨/.test(document.querySelector("#panel-body .p-state").textContent), null, { timeout: 5000 });
     await expectText(page, "#tasks-foot", /작업함 1건 · \d{2}:\d{2} 갱신$/);
@@ -819,13 +814,12 @@ test("대시보드 수동 새로고침은 실제 결과대로 알린다 — 실�
     await page.waitForSelector("#dash-refresh-btn");
     const before = await readText(page, "#dash-open-count", /\d+건|—/);
 
-    /* 현황(status.enc.json)과 작업함(Apps Script)을 모두 실패시킨다. */
-    const failStatus = route => route.fulfill({
-      status: 500, contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: false })
+    /* 현황(status.enc.json)과 작업함(Apps Script)을 모두 실패시킨다 — 주입은 한 줄, 해제는 restore. */
+    const failures = await injectFailures(page, {
+      [new URL(sharedUrl).origin + "/data/status.enc.json"]: { status: 500, body: { ok: false } },
+      [APPS_SCRIPT_ORIGIN]: { status: 500, body: { ok: false } }
     });
-    await page.route("**/data/status.enc.json*", failStatus);
-    await page.route("https://script.google.com/**", failStatus);
+    assert.equal(failures.controls.length, 2);
 
     await page.click("#dash-refresh-btn");
     /* 실패는 토스트가 아니라 피드에도 남는다 — 시세 토스트에 덮여도 사라지지 않는 신호. */
@@ -1691,8 +1685,9 @@ test("오프라인이 되면 카톡 머리가 '연결됨'을 내리고 원인·�
     assert.match(await page.locator("#kt-chip").textContent(), /연결됨/);
 
     /* 목(mock) 라우트는 오프라인에서도 응답하므로, 끊긴 회선처럼 요청 자체를 실패시킨다. */
-    const abortKakao = route => route.abort("internetdisconnected");
-    await page.route("**/api/office/kakao/**", abortKakao);
+    const kakaoOffline = await injectFailure(page, `${OFFICE_API_ORIGIN}/api/office/kakao/`, {
+      abort: "internetdisconnected", prefix: true
+    });
     await context.setOffline(true);
     const startedAt = Date.now();
     await page.click("#kt-refresh");
@@ -1705,7 +1700,7 @@ test("오프라인이 되면 카톡 머리가 '연결됨'을 내리고 원인·�
     /* 저장된 방 목록은 그대로 남는다 — 끊겼다고 화면을 비우지 않는다. */
     assert.equal(await page.locator("#kt-rooms .kt-room").count(), 3);
 
-    await page.unroute("**/api/office/kakao/**", abortKakao);
+    await kakaoOffline.restore();
     await context.setOffline(false);
     /* online 핸들러가 스스로 다시 받는다 — 사용자가 '다시 시도'를 또 누를 필요가 없다. */
     await page.waitForFunction(() => /연결됨/.test(document.getElementById("kt-chip").textContent), null, { timeout: 15000 });
@@ -1985,8 +1980,9 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
     await page.waitForFunction(() => /연결됨/.test(document.getElementById("kt-chip").textContent));
 
     /* 끊긴 회선: 목 라우트도 응답하지 못하게 막고 오프라인으로 만든다. */
-    const abortKakao = route => route.abort("internetdisconnected");
-    await page.route("**/api/office/kakao/**", abortKakao);
+    const kakaoOffline = await injectFailure(page, `${OFFICE_API_ORIGIN}/api/office/kakao/`, {
+      abort: "internetdisconnected", prefix: true
+    });
     await context.setOffline(true);
     await page.click("#kt-refresh");
     await page.waitForSelector(".kt-fail", { timeout: 8000 });
@@ -1995,11 +1991,9 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
 
     /* 복귀 순간부터 요청을 센다 — online 자동 재로드 + 수동 새로고침을 거의 동시에 일으킨다.
        응답을 잠깐 늦춰 두 로드가 반드시 겹치는 상황을 만든다(예전 코드면 두 벌이 동시에 돈다). */
-    await page.unroute("**/api/office/kakao/**", abortKakao);
-    await page.route("**/api/office/kakao/status", async route => {
-      await new Promise(resolve => setTimeout(resolve, 600));
-      await route.fallback();
-    });
+    await kakaoOffline.restore();
+    /* 지연만 주고 공용 목이 응답하게 한다 — 두 로드가 반드시 겹치는 상황을 만든다. */
+    await injectFailure(page, "/api/office/kakao/status", { delayMs: 600, passThrough: true });
     stat.status = 0; stat.inbox = 0; stat.active = 0; stat.maxActive = 0;
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -2272,15 +2266,8 @@ test("옵시디언 답변 칩은 코드 안 링크를 빼고, 같은 질문의 �
 /* Round 21 — 📰 뉴스 분석 응답이 실패했을 때 '분석 없음'으로 단정하지 않는다( 모바일 390×844). */
 test("📰 뉴스 분석을 불러오지 못하면 결과 없음이 아니라 확인 실패로 보인다", async () => {
   const { context, page, errors } = await openContext({ width: 390, height: 844 });
-  let calls = 0;
-  await page.route("https://ai-debate-room-us.onrender.com/api/office/news-analyses", route => {
-    calls += 1;
-    return route.fulfill({
-      status: 500,
-      contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: false, error: "boom" })
-    });
+  const newsFailure = await injectFailure(page, "/api/office/news-analyses", {
+    status: 500, body: { ok: false, error: "boom" }
   });
   try {
     await unlockPage(page);
@@ -2292,7 +2279,7 @@ test("📰 뉴스 분석을 불러오지 못하면 결과 없음이 아니라 �
     assert.ok(badges.every(b => b.trim() === "확인 실패"), `배지가 '결과 없음'으로 단정했습니다: ${badges.join(",")}`);
     assert.equal(await page.locator("#news-period-list .news-acc-request").count(), 0,
       "결과 유무를 모르는 상태에서 재요청 버튼을 권하지 않습니다");
-    assert.ok(calls >= 1);
+    assert.ok(newsFailure.seen() >= 1);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `가로 넘침 ${overflow}px`);
     /* 500 응답은 브라우저가 콘솔에 남긴다 — 의도한 실패이므로 그 줄만 빼고 JS 오류가 없어야 한다. */
@@ -2305,34 +2292,27 @@ test("📰 뉴스 분석을 불러오지 못하면 결과 없음이 아니라 �
 /* Round 21 — 🎁 경품 이벤트: 칩 숫자는 반대쪽 필터를 반영하고, 새로고침이 실패해도
    마지막으로 받은 목록을 숨기지 않는다(모바일 390×844). */
 test("🎁 경품 필터 숫자·갱신 실패 표시가 목록과 어긋나지 않는다", async () => {
-  const { context, page, errors } = await openContext({ width: 390, height: 844 });
-  let failEvents = false;
-  await page.route("https://ai-debate-room-us.onrender.com/api/office/events", (route) => {
-    if (failEvents) {
-      return route.fulfill({
-        status: 500,
-        contentType: "application/json; charset=utf-8",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify({ ok: false, error: "boom" })
-      });
+  /* Round 58 — 경품 응답은 공용 목의 `events` 핸들러가 들고, 실패는 토글로 바꾼다(라우트를 손으로
+     걸면 CORS·본문 문자열화를 또 적어야 한다 — 실패가 "서버 500"이 아니라 "요청 차단"으로 보인다). */
+  const EVENTS = {
+    ok: true,
+    configured: true,
+    updated_at: "2026-12-04 09:10",
+    items: [
+      { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "", note: "" },
+      { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-06", draw_date: "2026-12-18", status: "응모완료", link: "", note: "" },
+      { id: "3", owner: "오공", event: "지난 응모", deadline: "2026-11-20", draw_date: "2026-12-02", status: "응모완료", link: "", note: "" }
+    ],
+    counts: { "응모완료": 2, "발표대기": 1 },
+    owners: { "오공": 2, "우현": 1 }
+  };
+  const state = { failEvents: false };
+  const { context, page, errors } = await openContext({ width: 390, height: 844 }, [], {
+    handlers: {
+      "/api/office/events": () => (state.failEvents
+        ? httpReply({ ok: false, error: "boom" }, { status: 500 })
+        : EVENTS)
     }
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json; charset=utf-8",
-      headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify({
-        ok: true,
-        configured: true,
-        updated_at: "2026-12-04 09:10",
-        items: [
-          { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "", note: "" },
-          { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-06", draw_date: "2026-12-18", status: "응모완료", link: "", note: "" },
-          { id: "3", owner: "오공", event: "지난 응모", deadline: "2026-11-20", draw_date: "2026-12-02", status: "응모완료", link: "", note: "" }
-        ],
-        counts: { "응모완료": 2, "발표대기": 1 },
-        owners: { "오공": 2, "우현": 1 }
-      })
-    });
   });
   try {
     await unlockPage(page);
@@ -2352,7 +2332,7 @@ test("🎁 경품 필터 숫자·갱신 실패 표시가 목록과 어긋나지 
     await page.waitForFunction(() => document.querySelectorAll("#dash-events-list .ev-row").length === 3);
 
     /* 새로고침이 실패해도 마지막 목록은 남고, 갱신 실패를 알린다. */
-    failEvents = true;
+    state.failEvents = true;
     await page.click("#dash-events-refresh");
     await page.waitForFunction(() => /갱신하지 못했습니다/.test(document.getElementById("dash-events-list").textContent));
     assert.equal(await page.locator("#dash-events-list .ev-row").count(), 3, "실패한 새로고침이 목록을 지웠습니다");

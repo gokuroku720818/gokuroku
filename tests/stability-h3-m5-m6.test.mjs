@@ -55,11 +55,31 @@ const STALE_TASKS = [
 let sharedServer = null, sharedUrl = "", sharedBrowser = null;
 
 async function mockRoutes(page, options = {}) {
+  /* Round 58 — 손으로 적던 Apps Script 목을 `mockOfficeRoutes` 로 옮겼다. 이 테스트가 보는 것은
+     "늦게 온 첫 목록이 새 목록을 덮지 않는가"(M5)라, 첫 목록 읽기만 늦게 답하게 하고 그 읽기를
+     세는 일만 남긴다. `tasks` 가 함수면 매 요청마다 불리며 `ctx.method` 를 받는다. */
   const ctl = { armSlow: false, listCount: 0, methods: [] };
   await mockOfficeRoutes(page, {
+    statusKey: TEST_PASS,
+    pass: TEST_PASS,
+    readViaPost: true,
     status: {
       ok: true, pin_required: false, pin_valid: true,
       gemini_model: "gemini-3.8-pro", groq_model: "openai/gpt-oss-120b (high)", status_key: TEST_PASS
+    },
+    tasks: async (ctx) => {
+      const listRead = ctx.method === "GET"
+        || (ctx.method === "POST" && (ctx.body.action === "list" || ctx.body.action === "tasks"));
+      if (!listRead) return FRESH_TASKS;
+      ctl.listCount += 1;
+      ctl.methods.push(ctx.method);
+      if (ctl.armSlow) {
+        /* 이 한 번의 읽기는 늦게 도착한다 — 그 사이에 새 읽기가 끝나야 한다(M5) */
+        ctl.armSlow = false;
+        await new Promise(resolve => setTimeout(resolve, options.slowTaskList || 1200));
+        return STALE_TASKS;
+      }
+      return FRESH_TASKS;
     },
     handlers: {
       /* 응답도 없고 끊지도 않는 서버 — 타임아웃이 없으면 버튼이 영구 잠긴다(M-3) */
@@ -73,35 +93,6 @@ async function mockRoutes(page, options = {}) {
         ].join("\n") + "\n"
       })
     }
-  });
-  await page.route("https://script.google.com/**", async route => {
-    const req = route.request();
-    const u = new URL(req.url());
-    const cb = u.searchParams.get("callback");
-    let payload;
-    let tasks = FRESH_TASKS;
-    const isList = req.method() === "POST"
-      ? (() => { try { return JSON.parse(req.postData() || "{}").action === "list"; } catch { return false; } })()
-      : true;
-    let body = {};
-    if (req.method() === "POST") { try { body = JSON.parse(req.postData() || "{}"); } catch {} }
-    if (isList) {
-      ctl.listCount += 1;
-      ctl.methods.push(req.method());
-      if (ctl.armSlow) {
-        /* 이 한 번의 읽기는 늦게 도착한다 — 그 사이에 새 읽기가 끝나야 한다(M5) */
-        ctl.armSlow = false;
-        await new Promise(resolve => setTimeout(resolve, options.slowTaskList || 1200));
-        tasks = STALE_TASKS;
-      }
-      const authorized = req.method() === "POST" ? body.pw === TEST_PASS : u.searchParams.get("pw") === TEST_PASS;
-      payload = authorized ? { ok: true, tasks, read_via: "post" } : { ok: false, error: "unauthorized" };
-    } else {
-      payload = body.pw === TEST_PASS ? { ok: true, id: 900 } : { ok: false, error: "unauthorized" };
-    }
-    const json = JSON.stringify(payload);
-    if (cb) await route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: `${cb}(${json});` });
-    else await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", headers: { "access-control-allow-origin": "*" }, body: json });
   });
   return ctl;
 }
