@@ -1400,6 +1400,7 @@ html[data-theme="light"] .dash-todo li { background: rgba(20, 40, 70, .03); }
 .rt-last.skipped { color: #ffd166; }
 .rt-last.none, .rt-last.unknown { color: var(--muted-2); }
 .rt-next { padding: 1px 6px; border-radius: 999px; background: rgba(127, 212, 255, .1); }
+.rt-metrics { padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: #b9c6d6; font-variant-numeric: tabular-nums; }
 .rt-hist { margin-top: 4px; font-size: 10px; color: var(--muted-2); }
 .rt-hist summary { cursor: pointer; font-weight: 700; }
 .rt-hist ol { margin: 5px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }

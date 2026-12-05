@@ -6167,6 +6167,24 @@
     return "기록 없음";
   }
 
+  /* 자동화 회차 숫자 — 서버(스냅샷·백엔드)가 이미 숫자만 걸러 내려주지만 화면은 한 번 더 본다.
+     상태 파일은 사람 손도 거치므로 `null`·`"3"`·NaN·음수·거대값이 올 수 있고, `Number(null)` 은
+     0 이라 타입 확인 없이 쓰면 "시도 0"으로 거짓말을 한다. 값이 하나도 없으면 빈 문자열이다. */
+  var AUTO_METRIC_MAX = { attempts: 1000, budget_skips: 1000, elapsed_seconds: 86400 };
+  var AUTO_METRIC_LABELS = [["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]];
+  function autoMetricsText(m) {
+    if (!m || typeof m !== "object" || Array.isArray(m)) return "";
+    var parts = [];
+    AUTO_METRIC_LABELS.forEach(function (pair) {
+      var key = pair[0];
+      var n = m[key];
+      if (typeof n !== "number" || !isFinite(n) || n < 0 || n > AUTO_METRIC_MAX[key]) return;
+      if (key === "elapsed_seconds") parts.push((Math.round(n * 10) / 10) + "초");
+      else parts.push(pair[1] + " " + Math.floor(n));
+    });
+    return parts.join(" · ");
+  }
+
   function fetchDashJson(path, done) {
     var headers = {};
     officeAuthHeaders(headers);
@@ -7227,9 +7245,11 @@
               '<b>' + esc(autoResultText(r)) + '</b>' + (h && h.note ? '<em>' + esc(h.note) + '</em>' : "") + '</li>';
           }).join("") + "</ol></details>";
       }
+      var metricText = autoMetricsText(row.last_metrics);
       return '<li class="rt-row"><div class="rt-top">' + nameHTML + schedHTML + stateHTML + '</div>' +
         '<div class="rt-meta"><span class="rt-last ' + esc(result || "none") + '">마지막 ' + esc(shortWhen(row.last_run_at) || "기록 없음") +
           (result ? " · " + esc(autoResultText(result)) : "") + '</span>' +
+        (metricText ? '<span class="rt-metrics">' + esc(metricText) + '</span>' : "") +
         (row.next_run_at ? '<span class="rt-next">다음 ' + esc(shortWhen(row.next_run_at)) + '</span>' : "") + '</div>' +
         histHTML +
         (row.safe_run && row.run_key ? '<button type="button" class="rt-run" data-run-key="' + esc(row.run_key) + '">▶ 실행</button>' : "") +
