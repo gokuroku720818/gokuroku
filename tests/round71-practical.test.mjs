@@ -53,7 +53,7 @@ function buildApi(names, prelude = "") {
   )();
 }
 
-const api = buildApi(["stampMs", "evDateClean", "evDueDate"], [
+const api = buildApi(["stampMs", "stampSortMs", "evDateClean", "evDueDate"], [
   `var INSTANT_OFFSET_MAX_MINUTES = ${contract.instant.offset_max_minutes};`,
   "var EV_DUE_YEAR_MIN = 1900, EV_DUE_YEAR_MAX = 2100;",
   "function pad2(n){ return (n < 10 ? \"0\" : \"\") + n; }"
@@ -74,23 +74,32 @@ test("계약 v13 골든 표를 stampMs 가 모두 같은 순간으로 읽는다"
     if (row.valid) {
       assert.equal(got, Date.parse(row.kst), `stampMs(${row.input}) = ${got}, 기대 ${row.kst}`);
     } else {
-      assert.equal(got, 0, `거부해야 할 값을 읽었습니다: ${row.input} → ${got}`);
+      assert.equal(got, null, `거부해야 할 값을 읽었습니다: ${row.input} → ${got}`);
     }
   }
 });
 
-test("1970-01-01T00:00:00Z 는 유효하지만 정렬 키가 0 — 부적합과 같은 값이다(문서화된 경계)", () => {
-  /* `stampMs` 의 0 은 "읽을 수 없음"의 표식이다. epoch 0 은 **유효한 유일한 0** 이라 둘이 같은 값을
-     낸다. 정렬 결과는 같다(1970 은 언제나 가장 이르다). 구분이 필요한 곳은 날짜 쪽이다. */
+test("1970-01-01T00:00:00Z 는 0, 읽을 수 없는 값은 null — Round 72 가 센티널을 나눴다", () => {
+  /* 계약 `instant.sentinel`. 예전에는 둘 다 0 이라 `stampMs(...) >= since` 같은 비교에서 깨진 값이
+     '요청 뒤에 생긴 값'으로 통과했다. 정렬에서는 null 을 가장 이른 자리(-Infinity)로 보낸다. */
   assert.equal(api.stampMs("1970-01-01T00:00:00Z"), 0);
-  assert.equal(api.stampMs("그날"), 0);
+  assert.equal(api.stampMs("그날"), null);
+  assert.equal(api.stampSortMs("그날"), -Infinity);
+  assert.equal(api.stampSortMs("1970-01-01T00:00:00Z"), 0);
   assert.equal(api.evDueDate("1970-01-01T00:00:00Z"), "1970-01-01");
 });
 
 // ── 2. 골든 표 — 마감 날짜(evDueDate) ────────────────────────────────
 test("계약 골든 표의 due 와 evDueDate 가 모든 행에서 같다", () => {
+  /* Round 72 — 연-월만 적힌 값(`2026-12`)은 '순간' 표가 아니라 마감 두 층(`deadline.month_cases`)이
+     본다. 순간 표에서는 거부(due "")가 맞고, 마감 칸에서는 그 달 말일로 그린다. */
+  const monthOnly = new Set(contract.deadline.month_cases.map((row) => row.input));
   for (const row of CASES) {
+    if (monthOnly.has(row.input)) continue;
     assert.equal(api.evDueDate(row.input), row.due ?? "", `evDueDate(${row.input})`);
+  }
+  for (const row of contract.deadline.month_cases) {
+    assert.equal(api.evDueDate(row.input), row.due, `evDueDate(${row.input})`);
   }
 });
 

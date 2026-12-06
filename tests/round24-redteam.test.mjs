@@ -149,15 +149,15 @@ test("taskStampMs 는 오프셋을 실제 시각으로 읽는다", () => {
     "-05:00 23:30(12-05 13:30 KST) 이 12-05 10:00 KST 보다 늦다");
 });
 
-test("달력에 없는 날짜·빈 값·깨진 문자열은 0 이다", () => {
+test("달력에 없는 날짜·빈 값·깨진 문자열은 null 이다(Round 72 센티널)", () => {
   for (const CreatedAt of ["2026-02-31 09:00:00", "2026-13-01T00:00:00", "2026-12-04T25:00:00",
     "2026-12-04T13:26:48+99:99", "", null, undefined, "어제",
     "2026-12-04" + "9".repeat(5000), 20261204]) {
-    assert.equal(api.taskStampMs({ CreatedAt }), 0, String(CreatedAt));
+    assert.equal(api.taskStampMs({ CreatedAt }), null, String(CreatedAt));
   }
-  /* ISO 가 아닌 모양은 Date.parse 에 맡기는 기존 호완 경로가 남아 있다(날짜만 인식). */
-  assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04T23:59:59Z<script>" }), 0, "뒤에 붙은 쓰레기는 통과하지 않는다");
-  assert.equal(api.taskStampMs(null), 0);
+  /* Round 72 — `Date.parse` 폴백을 걷어냈다. 계약 밖 꼬리가 붙은 값은 화면도 읽지 않는다. */
+  assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04T23:59:59Z<script>" }), null, "뒤에 붙은 쓰레기는 통과하지 않는다");
+  assert.equal(api.taskStampMs(null), null);
   assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04" }), Date.UTC(2026, 11, 4, 0, 0, 0) - 9 * 3600 * 1000);
 });
 

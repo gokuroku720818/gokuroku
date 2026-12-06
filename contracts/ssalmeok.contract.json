@@ -1,6 +1,6 @@
 {
   "name": "ssalmeok",
-  "version": 13,
+  "version": 14,
   "updated": "2026-12-06",
   "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다.",
   "summary_keys": [
@@ -76,7 +76,39 @@
       1900,
       2100
     ],
-    "note": "마감일은 추첨일 자리 표기를 받지 않는다 — '미공지'가 마감으로 둔갑하면 마감이 지난 줄 모른다. 시각이 붙어 와도 날짜만 보고(2026-12-13 23:30 → 2026-12-13), 연-월만 적힌 값은 그 달로 본다."
+    "note": "마감일은 추첨일 자리 표기를 받지 않는다 — '미공지'가 마감으로 둔갑하면 마감이 지난 줄 모른다. 시각이 붙어 와도 날짜만 보고(2026-12-13 23:30 → 2026-12-13), 연-월만 적힌 값은 그 달로 본다.",
+    "month_only": {
+      "kept": "YYYY-MM",
+      "due": "month_end",
+      "note": "연-월만 적힌 마감(`2026-12`·`2027-01 초`·`2027년 1월호`)은 두 층에서 다르게 다룬다. (1) **값**은 `YYYY-MM` 그대로 남긴다 — 백엔드 `_safe_date_text(kind='month')`·볼트 검사기·화면 입력이 월을 잃지 않는다. (2) **마감 날짜**는 그 달의 **말일**로 본다(`2026-12` → `2026-12-31`, `2024-02` → `2024-02-29`) — 화면 D-Day·정렬이 '그 달 언제까지'를 셀 수 있어야 한다. 두 층이 같은 달을 가리키는지는 `month_cases` 가 고정한다(Round 72)."
+    },
+    "month_cases": [
+      {
+        "input": "2026-12",
+        "kept": "2026-12",
+        "due": "2026-12-31"
+      },
+      {
+        "input": "2027-01 초",
+        "kept": "2027-01",
+        "due": "2027-01-31"
+      },
+      {
+        "input": "2027년 1월호",
+        "kept": "2027-01",
+        "due": "2027-01-31"
+      },
+      {
+        "input": "2024-02",
+        "kept": "2024-02",
+        "due": "2024-02-29"
+      },
+      {
+        "input": "2026-02",
+        "kept": "2026-02",
+        "due": "2026-02-28"
+      }
+    ]
   },
   "automation_metrics": {
     "field": "last_metrics",
@@ -287,8 +319,105 @@
         "valid": false,
         "due": "",
         "note": "다섯 자리 연도 — 표준 표기가 아니다"
+      },
+      {
+        "input": "2026-02-29T00:00:00+09:00",
+        "valid": false,
+        "due": "",
+        "note": "잘못된 윤년 — 2026년 2월 29일은 없다"
+      },
+      {
+        "input": "2024-02-29T00:00:00+09:00",
+        "valid": true,
+        "kst": "2024-02-29T00:00:00+09:00",
+        "due": "2024-02-29",
+        "note": "윤년 2월 29일은 유효하다"
+      },
+      {
+        "input": "﻿2026-12-06T08:26:00+09:00",
+        "valid": false,
+        "due": "",
+        "note": "BOM(U+FEFF)이 붙은 값 — JS `trim` 은 조용히 지우지만 서버는 거부한다. 값의 일부가 아니다"
+      },
+      {
+        "input": "​2026-12-06T08:26:00+09:00",
+        "valid": false,
+        "due": "",
+        "note": "제로폭 공백(U+200B) — 눈에 보이지 않는 문자가 시각을 가리면 안 된다"
+      },
+      {
+        "input": "2026-12-06T08:26:00\u0000",
+        "valid": false,
+        "due": "",
+        "note": "NUL 제어문자 — 다듬은 뒤에도 남아 있으면 값이 깨진 것이다"
+      },
+      {
+        "input": "2026-12-06T08:26:00+09:00 ",
+        "valid": true,
+        "kst": "2026-12-06T08:26:00+09:00",
+        "due": "2026-12-06",
+        "note": "끝 공백은 다듬는다(시트 복사·붙여넣기)"
+      },
+      {
+        "input": "2026-12-06T08:26:00+09:00\n",
+        "valid": true,
+        "kst": "2026-12-06T08:26:00+09:00",
+        "due": "2026-12-06",
+        "note": "끝 줄바꿈도 공백과 같이 다듬는다"
+      },
+      {
+        "input": "2026-12-06T08:26:00.1234567+09:00",
+        "valid": false,
+        "due": "",
+        "note": "소수 7자리 — 초 이하 6자리까지만 읽는다"
+      },
+      {
+        "input": "Dec 6, 2026",
+        "valid": false,
+        "due": "",
+        "note": "`Date.parse` 가 받던 계약 밖 표기 — 화면만 읽으면 서버와 정렬이 갈린다"
+      },
+      {
+        "input": "2026/12/06 08:26:00",
+        "valid": false,
+        "due": "",
+        "note": "슬래시 날짜 — 계약 밖 표기"
+      },
+      {
+        "input": "2026-12",
+        "valid": false,
+        "due": "",
+        "note": "연-월은 순간이 아니다 — 마감 칸의 연-월은 `deadline.month_cases` 가 본다"
+      },
+      {
+        "input": "2026-12-06T08:26:00+09:00AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "valid": false,
+        "due": "",
+        "note": "극단 길이 — 계약 모양 밖의 꼬리가 붙은 값"
+      },
+      {
+        "input": "2026-12-06T8:26:00",
+        "valid": true,
+        "kst": "2026-12-06T08:26:00+09:00",
+        "due": "2026-12-06",
+        "note": "`T` 뒤 한 자리 시 — 백엔드와 화면이 같은 순간"
       }
-    ]
+    ],
+    "sentinel": {
+      "unreadable": null,
+      "epoch_zero": 0,
+      "note": "화면의 정렬 키(`stampMs`)는 **읽을 수 없는 값에 null**, 실제 epoch 0(`1970-01-01T00:00:00Z`)에 0 을 돌려준다. Round 71 까지는 둘 다 0 이라 '값이 없다'와 '1970년'이 같은 축에 섰고, `stampMs(...) >= since` 같은 비교에서 깨진 값이 '요청 뒤에 생긴 값'으로 통과했다. 정렬에서 null 은 가장 이른 자리(맨 뒤)로 보낸다."
+    },
+    "edge_noise": {
+      "reject_chars": [
+        "﻿",
+        "​"
+      ],
+      "reject_control_chars": "U+0000~U+001F·U+007F",
+      "trim": "앞뒤 ASCII 공백·탭·줄바꿈",
+      "note": "앞뒤 공백·줄바꿈은 다듬는다. BOM·제로폭 공백은 다듬지 않고 **거부**한다 — JS `trim` 이 U+FEFF 를 지우므로 손대지 않으면 화면만 값을 읽어 서버와 갈린다. 다듬은 뒤 안쪽에 제어문자(U+0000~U+001F·U+007F)가 남아 있으면 깨진 값이다."
+    },
+    "golden_min_rows": 39
   },
   "office_health": {
     "field": "office_health_state",
@@ -375,7 +504,7 @@
       "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "ae8c799aa0bc8497c427b110daac8d186aef6dad4bebb631327499bb07dfa86c"
+    "value": "32b463dbf139e9346504bd976a899ab6f6f76f5b2c3eb88e3ee91277fa75b99f"
   },
   "coupang_partners": {
     "field": "coupang_partners",

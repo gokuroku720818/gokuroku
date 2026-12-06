@@ -63,7 +63,7 @@ test("계약 v12 의 golden_cases 를 stampMs 가 모두 같은 순간으로 읽
     if (row.valid) {
       assert.equal(got, Date.parse(row.kst), `stampMs(${JSON.stringify(row.input)}) = ${got}, 기대 ${Date.parse(row.kst)} (${row.kst})`);
     } else {
-      assert.equal(got, 0, `거부해야 할 값을 시각으로 읽었습니다: ${JSON.stringify(row.input)}`);
+      assert.equal(got, null, `거부해야 할 값을 시각으로 읽었습니다: ${JSON.stringify(row.input)}`);
     }
   }
 });

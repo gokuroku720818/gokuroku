@@ -1718,7 +1718,7 @@
 
   /* 🩷 우현피클 전용 채팅 뷰 — 시트에 쌓인 같은 행을 지시·답변 말풍선으로 보여 준다 */
   function uwonThreadHTML(list) {
-    var items = list.slice().sort(function (a, b) { return (idNum(a.Id) - idNum(b.Id)) || (taskStampMs(a) - taskStampMs(b)); });
+    var items = list.slice().sort(function (a, b) { return (idNum(a.Id) - idNum(b.Id)) || (taskSortMs(a) - taskSortMs(b)); });
     if (!items.length) {
       return '<div class="uwon-empty"><div class="uwon-empty-icon">🩷</div><strong>아직 우현피클에게 보낸 지시가 없습니다.</strong>' +
         '<p>아래 입력창에서 <b>🩷 우현피클</b>을 고르고 일을 맡기면 이 자리에 채팅처럼 쌓입니다.</p></div>';
@@ -1758,7 +1758,7 @@
     /* 최근 결과물 — 시트는 오래된 행부터 오므로 그대로 slice 하면 옛 작업만 보인다.
        만든 시각(없으면 Id) 내림차순으로 세워 진짜 최근 12건을 보여 준다. */
     var done = list.filter(function (t) { return t.Status === "done" || t.Status === "failed" || t.Status === "canceled" || t.Status === "cancelled"; })
-      .slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
+      .slice().sort(function (a, b) { return (taskSortMs(b) - taskSortMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
     /* 담당 필터 때문에 비었는지, 정말 작업이 없는지 구분한다 —
        "완료된 작업이 아직 없습니다"라고 하면 다른 담당의 작업은 있는데 없다고 알리는 셈이다. */
     var filterEmpty = taskFilter !== "all" && !list.length && tasks.length > 0;
@@ -4622,43 +4622,51 @@
      시트 CreatedAt("2026-12-02 16:07:00", KST)과 로컬 작업 id(wk-<ms>)를
      같은 축으로 세워 대화 피드에 시간순으로 섞는다. */
   function stampMs(value) {
-    /* 시각 문자열 → epoch(ms). 오프셋(Z · +09:00 · -0500)이 있으면 그대로 읽고, 없으면 시트
-       관례대로 KST 로 본다. 달력에 없는 날짜(2026-02-31)는 0 — Date.UTC 가 3월 3일로 굴려
-       '최근 결과물' 맨 앞에 앉히면 안 된다. 오프셋 상한도 계약 `instant.offset_max_minutes`
-       (±14:00, 14시면 분 00)를 넘으면 0 이다 — `+14:30`·`+15:00` 같은 값은 표준에 없고,
-       `Date.parse` 는 이를 받아 정렬을 틀리게 만든다(Round 69). */
-    var s = String(value == null ? "" : value).trim();
+    /* 시각 문자열 → epoch(ms). **읽을 수 없으면 null**, 실제 epoch 0 은 0 이다(계약
+       `instant.sentinel`). Round 71 까지는 둘 다 0 이라 `stampMs(...) >= since` 같은 비교에서
+       깨진 값이 '요청 뒤에 생긴 값'으로 통과했다. 오프셋(Z · +09:00 · -0500)이 있으면 그대로
+       읽고, 없으면 시트 관례대로 KST 로 본다. 달력에 없는 날짜(2026-02-31)는 null — Date.UTC 가
+       3월 3일로 굴려 '최근 결과물' 맨 앞에 앉히면 안 된다. 오프셋 상한도 계약
+       `instant.offset_max_minutes`(±14:00, 14시면 분 00)를 넘으면 null 이다.
+       계약 밖 표기(`Dec 6, 2026`·`2026/12/06`)는 `Date.parse` 로 넘기지 않는다 — 서버가 버리는
+       값을 화면만 읽으면 같은 파일이 두 곳에서 다르게 정렬된다(Round 72). */
+    var s = String(value == null ? "" : value);
+    /* 값의 일부가 아닌 문자 — BOM(U+FEFF)·제로폭 공백(U+200B). JS `trim` 은 U+FEFF 를 지우므로
+       손대지 않으면 화면만 값을 읽어 서버(거부)와 갈린다(계약 `instant.edge_noise`). */
+    if (/[\uFEFF\u200B]/.test(s)) return null;
+    s = s.trim();
+    if (!s) return null;
+    if (/[\u0000-\u001F\u007F]/.test(s)) return null;      /* 다듬은 뒤 남은 제어문자 */
+    if (/\.\d{7,}/.test(s)) return null;                    /* 소수 초 7자리 이상 */
     var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/);
-    if (m) {
-      var y = +m[1], mo = +m[2], da = +m[3], hh = +(m[4] || 0), mi = +(m[5] || 0), ss = +(m[6] || 0);
-      if (mo < 1 || mo > 12 || da < 1 || hh > 23 || mi > 59 || ss > 59) return 0;
-      var probe = new Date(Date.UTC(y, mo - 1, da));
-      if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== da) return 0;
-      /* 소수 초는 밀리초까지 읽는다 — 버리면 같은 초의 두 값이 같은 순간으로 붙는다(Round 70). */
-      var ms = Number(((m[7] || "") + "000").slice(0, 3));
-      var offsetMinutes = 540; /* 오프셋 없는 값 = KST */
-      if (m[8] === "Z") offsetMinutes = 0;
-      else if (m[8]) {
-        var digits = m[8].slice(1).replace(":", "");
-        var oh = +digits.slice(0, 2), om = +digits.slice(2);
-        var total = oh * 60 + om;
-        if (om > 59 || total > INSTANT_OFFSET_MAX_MINUTES) return 0;
-        offsetMinutes = (m[8].charAt(0) === "-" ? -1 : 1) * total;
-      }
-      return Date.UTC(y, mo - 1, da, hh, mi, ss) - offsetMinutes * 60000 + ms;
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], da = +m[3], hh = +(m[4] || 0), mi = +(m[5] || 0), ss = +(m[6] || 0);
+    if (mo < 1 || mo > 12 || da < 1 || hh > 23 || mi > 59 || ss > 59) return null;
+    var probe = new Date(Date.UTC(y, mo - 1, da));
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== da) return null;
+    /* 소수 초는 밀리초까지 읽는다 — 버리면 같은 초의 두 값이 같은 순간으로 붙는다(Round 70). */
+    var frac = Number(((m[7] || "") + "000").slice(0, 3));
+    var offsetMinutes = 540; /* 오프셋 없는 값 = KST */
+    if (m[8] === "Z") offsetMinutes = 0;
+    else if (m[8]) {
+      var digits = m[8].slice(1).replace(":", "");
+      var oh = +digits.slice(0, 2), om = +digits.slice(2);
+      var total = oh * 60 + om;
+      if (om > 59 || total > INSTANT_OFFSET_MAX_MINUTES) return null;
+      offsetMinutes = (m[8].charAt(0) === "-" ? -1 : 1) * total;
     }
-    /* ISO 모양이 아니어도 끝에 오프셋이 붙어 있으면 상한을 본다 — `Date.parse` 는 ±23:59 까지
-       받으므로, 그 길로 표준 밖 오프셋이 통과하지 않게(Round 69). */
-    var tail = /([+-])(\d{2}):?(\d{2})$/.exec(s);
-    if (tail) {
-      var tailTotal = Number(tail[2]) * 60 + Number(tail[3]);
-      if (Number(tail[3]) > 59 || tailTotal > INSTANT_OFFSET_MAX_MINUTES) return 0;
-    }
-    var d = Date.parse(s);
-    return isNaN(d) ? 0 : d;
+    return Date.UTC(y, mo - 1, da, hh, mi, ss) - offsetMinutes * 60000 + frac;
+  }
+
+  /* 정렬용 숫자 — null(읽을 수 없음)은 가장 이른 값(-Infinity)으로 둔다. epoch 0 은 0 그대로라
+     '값이 없다'와 '1970년'이 정렬에서 섞이지 않는다. */
+  function stampSortMs(value) {
+    var ms = stampMs(value);
+    return ms === null ? -Infinity : ms;
   }
 
   function taskStampMs(t) { return stampMs(t && t.CreatedAt); }
+  function taskSortMs(t) { return stampSortMs(t && t.CreatedAt); }
 
   /* Id 정렬 키 — 숫자가 아니면 0. comparator 가 NaN 을 돌려주면 정렬이 멈춘 것처럼 보인다. */
   function idNum(v) {
@@ -4791,7 +4799,9 @@
     var kind = roomTaskKind();
     var rows = [];
     roomTasks().forEach(function (t) {
-      if (taskStampMs(t) > gcClearedAt) rows.push({ ts: taskStampMs(t), seq: 1, html: gcTaskTurnHTML(t) });
+      var stamp = taskStampMs(t);
+      /* 읽을 수 없는 시각(null)은 '지운 시각 이후'라고 말할 수 없다 — 내보내지 않는다. */
+      if (stamp !== null && stamp > gcClearedAt) rows.push({ ts: stamp, seq: 1, html: gcTaskTurnHTML(t) });
     });
     pendingChat.forEach(function (p) {
       if (p.target !== kind) return;
@@ -4823,7 +4833,7 @@
   }
 
   function gcBoardHTML() {
-    var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
+    var list = gcFilteredTasks().slice().sort(function (a, b) { return (taskSortMs(b) - taskSortMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
     if (!list.length) {
       return emptyStateHTML("gc-board-empty", roomTasks().length ? "이 필터에 해당하는 작업이 없습니다." : "이 방에는 아직 작업 결과물이 없습니다. 왼쪽에 일을 적어 보내 보세요.");
     }
@@ -4931,7 +4941,7 @@
 
   function relayActiveTask() {
     var live = relayTasks().filter(function (t) { return t.Status === "pending" || t.Status === "running"; });
-    live.sort(function (a, b) { return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
+    live.sort(function (a, b) { return (taskSortMs(b) - taskSortMs(a)) || (idNum(b.Id) - idNum(a.Id)); });
     return live[0] || null;
   }
 
@@ -5036,7 +5046,7 @@
 
   function agentsFeedHTML() {
     var list = agentScopedTasks().slice().sort(function (a, b) {
-      return (taskStampMs(b) - taskStampMs(a)) || (idNum(b.Id) - idNum(a.Id));
+      return (taskSortMs(b) - taskSortMs(a)) || (idNum(b.Id) - idNum(a.Id));
     });
     if (!list.length && !relayPending.length) return relayEmptyHTML();
     var html = "";
@@ -5183,7 +5193,7 @@
 
   function obsTasks() {
     return tasks.filter(function (t) { return taskKind(t) === OBSIDIAN_ROOM; })
-      .sort(function (a, b) { return taskStampMs(a) - taskStampMs(b); })
+      .sort(function (a, b) { return taskSortMs(a) - taskSortMs(b); })
       .slice(-20);
   }
 
@@ -7050,7 +7060,12 @@
      을 읽지 못해, 백엔드가 정상으로 내보내는 마감을 '마감 없음'으로 밀어냈다(같은 값을 세 곳이
      다르게 해석). 일정 등록 키(`prizeCalKey`)도 여기서 나온 날짜를 쓰므로 함께 정확해진다. */
   function evDateClean(value) {
-    var s = String(value == null ? "" : value).trim().replace(/^["']|["']$/g, "");
+    /* Round 72 — BOM·제로폭 공백은 값의 일부가 아니지만 **지우지 않는다**. JS `trim` 은 U+FEFF 를
+       지우므로 손대지 않으면 화면만 날짜로 읽어 서버(거부)와 갈린다. 다듬은 뒤 남은 제어문자도
+       깨진 값이다(계약 `instant.edge_noise`). */
+    var raw = String(value == null ? "" : value);
+    if (/[\uFEFF\u200B]/.test(raw) || /[\u0000-\u001F\u007F]/.test(raw.trim())) return "";
+    var s = raw.trim().replace(/^["']|["']$/g, "");
     s = s.replace(/\s*[\(\[（【][^()\[\]（）【】]{0,20}[\)\]）】]\s*$/, "").trim();
     var dot = s.match(/^(\d{4})\.(\d{1,2})\.(\d{1,2})$/);
     if (dot) s = dot[1] + "-" + pad2(Number(dot[2])) + "-" + pad2(Number(dot[3]));
@@ -7097,8 +7112,11 @@
       if (ky < EV_DUE_YEAR_MIN || ky > EV_DUE_YEAR_MAX) return "";   /* KST 로 넘어가 범위를 벗어남 */
       return ky + "-" + pad2(kst.getUTCMonth() + 1) + "-" + pad2(kst.getUTCDate());
     }
-    /* 날짜 없이 연·월만 적은 표기(`2026-12`·`2027-01 초`) — 화면은 그 달 말일을 마감으로 본다. */
-    var m = s.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=[ T]|$)/);
+    /* 날짜 없이 연·월만 적은 표기(`2026-12`·`2027-01 초`) — 화면은 그 달 말일을 마감으로 본다.
+       예전에는 앞부분만 맞으면 뒤를 무시해(`(?=[ T]|$)`) `2026-12-31 추가 모집`·소수 7자리 순간
+       (`2026-12-06T08:26:00.1234567+09:00`)까지 마감으로 그렸다 — 백엔드는 같은 값을 빈 값으로
+       내보내므로 D-Day 가 갈렸다. 이제 연·월·(초|중|말) 꼬리만 받는다(Round 72). */
+    var m = s.match(/^(\d{4})(?:-(\d{1,2}))?(?:\s*(?:초|중|말))?$/);
     if (!m) return "";
     var y = Number(m[1]);
     if (y < EV_DUE_YEAR_MIN || y > EV_DUE_YEAR_MAX) return "";   /* 백엔드·검사기와 같은 범위 */
@@ -7106,9 +7124,7 @@
     var mo = Number(m[2]);
     if (mo < 1 || mo > 12) return "";
     var last = new Date(y, mo, 0).getDate();          /* 그 달의 마지막 날(윤년 포함) */
-    var day = m[3] === undefined ? last : Number(m[3]);
-    if (day < 1 || day > last) return "";
-    return y + "-" + pad2(mo) + "-" + pad2(day);
+    return y + "-" + pad2(mo) + "-" + pad2(last);
   }
   function evDueRank(value, today) {
     var key = evDueDate(value);
@@ -8241,7 +8257,7 @@
     (Array.isArray(items) ? items : []).forEach(function (row) {
       if (!row || row.period !== key) return;
       if (typeof row.markdown !== "string" || !row.markdown.trim()) return;
-      if (!best || stampMs(row.created_at) > stampMs(best.created_at)) best = row;
+      if (!best || stampSortMs(row.created_at) > stampSortMs(best.created_at)) best = row;
     });
     return best;
   }
@@ -8402,7 +8418,9 @@
             var since = Number(newsAwaiting[key]) || 0;
             /* 요청 완료 뒤에 만들어진 결과만 '확인 중'을 끝낸다 — 이전 분석이 이미 있는
                기간에서 옛 결과를 새 결과로 오인하지 않게(5분 시계 오차 허용). */
-            if (row && (!since || stampMs(row.created_at) >= since - 5 * 60 * 1000)) {
+            /* 읽을 수 없는 시각(null)은 '요청 뒤에 만들어진 결과'라고 증명하지 못한다 — 기다림을 끝내지 않는다. */
+            var createdMs = row ? stampMs(row.created_at) : null;
+            if (row && (!since || (createdMs !== null && createdMs >= since - 5 * 60 * 1000))) {
               delete newsAwaiting[key];
               finishedAwaiting.push(key);
             }
