@@ -35,10 +35,10 @@ const app = await readFile(join(REPO_ROOT, "app.js"), "utf8");
 const contractText = await readFile(join(REPO_ROOT, CONTRACT_REL), "utf8");
 
 // ── 1. 생성 모듈 무결성 ──────────────────────────────────────────────
-test("캐시 버전이 gc137/sw237 이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
-  const v = await assertCacheVersions(assert, { minGc: 137, minSw: 237, label: "round64" });
-  assert.equal(v.gc, 137);
-  assert.equal(v.swVersion, 237);
+test("캐시 버전이 gc138/sw238 이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
+  const v = await assertCacheVersions(assert, { minGc: 138, minSw: 238, label: "round65" });
+  assert.equal(v.gc, 138);
+  assert.equal(v.swVersion, 238);
   const html = v.html;
   assert.match(html, new RegExp(`contract-generated\\.js\\?v=${v.asset}`), "index.html 이 생성 모듈을 싣지 않습니다");
   assert.ok(html.indexOf("contract-generated.js") < html.indexOf("app.js?v="), "생성 모듈은 app.js 앞에 실려야 한다");
@@ -178,11 +178,16 @@ test("오염된 이력 — 미래·고대 시각, 모르는 상태·사유, 태�
     await run.page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
 
     const history = await run.page.evaluate(() => window.__office.healthHistory());
-    assert.equal(history.length, 3, JSON.stringify(history));
-    assert.deepEqual(history.map((entry) => entry.state), ["degraded", "empty_window", "degraded"]);
-    assert.deepEqual(history.map((entry) => entry.reason), ["", "no_active_markers", "split_failed"]);
-    assert.ok(history[0].at <= history[1].at && history[1].at <= history[2].at, "시각 오름차순이 아닙니다");
-    assert.equal(history[0].reason, "", "모르는 사유는 빈 값으로 접혀야 합니다");
+    /* Round 65 — 부팅 `/health` 실패도 이제 이력에 남는다(실패 종류를 구분). 상태 관측만 골라 본다. */
+    const stateful = history.filter((entry) => entry.state);
+    assert.equal(stateful.length, 3, JSON.stringify(history));
+    assert.deepEqual(stateful.map((entry) => entry.state), ["degraded", "empty_window", "degraded"]);
+    assert.deepEqual(stateful.map((entry) => entry.reason), ["", "no_active_markers", "split_failed"]);
+    assert.ok(stateful[0].at <= stateful[1].at && stateful[1].at <= stateful[2].at, "시각 오름차순이 아닙니다");
+    assert.equal(stateful[0].reason, "", "모르는 사유는 빈 값으로 접혀야 합니다");
+    for (const entry of history.filter((item) => !item.state)) {
+      assert.equal(entry.error, "http", "실패 이력은 종류를 밝혀야 합니다");
+    }
 
     await run.page.click('[data-screen="chat"]');
     await run.page.waitForSelector("#b-cfg-btn");
@@ -216,16 +221,21 @@ test("이력은 상한(5)을 넘지 않고 저장 순서가 아니라 시각으�
     await run.page.reload({ waitUntil: "networkidle" });
     await run.page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
     const history = await run.page.evaluate(() => window.__office.healthHistory());
-    assert.equal(history.length, 5);
-    const ats = history.map((entry) => entry.at);
+    assert.ok(history.length <= 5, "이력 상한을 넘었습니다");
+    /* Round 65 — 부팅 실패(HTTP)가 한 줄 더 붙을 수 있다. 상태 관측만 골라 상한·정렬을 본다. */
+    const stateful = history.filter((entry) => entry.state);
+    const ats = stateful.map((entry) => entry.at);
     assert.deepEqual(ats, ats.slice().sort((a, b) => a - b), "오름차순이 아닙니다");
-    assert.deepEqual(ats, entries.slice(-5).map((entry) => entry.at), "가장 최근 5개가 아닙니다");
+    const keptStates = 5 - (history.length - stateful.length);
+    assert.deepEqual(ats, entries.slice(-keptStates).map((entry) => entry.at), "가장 최근 상태 관측이 아닙니다");
   } finally {
     await run.close();
   }
 });
 
-test("모르는 상태 코드는 이력에 남지 않고 설정 화면이 '알 수 없는 응답'이라고 밝힌다", async () => {
+test("모르는 상태 코드는 상태가 아니라 '응답 모양 오류'로 남고, 설정 화면이 그렇게 밝힌다", async () => {
+  /* Round 65 — 응답은 왔지만 계약 밖 상태다. 예전에는 이력에서 사라졌고 문구는 '알 수 없는 응답 코드'
+     하나로 뭉갰다. 이제 상태(empty_window·degraded)와 구분되는 실패 관측(`error: "shape"`)이다. */
   let health = { office_health_state: "boom_bang", office_health_reason: "ok" };
   const run = await startOfficeRun();
   try {
@@ -237,8 +247,11 @@ test("모르는 상태 코드는 이력에 남지 않고 설정 화면이 '알 �
     await run.page.waitForSelector("#b-cfg-btn");
     await run.page.click("#b-cfg-btn");
     await run.page.evaluate(() => window.__office.refreshHealth());
-    await run.page.waitForFunction(() => /알 수 없는 응답 코드/.test(document.querySelector("#b-cfg-health")?.textContent || ""));
-    assert.equal(await run.page.evaluate(() => window.__office.healthHistory().length), 0, "모르는 상태가 이력에 남았습니다");
+    await run.page.waitForFunction(() => /응답 모양이 계약과 다릅니다/.test(document.querySelector("#b-cfg-health")?.textContent || ""));
+    const history = await run.page.evaluate(() => window.__office.healthHistory());
+    assert.equal(history.length, 1, JSON.stringify(history));
+    assert.equal(history[0].state, "");
+    assert.equal(history[0].error, "shape");
   } finally {
     await run.close();
   }
