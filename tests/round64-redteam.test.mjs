@@ -35,10 +35,8 @@ const app = await readFile(join(REPO_ROOT, "app.js"), "utf8");
 const contractText = await readFile(join(REPO_ROOT, CONTRACT_REL), "utf8");
 
 // ── 1. 생성 모듈 무결성 ──────────────────────────────────────────────
-test("캐시 버전이 gc142/sw242 이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
+test("캐시 버전이 최소값·쌍 정책을 지키고 세 파일이 같은 버전을 가리킨다", async () => {
   const v = await assertCacheVersions(assert, { minGc: 142, minSw: 242, label: "round65" });
-  assert.equal(v.gc, 142);
-  assert.equal(v.swVersion, 242);
   const html = v.html;
   assert.match(html, new RegExp(`contract-generated\\.js\\?v=${v.asset}`), "index.html 이 생성 모듈을 싣지 않습니다");
   assert.ok(html.indexOf("contract-generated.js") < html.indexOf("app.js?v="), "생성 모듈은 app.js 앞에 실려야 한다");

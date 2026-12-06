@@ -4,7 +4,9 @@
   "version": "1.0.0",
   "description": "피클 비서실 · Pickle Office — 대시보드 & 비서 채팅",
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:batch": "node scripts/test-batch.mjs",
+    "test:shard": "node scripts/test-batch.mjs --shard"
   },
   "devDependencies": {
     "playwright": "^1.52.0"
