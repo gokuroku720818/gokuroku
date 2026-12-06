@@ -4628,22 +4628,24 @@
        (±14:00, 14시면 분 00)를 넘으면 0 이다 — `+14:30`·`+15:00` 같은 값은 표준에 없고,
        `Date.parse` 는 이를 받아 정렬을 틀리게 만든다(Round 69). */
     var s = String(value == null ? "" : value).trim();
-    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$/);
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/);
     if (m) {
       var y = +m[1], mo = +m[2], da = +m[3], hh = +(m[4] || 0), mi = +(m[5] || 0), ss = +(m[6] || 0);
       if (mo < 1 || mo > 12 || da < 1 || hh > 23 || mi > 59 || ss > 59) return 0;
       var probe = new Date(Date.UTC(y, mo - 1, da));
       if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== da) return 0;
+      /* 소수 초는 밀리초까지 읽는다 — 버리면 같은 초의 두 값이 같은 순간으로 붙는다(Round 70). */
+      var ms = Number(((m[7] || "") + "000").slice(0, 3));
       var offsetMinutes = 540; /* 오프셋 없는 값 = KST */
-      if (m[7] === "Z") offsetMinutes = 0;
-      else if (m[7]) {
-        var digits = m[7].slice(1).replace(":", "");
+      if (m[8] === "Z") offsetMinutes = 0;
+      else if (m[8]) {
+        var digits = m[8].slice(1).replace(":", "");
         var oh = +digits.slice(0, 2), om = +digits.slice(2);
         var total = oh * 60 + om;
         if (om > 59 || total > INSTANT_OFFSET_MAX_MINUTES) return 0;
-        offsetMinutes = (m[7].charAt(0) === "-" ? -1 : 1) * total;
+        offsetMinutes = (m[8].charAt(0) === "-" ? -1 : 1) * total;
       }
-      return Date.UTC(y, mo - 1, da, hh, mi, ss) - offsetMinutes * 60000;
+      return Date.UTC(y, mo - 1, da, hh, mi, ss) - offsetMinutes * 60000 + ms;
     }
     /* ISO 모양이 아니어도 끝에 오프셋이 붙어 있으면 상한을 본다 — `Date.parse` 는 ±23:59 까지
        받으므로, 그 길로 표준 밖 오프셋이 통과하지 않게(Round 69). */

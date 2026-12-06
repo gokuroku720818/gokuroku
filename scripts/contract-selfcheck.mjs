@@ -435,12 +435,84 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
      계약의 느슨한 예시가 정규 예시로 보정되는지를 저장소 하나에서 확인한다(형제 없이도 성립). */
   const instant = contract?.instant || {};
   info.instant = instant;
-  /* Round 69 — 순간 표기의 오프셋 상한은 실제 표준 최대 ±14:00(840분)이다. 이 값보다 넓히면
-     `+15:00` 이 통과해 작업함·뉴스 시각이 표준 밖으로 흔들린다. */
+  /* Round 70 — 오프셋 상한을 840 이라는 숫자로 못 박지 않는다. 값은 계약이 정본이고, 검사기는
+     (가) 범위(0~1439분)와 (나) `office_health.server_at.pattern` 과 **같은 상한**인지를 본다.
+     840 을 손으로 적어 두면 계약을 정당한 다른 상한(예: 780분 = ±13:00)으로 바꿀 때 검사기가
+     먼저 멈춘다 — 계약이 정본이라는 원칙과 어긋난다. */
   const offsetMax = instant.offset_max_minutes;
   info.instant_offset_max_minutes = offsetMax;
-  if (!Number.isInteger(offsetMax) || offsetMax !== 840) {
-    problems.push(`instant.offset_max_minutes 는 840(±14:00) 이어야 합니다: ${JSON.stringify(offsetMax)}`);
+  const offsetMaxOk = Number.isInteger(offsetMax) && offsetMax >= 0 && offsetMax <= 23 * 60 + 59;
+  if (!offsetMaxOk) {
+    problems.push(`instant.offset_max_minutes 는 0~1439 정수(분)여야 합니다: ${JSON.stringify(offsetMax)}`);
+  }
+  const serverAtPattern = contract?.office_health?.server_at?.pattern;
+  if (offsetMaxOk && typeof serverAtPattern === "string" && serverAtPattern) {
+    let boundaryRe = null;
+    try {
+      boundaryRe = new RegExp(serverAtPattern);
+    } catch {
+      boundaryRe = null;
+    }
+    if (boundaryRe) {
+      const pad2 = (n) => String(n).padStart(2, "0");
+      const edgeHours = Math.floor(offsetMax / 60);
+      const edgeMinutes = offsetMax % 60;
+      const edge = `2026-12-06T13:43:18+${pad2(edgeHours)}:${pad2(edgeMinutes)}`;
+      if (!boundaryRe.test(edge)) {
+        problems.push(`instant.offset_max_minutes(${offsetMax}) 가 server_at.pattern 의 상한과 다릅니다 — 경계 ${edge} 를 거부합니다`);
+      }
+      const over = offsetMax + 1;
+      if (over <= 23 * 60 + 59) {
+        const probe = `2026-12-06T13:43:18+${pad2(Math.floor(over / 60))}:${pad2(over % 60)}`;
+        if (boundaryRe.test(probe)) {
+          problems.push(`instant.offset_max_minutes(${offsetMax}) 보다 큰 오프셋을 server_at.pattern 이 받습니다 — ${probe}`);
+        }
+      }
+    }
+  }
+  /* Round 70 — 네 파서가 같은 답을 내는지 대조하는 골든 표(`instant.golden_cases`). 백엔드·볼트
+     검사기는 같은 표를 자기 계약 사본에서 읽어 테스트한다. 여기서는 표의 모양과 경계 행이
+     실제 상한값과 맞는지만 본다. */
+  const golden = instant.golden_cases;
+  info.instant_golden_cases = Array.isArray(golden) ? golden.length : null;
+  if (!Array.isArray(golden) || golden.length < 9) {
+    problems.push(`instant.golden_cases 가 9개 이상의 목록이 아닙니다: ${JSON.stringify(golden)}`);
+  } else {
+    const seenInputs = new Set();
+    golden.forEach((row, index) => {
+      const label = `instant.golden_cases[${index}]`;
+      if (!row || typeof row !== "object" || Array.isArray(row)) {
+        problems.push(`${label} 가 객체가 아닙니다`);
+        return;
+      }
+      if (typeof row.input !== "string" || !row.input.trim()) problems.push(`${label}.input 이 비었습니다`);
+      else if (seenInputs.has(row.input)) problems.push(`${label}.input 이 중복입니다: ${JSON.stringify(row.input)}`);
+      else seenInputs.add(row.input);
+      if (typeof row.valid !== "boolean") {
+        problems.push(`${label}.valid 가 true/false 가 아닙니다: ${JSON.stringify(row.valid)}`);
+        return;
+      }
+      if (row.valid) {
+        if (typeof row.kst !== "string") problems.push(`${label} 는 유효한데 kst 가 없습니다`);
+        else if (!/[+]09:00$/.test(row.kst)) problems.push(`${label}.kst 는 KST(+09:00) 표기여야 합니다: ${JSON.stringify(row.kst)}`);
+        else if (Number.isNaN(Date.parse(row.kst))) problems.push(`${label}.kst 가 ISO 8601 이 아닙니다: ${JSON.stringify(row.kst)}`);
+      } else if (Object.prototype.hasOwnProperty.call(row, "kst")) {
+        problems.push(`${label} 는 거부인데 kst 가 있습니다: ${JSON.stringify(row.kst)}`);
+      }
+    });
+    if (offsetMaxOk) {
+      const edgeOffset = `+${String(Math.floor(offsetMax / 60)).padStart(2, "0")}:${String(offsetMax % 60).padStart(2, "0")}`;
+      if (!golden.some((row) => row && typeof row.input === "string" && row.input.endsWith(edgeOffset) && row.valid === true)) {
+        problems.push(`instant.golden_cases 에 상한 경계(${edgeOffset}) 유효 행이 없습니다`);
+      }
+      const over = offsetMax + 1;
+      if (over <= 23 * 60 + 59) {
+        const overOffset = `+${String(Math.floor(over / 60)).padStart(2, "0")}:${String(over % 60).padStart(2, "0")}`;
+        if (!golden.some((row) => row && typeof row.input === "string" && row.input.endsWith(overOffset) && row.valid === false)) {
+          problems.push(`instant.golden_cases 에 상한 +1분(${overOffset}) 거부 행이 없습니다`);
+        }
+      }
+    }
   }
   const instantRules = {
     hour_pattern: typeof instant.hour_pattern === "string" ? instant.hour_pattern : null,

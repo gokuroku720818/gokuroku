@@ -139,14 +139,12 @@ async function layoutOf(page) {
 }
 
 // ── 1. 오프셋 상한 — 계약 v11 ────────────────────────────────────────
-test("캐시 버전은 gc142/sw242 이다", async () => {
+test("캐시 버전은 최소값과 쌍 정책(gc+100=sw)을 지킨다", async () => {
   const v = await assertCacheVersions(assert, { minGc: 142, minSw: 242, label: "round69" });
-  assert.equal(v.gc, 142);
-  assert.equal(v.swVersion, 242);
 });
 
 test("계약 v11 의 server_at 패턴은 오프셋을 ±14:00 으로 좁혔다", () => {
-  assert.equal(contract.version, 11);
+  assert.ok(contract.version >= 11, "계약 v11 이상이어야 합니다: " + contract.version);
   assert.equal(contract.instant.offset_max_minutes, 840);
   const re = new RegExp(contract.office_health.server_at.pattern);
   for (const good of [
@@ -170,8 +168,8 @@ test("계약 v11 의 server_at 패턴은 오프셋을 ±14:00 으로 좁혔다",
   ]) {
     assert.ok(!re.test(bad), `표준 밖 오프셋을 받습니다: ${JSON.stringify(bad)}`);
   }
-  assert.match(moduleText, /"version":11/);
-  assert.match(moduleText, /"instant_offset_max_minutes":840/);
+  assert.ok(moduleText.includes('"version":' + contract.version), "생성 모듈 버전이 계약과 다릅니다");
+  assert.ok(moduleText.includes('"instant_offset_max_minutes":' + contract.instant.offset_max_minutes), "생성 모듈 오프셋 상한이 계약과 다릅니다");
 });
 
 test("stampMs 는 오프셋 상한 ±14:00 을 넘는 시각을 0 으로 버린다", () => {

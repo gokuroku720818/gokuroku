@@ -69,14 +69,12 @@ function extractFn(name) {
 }
 
 // ── 1. 달력 롤오버 ──────────────────────────────────────────────────
-test("캐시 버전은 gc142/sw242 이다", async () => {
+test("캐시 버전은 최소값과 쌍 정책(gc+100=sw)을 지킨다", async () => {
   const v = await assertCacheVersions(assert, { minGc: 142, minSw: 242, label: "round68" });
-  assert.equal(v.gc, 142);
-  assert.equal(v.swVersion, 242);
 });
 
 test("계약 v10 의 server_at 패턴은 월·일·시·분·초 자리를 실제 범위로 좁혔다", () => {
-  assert.equal(contract.version, 11);
+  assert.ok(contract.version >= 10, "계약 v10 이상이어야 합니다: " + contract.version);
   const pattern = contract.office_health.server_at.pattern;
   const re = new RegExp(pattern);
   for (const good of [
@@ -103,7 +101,7 @@ test("계약 v10 의 server_at 패턴은 월·일·시·분·초 자리를 실�
   ]) {
     assert.ok(!re.test(bad), `범위 밖 자리를 받습니다: ${JSON.stringify(bad)}`);
   }
-  assert.match(moduleText, /"version":11/);
+  assert.ok(moduleText.includes('"version":' + contract.version), "생성 모듈 버전이 계약과 다릅니다");
 });
 
 test("달력 왕복 검문은 2026-02-30·2026-04-31·평년 2026-02-29 를 거부한다", () => {
