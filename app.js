@@ -2396,10 +2396,15 @@
     return out.slice(-200);
   }
 
+  /* 카톡 시각 → epoch(ms). 서버는 `received_ms`(숫자)를 주고, 옛 기록·시트 행은
+     `received_at`(ISO)만 준다. 문자열은 화면 공통 파서(`stampMs`, 계약 `instant.golden_cases`)
+     로만 읽는다 — `Date.parse` 폴백은 오프셋 없는 값을 브라우저 시간대로 읽어 서버(KST)와
+     갈렸고(`2026-12-06 08:26` 이 UTC 브라우저에서 9시간 이르게 정렬), 계약 밖 표기를
+     통과시켰다(Round 73). 읽을 수 없는 값은 0 — 이 함수의 호출부는 정렬·id 대체에만 쓴다. */
   function ktMs(value) {
-    if (typeof value === "number") return value;
-    var t = Date.parse(String(value || ""));
-    return isNaN(t) ? 0 : t;
+    if (typeof value === "number") return isFinite(value) ? value : 0;
+    var t = stampMs(value);
+    return t === null ? 0 : t;
   }
   function ktDayKey(ms) {
     var d = new Date(ms + 9 * 3600 * 1000);
@@ -4212,8 +4217,8 @@
     var text = healthText(raw, HEALTH_AT_TEXT_MAX);
     if (!HEALTH_AT_RE.test(text)) return 0;
     if (!healthCalendarOk(text)) return 0;
-    var ms = Date.parse(text);
-    if (!isFinite(ms)) return 0;
+    var ms = stampMs(text);
+    if (ms === null) return 0;
     var now = Date.now();
     if (ms < now - HEALTH_SERVER_AT_PAST_MS || ms > now + HEALTH_SERVER_AT_FUTURE_MS) return 0;
     return Math.round(ms);
@@ -6221,14 +6226,13 @@
     info: { cls: "info", label: "알림" }
   };
 
+  /* 활동 시각 → 정렬 키. 본폰 피클은 `time` 을 KST 벽시계(`YYYY-MM-DD HH:MM`)로 적는다.
+     예전에는 `new Date(y, m, d, …)` 로 읽어 **브라우저 시간대** 기준이 됐고(UTC 기기에서 9시간
+     이르게 정렬), 마지막에 `Date.parse` 폴백이 남아 있었다. 화면 공통 파서(`stampMs`) 하나로
+     읽어 계약 `instant.golden_cases` 의 답(오프셋 없으면 KST)을 그대로 쓴다(Round 73). */
   function pickleActTimeMs(value) {
-    var s = String(value == null ? "" : value).trim();
-    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).getTime();
-    m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
-    var parsed = Date.parse(s);
-    return isNaN(parsed) ? 0 : parsed;
+    var parsed = stampMs(value);
+    return parsed === null ? 0 : parsed;
   }
 
   /* 서버가 보낸 배열을 화면용으로 정리한다 — 잘못된 행은 버리고, 시간 내림차순으로 최대 20건. */
@@ -8074,12 +8078,23 @@
     if(typeof v==="number"||(typeof v==="string"&&/^\d{5}(?:\.\d+)?$/.test(v.trim()))){
       var serial=Number(v);if(serial>20000&&serial<80000)return new Date(Date.UTC(1899,11,30)+serial*86400000).getTime();
     }
-    var s=String(v).trim().replace(/^["']|["']$/g,"");
+    var s0=String(v);
+    /* 값의 일부가 아닌 문자(BOM·제로폭)와 제어문자 — JS `trim` 이 BOM 을 조용히 지우므로
+       다듬기 전에 본다(계약 `instant.edge_noise`, Round 72~73). 시트 복사·붙여넣기로 섞인
+       값이 카드 정렬에만 성한 날짜로 앉으면 안 된다. */
+    if(/[\uFEFF\u200B]/.test(s0))return 0;
+    var s=s0.trim().replace(/^["']|["']$/g,"");
+    if(/[\u0000-\u001F\u007F]/.test(s))return 0;
     var m=s.match(/^(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일)?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if(m){var d=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]||0),Number(m[5]||0),Number(m[6]||0));return d.getFullYear()===Number(m[1])&&d.getMonth()===Number(m[2])-1&&d.getDate()===Number(m[3])?d.getTime():0;}
     var us=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if(us){var u=new Date(Number(us[3]),Number(us[1])-1,Number(us[2]),Number(us[4]||0),Number(us[5]||0),Number(us[6]||0));return u.getFullYear()===Number(us[3])&&u.getMonth()===Number(us[1])-1&&u.getDate()===Number(us[2])?u.getTime():0;}
-    var parsed=Date.parse(s);return isNaN(parsed)?0:parsed;
+    /* 시트 날짜는 **날(day) 단위**다 — 위 두 정규식이 사람이 적은 표기와 ISO 날짜까지 읽어
+       그 날의 자정(브라우저 달력)으로 낮춘다(시각은 카드에 그리지 않는다). 여기까지 오는
+       문자열은 공통 파서(`stampMs`)가 읽고, 계약 밖 표기(`Dec 6, 2026`·`Thu, 06 Dec …`)는 0 이다.
+       예전 `Date.parse` 폴백은 브라우저마다 받는 모양이 달라 시트 값을 화면만 정렬했고,
+       BOM·제어문자도 조용히 넘겼다(Round 73). */
+    var parsed=stampMs(s);return parsed===null?0:parsed;
   }
   function renderNews(){
     var grid=document.getElementById("news-grid"),category=document.getElementById("news-category"),search=document.getElementById("news-search");if(!grid||!category||!search)return;
