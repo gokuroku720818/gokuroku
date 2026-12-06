@@ -3,7 +3,7 @@ import { encryptStatusEnvelope, httpReply, mockOfficeRoutes } from "./lib/office
 import { injectFailure } from "./lib/failure.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
@@ -285,7 +285,7 @@ async function unlock(page, url, seed) {
 
 test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하면 버튼이 잠시 잠긴다", async () => {
   const { server, url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];
@@ -342,7 +342,7 @@ test("모바일 — 결과 재읽기 429 뒤 [지금 다시] 한 번, 실패하�
 
 test("모바일 — 작업함 패널에도 watch 지연 안내가 뜨고, 재시도가 작업함을 실제로 읽는다", async () => {
   const { server, url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

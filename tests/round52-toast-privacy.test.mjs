@@ -14,7 +14,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { startStaticServer, openOffice, MOBILE_VIEWPORT } from "./lib/office-page.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 
@@ -68,7 +68,7 @@ test("문구 마스킹 — 질의 자격 증명·Bearer·API 키를 지운다", 
 
 test("실사용 표면 — 문구는 없고 사건 코드만 남는다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const errors = [];
   try {
@@ -119,7 +119,7 @@ test("실사용 표면 — 문구는 없고 사건 코드만 남는다", async (
 
 test("e2e 표면 — 같은 사건에 같은 코드, 문구도 남는다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const errors = [];
   try {

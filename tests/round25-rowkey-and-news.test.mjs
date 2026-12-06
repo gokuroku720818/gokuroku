@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
@@ -147,7 +147,7 @@ const DUPLICATE_TASKS = [
 
 test("모바일 390×844 — 겹친 Id 행에서 누른 그 행이 열리고 복사·취소된다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
@@ -142,7 +142,7 @@ const TASKS = [
 
 test("모바일 390×844 — running 행에는 취소 버튼이 없고, pending 행만 취소를 접수한다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

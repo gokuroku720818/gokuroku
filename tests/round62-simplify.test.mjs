@@ -9,6 +9,7 @@ import { injectFailure } from "./lib/failure.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { readText } from "./lib/stable-text.mjs";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
 import { checkGenerated } from "../scripts/gen-contract-module.mjs";
 
@@ -34,8 +35,8 @@ test("화면·서비스워커 캐시 버전이 gc135/sw235 이상이고 서로 �
 
 // ── 1. 페이지 생성 시점 계측 ─────────────────────────────────────────
 test("newOfficePage 는 context·page 의 route 를 만들자마자 장부에 연결한다", async () => {
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ headless: true });
+  /* 공용 브라우저 — 러너가 띄운 서버에 접속하고, 없으면 직접 띄운다(Round 71). */
+  const browser = await launchBrowser();
   const session = await newOfficePage(browser);
   try {
     assert.ok(session.ledger && Array.isArray(session.ledger.rules), "장부 객체가 있어야 합니다");
@@ -72,8 +73,8 @@ test("startOfficeRun 은 서버·브라우저·페이지를 열고 close 로 정
 });
 
 test("실브라우저 — 생성 직후 건 좁은 규칙을 mock 이 가리면 던진다", async () => {
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ headless: true });
+  /* 공용 브라우저 — 러너가 띄운 서버에 접속하고, 없으면 직접 띄운다(Round 71). */
+  const browser = await launchBrowser();
   const session = await newOfficePage(browser);
   try {
     await session.page.route(`${OFFICE_API_ORIGIN}/api/office/events`, (route) => route.fulfill({ status: 204, body: "" }));

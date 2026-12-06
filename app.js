@@ -7056,18 +7056,48 @@
     if (dot) s = dot[1] + "-" + pad2(Number(dot[2])) + "-" + pad2(Number(dot[3]));
     var ko = s.match(/^(\d{4})년\s*(\d{1,2})월(?:\s*(\d{1,2})일)?\s*(?:호|초|중|말)?$/);
     if (ko) s = ko[1] + "-" + pad2(Number(ko[2])) + (ko[3] ? "-" + pad2(Number(ko[3])) : "");
+    /* `24:00` 은 그날의 끝이다 — 백엔드(`_date_note_free`)·볼트 검사기와 같이 **같은 날짜**로
+       낮춘다(Round 71). 실제 볼트의 마감에 이 표기가 있으므로, 화면만 시 상한(23)에 걸러
+       '마감 없음'으로 밀어내면 서버가 정상으로 내보내는 마감이 사라진다. */
+    var endOfDay = s.match(/^(\d{4}-\d{1,2}-\d{1,2})[ T]24:00(?::00)?$/);
+    if (endOfDay) s = endOfDay[1];
     return s;
   }
   function evDueDate(value) {
     var s = evDateClean(value);
-    /* Round 69 — 오프셋 상한은 백엔드(`_parse_iso_instant`)와 같은 계약 값을 본다. 마감이
-       `2026-12-13T23:30:00+15:00` 처럼 표준 밖 오프셋을 달고 오면 날짜만 남겨 받으면 안 된다 —
-       백엔드는 그 값을 빈 값으로 내보내므로, 화면만 마감을 그리면 같은 파일을 둘이 다르게 읽는다. */
-    var offset = /([+-])(\d{2}):?(\d{2})$/.exec(s);
-    if (offset) {
-      var offsetTotal = Number(offset[2]) * 60 + Number(offset[3]);
-      if (Number(offset[3]) > 59 || offsetTotal > INSTANT_OFFSET_MAX_MINUTES) return "";
+    /* Round 71 — 시각이 붙은 값은 **계약 `instant` 규칙 하나**로 읽는다. 예전에는 날짜 앞부분만
+       떼어 써서 두 가지가 갈렸다. (가) 오프셋이 큰 값(`2026-12-05T13:43:18-14:00`)의 한국 날짜는
+       12/06 인데 화면은 적힌 날짜 12/05 로 D-Day 를 셌다. (나) 시·분이 틀린 값(`2026-12-06 8:60:00`)은
+       백엔드가 빈 값으로 내보내는데 화면은 마감으로 그렸다. 계약의 골든 표(`instant.golden_cases`)가
+       기대 날짜(`due`)까지 적고 있으니, 화면은 표의 답과 같은 날짜를 내야 한다. */
+    var full = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+    if (full) {
+      var fy = Number(full[1]);
+      if (fy < EV_DUE_YEAR_MIN || fy > EV_DUE_YEAR_MAX) return "";   /* 백엔드·검사기와 같은 범위 */
+      var fmo = Number(full[2]), fday = Number(full[3]);
+      if (fmo < 1 || fmo > 12) return "";
+      var fLast = new Date(fy, fmo, 0).getDate();      /* 그 달의 마지막 날(윤년 포함) */
+      if (fday < 1 || fday > fLast) return "";
+      if (full[4] === undefined) return fy + "-" + pad2(fmo) + "-" + pad2(fday);
+      var fh = Number(full[4]), fmi = Number(full[5]), fs = Number(full[6] || 0);
+      if (fh > 23 || fmi > 59 || fs > 59) return "";
+      var zoneMinutes = 540;                          /* 오프셋 없는 값 = KST */
+      if (full[8]) {
+        if (full[8] === "Z" || full[8] === "z") zoneMinutes = 0;
+        else {
+          var zdigits = full[8].slice(1).replace(":", "");
+          var zh = Number(zdigits.slice(0, 2)), zm = Number(zdigits.slice(2));
+          if (zm > 59 || zh * 60 + zm > INSTANT_OFFSET_MAX_MINUTES) return "";
+          zoneMinutes = (full[8].charAt(0) === "-" ? -1 : 1) * (zh * 60 + zm);
+        }
+      }
+      /* 적힌 순간 → 한국 날짜. 자정 경계(`2026-12-05T23:26:00Z` = 12/06)를 백엔드와 같게 본다. */
+      var kst = new Date(Date.UTC(fy, fmo - 1, fday, fh, fmi, fs) + (540 - zoneMinutes) * 60000);
+      var ky = kst.getUTCFullYear();
+      if (ky < EV_DUE_YEAR_MIN || ky > EV_DUE_YEAR_MAX) return "";   /* KST 로 넘어가 범위를 벗어남 */
+      return ky + "-" + pad2(kst.getUTCMonth() + 1) + "-" + pad2(kst.getUTCDate());
     }
+    /* 날짜 없이 연·월만 적은 표기(`2026-12`·`2027-01 초`) — 화면은 그 달 말일을 마감으로 본다. */
     var m = s.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=[ T]|$)/);
     if (!m) return "";
     var y = Number(m[1]);

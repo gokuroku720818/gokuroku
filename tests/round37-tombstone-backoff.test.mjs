@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { openOffice } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
@@ -280,7 +280,7 @@ test("429 는 POST 읽기를 쿼리(?pw=)로 내리지 않는다", () => {
 
 test("모바일 — 제어 훅은 ?e2e=1 에서만 열리고 실사용 표면에는 없다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const errors = [];
   try {

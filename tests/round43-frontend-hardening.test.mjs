@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { fakeStorage, makeMemoryApi, envelopeOf, extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
@@ -190,7 +190,7 @@ async function drain(page) {
 
 test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러오는 중…'에 멈추지 않는다", async () => {
   const { server, port } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   await stubBrain(page, { ssalmeokStatus: 500 });
@@ -215,7 +215,7 @@ test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러�
 
 test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바뀌고 두 번 접수되지 않는다", async () => {
   const { server, port } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   const page = await context.newPage();
   const posts = [];
@@ -254,10 +254,7 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
 
 test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로드하지 않는다", async () => {
   const { server, port } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--host-resolver-rules=MAP gokuroku.test 127.0.0.1"]
-  });
+  const browser = await launchBrowser({ args: ["--host-resolver-rules=MAP gokuroku.test 127.0.0.1"] });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   await stubBrain(page);
@@ -293,7 +290,7 @@ test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로�
 
 test("로컬 페이지(127.0.0.1)에서는 localhost 업무 서버를 그대로 쓴다", async () => {
   const { server, port } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   await stubBrain(page);

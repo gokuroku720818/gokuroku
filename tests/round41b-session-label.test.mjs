@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import { injectFailure } from "./lib/failure.mjs";
@@ -89,7 +89,7 @@ async function signIn(page, url) {
 
 test("모바일 — 서버가 세션을 승인하지 않으면 잠금이 풀리지 않는다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];
@@ -113,7 +113,7 @@ test("모바일 — 서버가 세션을 승인하지 않으면 잠금이 풀리�
 
 test("모바일 — 승인된 세션이면 잠금이 풀린다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

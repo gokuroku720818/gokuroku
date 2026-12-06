@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 import {
   failureTarget, targetCovers, injectFailure
@@ -90,7 +90,7 @@ async function fetchStatus(page, path) {
 
 async function withPage(run) {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });

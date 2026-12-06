@@ -11,7 +11,7 @@ import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office
 import assert from "node:assert/strict";
 import { expectText } from "./lib/stable-text.mjs";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
 const TEST_PASS = "memo-resync-pass";
@@ -111,7 +111,7 @@ before(async () => {
   const started = await startStatusServer(encryptStatusFixture(statusFixture()));
   sharedServer = started.server;
   sharedUrl = started.url;
-  sharedBrowser = await chromium.launch({ headless: true });
+  sharedBrowser = await launchBrowser();
 });
 
 after(async () => {

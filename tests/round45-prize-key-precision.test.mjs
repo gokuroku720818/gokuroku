@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText } from "./lib/stable-text.mjs";
@@ -200,7 +200,7 @@ async function openOffice(page, port) {
 
 async function withPage(viewport, run) {
   const { server, port } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   const page = await context.newPage();
   await page.route("https://accounts.google.com/**", route => route.fulfill({ status: 200, body: "" }));

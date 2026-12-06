@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { mockOfficeRoutes, OFFICE_API_ORIGIN, APPS_SCRIPT_ORIGIN } from "./lib/office-mocks.mjs";
 import {
   injectFailure,
@@ -35,7 +35,7 @@ import { startStatusServer } from "./lib/status-server.mjs";
 
 async function withPage(run) {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const page = await browser.newPage();
   /* 앱을 띄우지 않는다 — 화면이 스스로 보내는 요청이 시퀀스 단계를 미리 소진하면 안 된다. */
   await page.goto(`${url}manifest.json`, { waitUntil: "domcontentloaded" });

@@ -2,7 +2,7 @@ import test from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, startStaticServer } from "./lib/office-page.mjs";
@@ -195,7 +195,7 @@ const encryptedStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
 test("모바일 — 429 백오프 중 예정 시각·남은 시간을 보여 주고, [지금 다시]가 즉시 재시도한다", async () => {
   const { server, url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { injectFailure } from "./lib/failure.mjs";
 import { APPS_SCRIPT_ORIGIN, mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
@@ -16,7 +16,7 @@ async function mockLockedPage(page) {
 
 test("locked first load renders without uncaught browser errors on desktop and mobile", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
       const context = await browser.newContext({ viewport, serviceWorkers: "block" });
@@ -51,7 +51,7 @@ test("locked first load renders without uncaught browser errors on desktop and m
 
 test("legacy password migrates to tab session and plaintext status cache is removed", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.addInitScript(() => {

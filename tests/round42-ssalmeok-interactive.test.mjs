@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { expectText } from "./lib/stable-text.mjs";
 import { waitForArrival } from "./lib/server-arrival.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
@@ -119,7 +119,7 @@ async function openDashboard(browser, url, viewport) {
 
 async function withDashboard(viewport, run) {
   const { server, url } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const opened = await openDashboard(browser, url, viewport);
   try {
     await run(opened, viewport);
