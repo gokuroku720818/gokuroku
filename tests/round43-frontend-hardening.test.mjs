@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 import { fakeStorage, makeMemoryApi, envelopeOf, extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
+import { waitForArrival } from "./lib/server-arrival.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 43 — 오공육공 검수 반영 프런트 6건.
@@ -235,6 +236,8 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
     await page.waitForSelector(".ssal-prize-cal.is-done");
     await expectText(page, ".ssal-prize-cal.is-done", /접수됨/);
     assert.equal(await page.locator("[data-prize-cal]").count(), 0, "접수 뒤에도 버튼이 남아 있습니다");
+    /* 접수 표시(.is-done)는 로컬에서 먼저 그려질 수 있다 — POST 도착을 기다린 뒤 센다(Round 60). */
+    await waitForArrival(() => posts.length > 0, "일정 접수 POST");
     const before = posts.length;
     assert.ok(before >= 1, "일정 접수 요청이 나가지 않았습니다");
     await page.click(".ssal-prize-cal.is-done");

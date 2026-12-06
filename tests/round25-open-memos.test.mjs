@@ -11,6 +11,7 @@ import test, { before, after } from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { waitTextEquals, expectText, expectTextGone } from "./lib/stable-text.mjs";
+import { waitForArrival } from "./lib/server-arrival.mjs";
 
 import { chromium } from "playwright";
 import { startStatusServer } from "./lib/status-server.mjs";
@@ -18,21 +19,15 @@ import { startStatusServer } from "./lib/status-server.mjs";
 const TEST_PASS = "memo-e2e-pass";
 const encryptStatusFixture = (payload) => encryptStatusEnvelope(payload, TEST_PASS);
 
-/* 화면 낙관 갱신이 먼저 끝나도 POST 는 뒤에 도착할 수 있다(Round 59).
+/* 화면 낙관 갱신이 먼저 끝나도 POST 는 뒤에 도착할 수 있다(Round 59 → 공용 헬퍼로 이동).
 
    `waitForFunction(/전기요금/)` 는 화면 글자가 바뀌는 순간 끝나는데, 그 글자는 서버 응답 전에
-   로컬 목록으로 먼저 그려진다. 그래서 곧바로 `server.state.ops.at(-1)` 을 읽으면 아직 비어 있어
-   `undefined.op` 로 터졌다(PR CI 는 통과, main push CI 에서 한 번 재현된 경합).
-   서버 쪽에 그 조작이 도착할 때까지 짧게 기다린 뒤 단언한다. */
-async function expectLastOp(server, op, label = "") {
-  const deadline = Date.now() + 4000;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = server.state.ops.at(-1) || null;
-    if (last && last.op === op) return last;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  assert.fail(`${label} 서버 저장(${op})이 도착하지 않았습니다: ${JSON.stringify(server.state.ops)}`);
+   로컬 목록으로 먼저 그려진다. 서버 쪽에 그 조작이 도착할 때까지 기다린 뒤 단언한다. */
+function expectLastOp(server, op, label = "") {
+  return waitForArrival(
+    () => { const last = server.state.ops.at(-1); return last && last.op === op ? last : null; },
+    `${label} 서버 저장(${op})`
+  );
 }
 
 function statusFixture() {

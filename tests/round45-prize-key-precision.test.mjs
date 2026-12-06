@@ -18,6 +18,7 @@ import { chromium } from "playwright";
 import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText } from "./lib/stable-text.mjs";
+import { waitForArrival } from "./lib/server-arrival.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
@@ -280,6 +281,8 @@ test("모달에서 제목을 고쳐 접수해도 원본 키가 실려 다른 기
     await page.click("#cal-submit");
     await page.waitForFunction(() => !document.getElementById("cal-modal").classList.contains("open"), { timeout: 8000 });
 
+    /* 모달 닫힘은 낙관 갱신 — POST 도착을 기다린다(Round 60). */
+    await waitForArrival(() => tasks.posts.some(body => String(body.task || "").indexOf("[서브봇] CALENDAR_ADD ") === 0), "CALENDAR_ADD 접수");
     const sent = tasks.posts.map(body => String(body.task || ""));
     const calendar = sent.find(text => text.indexOf("[서브봇] CALENDAR_ADD ") === 0);
     assert.ok(calendar, "일정 등록 POST 가 없습니다");

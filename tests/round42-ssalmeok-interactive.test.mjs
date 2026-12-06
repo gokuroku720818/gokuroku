@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 
 import { chromium } from "playwright";
 import { expectText } from "./lib/stable-text.mjs";
+import { waitForArrival } from "./lib/server-arrival.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
@@ -180,7 +181,11 @@ for (const viewport of [MOBILE, DESKTOP]) {
       await expectText(page, "#cal-chip", /경품/);
       await page.click("#cal-submit");
       await page.waitForFunction(() => document.getElementById("cal-modal").hidden === true);
-      const sent = posts.find(p => String(p.task || p["0"] || p.text || "").includes("CALENDAR_ADD"));
+      /* 모달은 낙관적으로 닫힌다 — CALENDAR_ADD 행은 뒤에 도착한다(Round 60). */
+      const sent = await waitForArrival(
+        () => posts.find(p => String(p.task || p["0"] || p.text || "").includes("CALENDAR_ADD")),
+        "CALENDAR_ADD 접수"
+      );
       assert.ok(sent, "일정 등록이 작업함으로 가지 않았습니다: " + JSON.stringify(posts));
       assert.deepEqual(errors, []);
     });

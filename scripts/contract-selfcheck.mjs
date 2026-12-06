@@ -78,6 +78,22 @@ export function readAppNumberConst(source, name) {
   return match ? Number.parseInt(match[1], 10) : null;
 }
 
+/** `app.js` 의 자동화 숫자 상한 — 화면이 실제로 쓰는 값(Round 60).
+ *  `var AUTO_METRIC_MAX = { attempts: 1000, budget_skips: 1000, elapsed_seconds: 86400 };`
+ *  를 숫자 객체로 읽는다. 모양이 낯설면 null — 계약과 맞출 수 없으므로 검사가 실패한다. */
+export function readAppMetricMax(source) {
+  const match = String(source || "").match(/var\s+AUTO_METRIC_MAX\s*=\s*\{([^}]*)\}/);
+  if (!match) return null;
+  const out = {};
+  for (const part of match[1].split(",")) {
+    if (!part.trim()) continue;
+    const pair = part.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\d+(?:\.\d+)?)\s*$/);
+    if (!pair) return null;
+    out[pair[1]] = Number(pair[2]);
+  }
+  return out;
+}
+
 export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   const problems = [];
   const path = join(repo, CONTRACT_REL);
@@ -211,6 +227,47 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     }
   } else if (Array.isArray(placeholders) && !screen) {
     problems.push("app.js 에서 EV_DRAW_PLACEHOLDERS 를 찾지 못했습니다");
+  }
+
+  // 자동화 숫자 상한 — 계약 `automation_metrics` 가 정본이고, 화면(`AUTO_METRIC_MAX`)이 같은 값을 쓴다(Round 60).
+  // 네 곳(화면·백엔드·스냅샷·볼트 검사기)이 같은 상한을 각자 적어 두었으므로, 여기서 한 번 더 맞춘다.
+  const metrics = contract?.automation_metrics || {};
+  const metricKeys = Array.isArray(metrics.keys) ? metrics.keys : [];
+  const metricLimits = metrics.limits || {};
+  info.automation_metric_limits = metricLimits;
+  if (metrics.field !== "last_metrics") problems.push("automation_metrics.field 는 'last_metrics' 여야 합니다");
+  if (!metricKeys.length || new Set(metricKeys).size !== metricKeys.length) {
+    problems.push("automation_metrics.keys 가 비었거나 중복입니다");
+  }
+  for (const key of metricKeys) {
+    const limit = metricLimits[key];
+    if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
+      problems.push(`automation_metrics.limits.${key} 가 0 보다 큰 숫자가 아닙니다: ${JSON.stringify(limit)}`);
+    }
+  }
+  if (Object.keys(metricLimits).length !== metricKeys.length) {
+    problems.push("automation_metrics.limits 키가 keys 와 다릅니다");
+  }
+  if (!Array.isArray(metrics.integer_keys) || metrics.integer_keys.some(key => !metricKeys.includes(key))) {
+    problems.push("automation_metrics.integer_keys 가 keys 의 부분집합이 아닙니다");
+  }
+  if (!Number.isInteger(metrics.decimals) || metrics.decimals < 0 || metrics.decimals > 3) {
+    problems.push(`automation_metrics.decimals 는 0~3 정수여야 합니다: ${JSON.stringify(metrics.decimals)}`);
+  }
+  const appMetrics = appSource == null ? null : readAppMetricMax(appSource);
+  info.app_automation_metric_limits = appMetrics;
+  if (metricKeys.length) {
+    if (!appMetrics) {
+      problems.push("app.js 에서 AUTO_METRIC_MAX 를 찾지 못했습니다 — 자동화 숫자 상한을 계약과 대조할 수 없습니다");
+    } else {
+      for (const key of metricKeys) {
+        if (appMetrics[key] !== metricLimits[key]) {
+          problems.push(`app.js AUTO_METRIC_MAX.${key}(${appMetrics[key]}) 가 계약 automation_metrics.limits(${metricLimits[key]}) 와 다릅니다`);
+        }
+      }
+      const extra = Object.keys(appMetrics).filter(key => !metricKeys.includes(key));
+      if (extra.length) problems.push(`app.js AUTO_METRIC_MAX 에 계약에 없는 키가 있습니다: ${extra.join(", ")}`);
+    }
   }
 
   return { ok: problems.length === 0, problems, contract: info };

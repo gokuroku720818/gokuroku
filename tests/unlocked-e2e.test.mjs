@@ -3,6 +3,7 @@ import { APPS_SCRIPT_ORIGIN, OFFICE_API_ORIGIN, encryptStatusEnvelope, mockOffic
 import { injectFailure, injectFailures } from "./lib/failure.mjs";
 import assert from "node:assert/strict";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
+import { waitForArrival } from "./lib/server-arrival.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
 
 import { join } from "node:path";
@@ -603,7 +604,8 @@ test("하단 지시창은 피클 대화 방으로 넘겨 작업함에 접수한�
     await page.click("#cmd-send");
     await page.waitForFunction(() => document.documentElement.dataset.view === "chat");
     await page.waitForSelector(".gc-shell[data-gc-tab='chat'] .gc-turn.gc-pending");
-    const sent = posts.find(p => p.task === "하단 지시창에서 보낸 일");
+    /* 말풍선은 로컬에서 먼저 그려진다 — 작업함 POST 는 뒤에 도착한다(Round 60). */
+    const sent = await waitForArrival(() => posts.find(p => p.task === "하단 지시창에서 보낸 일"), "지시 접수");
     assert.ok(sent, "지시는 작업함에 접수돼야 합니다(비서실 숙의 스트림 아님)");
     assert.equal(sent.room, "ceo");
     assert.deepEqual(errors, []);
@@ -1447,7 +1449,11 @@ test("📰 뉴스 분석 — 확인을 거부하면 접수하지 않고, 대기 
     assert.match(await cancel.textContent(), /접수 취소/);
     await cancel.click();
     await page.waitForFunction(() => /취소 요청/.test(document.getElementById("toast")?.textContent || ""));
-    const cancelPost = posts.find(p => String(p.task || "").startsWith("[서브봇] TASK_CANCEL #640"));
+    /* 토스트는 즉시(낙관) — TASK_CANCEL 행은 뒤에 도착한다(Round 60). */
+    const cancelPost = await waitForArrival(
+      () => posts.find(p => String(p.task || "").startsWith("[서브봇] TASK_CANCEL #640")),
+      "취소 접수"
+    );
     assert.ok(cancelPost, "취소는 기존 [서브봇] TASK_CANCEL #<Id> 규격으로 접수해야 합니다");
     /* 취소 버튼을 눌러도 아코디언이 접히지 않는다 */
     assert.notEqual(await page.getAttribute('#news-period-list details[data-period="1m"]', "open"), null,
