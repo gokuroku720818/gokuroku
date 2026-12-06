@@ -1,8 +1,8 @@
 {
   "name": "ssalmeok",
-  "version": 17,
+  "version": 18,
   "updated": "2026-12-07",
-  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다. Round 74 — 시각 키 표(`state_time_keys`)를 계약으로 올렸다. 볼트 검사기(`check_state_files.py`의 `TIME_FIELD_KEYS`·`TIME_FIELD_SUFFIXES`), 백엔드(`office_api`), 스냅샷(`snapshot.py`)이 각자 적어 두던 목록을 이 한 표에서 읽는다 — 한 곳에만 키를 더하면 세 곳의 드리프트 감시가 같은 순간에 넓어진다. Round 75 — 시각 키 표를 **두 층**으로 나눴다. `levels.file` 은 파일 최상위에서 `updated_at` 이 없을 때 **갱신 시각 후보**가 되는 키(예: `saved_at`·`as_of`·`generated_at`)이고, `levels.row` 는 행·이력 안에서 그 항목의 시각인 키(`history.at`·`items.created_at`)다. `not_update` 는 마감·예정처럼 **앞으로의 약속**을 뜻해 갱신 시각으로 절대 쓰지 않는 키다 — 백엔드 `_state_updated_at` 이 `deadline`·`next_run_at` 을 오채택하던 길을 닫는다. 키 이름은 camelCase(`updatedAt`)도 밑줄 표기로 정규화해 같은 규칙으로 읽는다. Round 77 — 키 이름 표기 검문(`key_name_policy`)을 계약으로 올렸다. 볼트 검사기(`check_state_files.py`)·백엔드(`office_ssalmeok.py`)가 각자 코드에 적어 두던 '보이지 않는 문자·비-ASCII 문자' 판정과 ASCII 동형 표기(`updated-at`·`updatedat`·`updated__at`) 판정을 이 한 표에서 파생하고, `vectors` 가 세 표면의 답을 고정한다. 판정은 두 단계다 — 이름을 정규화해도 **값을 버리지 않되**, 흉내 낸 이름은 갱신 시각 후보로 채택하지 않는다.",
+  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다. Round 74 — 시각 키 표(`state_time_keys`)를 계약으로 올렸다. 볼트 검사기(`check_state_files.py`의 `TIME_FIELD_KEYS`·`TIME_FIELD_SUFFIXES`), 백엔드(`office_api`), 스냅샷(`snapshot.py`)이 각자 적어 두던 목록을 이 한 표에서 읽는다 — 한 곳에만 키를 더하면 세 곳의 드리프트 감시가 같은 순간에 넓어진다. Round 75 — 시각 키 표를 **두 층**으로 나눴다. `levels.file` 은 파일 최상위에서 `updated_at` 이 없을 때 **갱신 시각 후보**가 되는 키(예: `saved_at`·`as_of`·`generated_at`)이고, `levels.row` 는 행·이력 안에서 그 항목의 시각인 키(`history.at`·`items.created_at`)다. `not_update` 는 마감·예정처럼 **앞으로의 약속**을 뜻해 갱신 시각으로 절대 쓰지 않는 키다 — 백엔드 `_state_updated_at` 이 `deadline`·`next_run_at` 을 오채택하던 길을 닫는다. 키 이름은 camelCase(`updatedAt`)도 밑줄 표기로 정규화해 같은 규칙으로 읽는다. Round 78 — 키 이름 표기 검문의 **문자 분류**를 `char_checks` 한 표로 모았다(보이지 않는 문자 → 공백 문자(NBSP·전각 공백·탭) → 그 밖의 비-ASCII). ASCII 공백은 구분자로 접고, 비-ASCII 공백도 정규화에서 밑줄로 접되 `공백 흔들림` 이유로 경보한다 — 세 표면이 같은 분류를 같은 순서로 본다. Round 77 — 키 이름 표기 검문(`key_name_policy`)을 계약으로 올렸다. 볼트 검사기(`check_state_files.py`)·백엔드(`office_ssalmeok.py`)가 각자 코드에 적어 두던 '보이지 않는 문자·비-ASCII 문자' 판정과 ASCII 동형 표기(`updated-at`·`updatedat`·`updated__at`) 판정을 이 한 표에서 파생하고, `vectors` 가 세 표면의 답을 고정한다. 판정은 두 단계다 — 이름을 정규화해도 **값을 버리지 않되**, 흉내 낸 이름은 갱신 시각 후보로 채택하지 않는다.",
   "summary_keys": [
     "total_earned",
     "today_earned",
@@ -334,13 +334,13 @@
         "note": "윤년 2월 29일은 유효하다"
       },
       {
-        "input": "﻿2026-12-06T08:26:00+09:00",
+        "input": "\ufeff2026-12-06T08:26:00+09:00",
         "valid": false,
         "due": "",
         "note": "BOM(U+FEFF)이 붙은 값 — JS `trim` 은 조용히 지우지만 서버는 거부한다. 값의 일부가 아니다"
       },
       {
-        "input": "​2026-12-06T08:26:00+09:00",
+        "input": "\u200b2026-12-06T08:26:00+09:00",
         "valid": false,
         "due": "",
         "note": "제로폭 공백(U+200B) — 눈에 보이지 않는 문자가 시각을 가리면 안 된다"
@@ -410,8 +410,8 @@
     },
     "edge_noise": {
       "reject_chars": [
-        "﻿",
-        "​"
+        "\ufeff",
+        "\u200b"
       ],
       "reject_control_chars": "U+0000~U+001F·U+007F",
       "trim": "앞뒤 ASCII 공백·탭·줄바꿈",
@@ -501,10 +501,19 @@
     ]
   },
   "key_name_policy": {
-    "note": "키 이름의 **표기 검문** — 사람 눈에는 `updated_at` 으로 읽히지만 바이트가 다른 이름을 '같은 키'로 받아 주지 않으면서, 동시에 그 사실을 경보로 알린다(Round 77). `ascii_only` 는 계약 표의 이름이 ASCII 로만 적힌다는 뜻이고, `ascii_max_codepoint`(126)를 넘는 문자(키릴 동형·전각·NBSP)는 `reasons.non_ascii`, `invisible_regex` 에 걸리는 문자(제로폭·BOM·소프트 하이픈)는 `reasons.invisible` 이다. `separators` 는 밑줄 대신 쓰인 ASCII 구분자(`-`·`.`·공백)로, 이들을 밑줄로 접고 `collapse_repeats` 로 반복을 접은 이름이 계약 표의 이름과 같으면 `reasons.separator`(구분자 흔들림)이다. `compact_match` 는 구분자를 모두 지운 이름(`updatedat`)이 계약 표의 이름과 같으면 `reasons.compacted`(붙여쓰기)로 답한다. camelCase(`updatedAt`)와 대문자(`UPDATED_AT`)는 표기 차이일 뿐 흉내가 아니다(경보 없음). `vectors` 는 세 표면(`tools/check_state_files.py`·`office_ssalmeok.py`·`gokuroku`)이 **같은 답**을 내는지 고정하는 표다 — 각 표면의 테스트가 이 표를 전부 실행한다.",
+    "note": "키 이름의 **표기 검문** — 사람 눈에는 `updated_at` 으로 읽히지만 바이트가 다른 이름을 '같은 키'로 받아 주지 않으면서, 동시에 그 사실을 경보로 알린다(Round 77~78). `char_checks` 는 **순서대로** 보는 문자 검문 표다 — `invisible`(제로폭·BOM·소프트 하이픈)을 먼저, 그다음 `space`(NBSP·전각 공백·좁은 공백·탭·개행)를 본다. 표에 걸리지 않으면 `ascii_max_codepoint`(126)를 넘는 문자는 `non_ascii` 다. ASCII 공백은 구분자(`separators`)에 들어 있어 `separator`(구분자 흔들림)가 되고, 비-ASCII 공백은 `space`(공백 흔들림)다 — 경보 이유가 다르지만 둘 다 '표와 다른 바이트'라는 같은 뜻이다. 정규화는 구분자와 공백 문자를 모두 밑줄로 접고(`collapse_repeats` 로 반복 접기) 앞뒤 밑줄을 지운다 — 그래서 `updated\\u00a0_at`·`updated_at\\u00a0` 도 계약 표의 이름과 같은 비교 형태가 되지만, 경보 판정은 **원문**을 보고 이유를 붙이며 갱신 시각 후보로는 절대 채택하지 않는다. `compact_match` 는 구분자를 모두 지운 이름(`updatedat`)이 계약 표의 이름과 같으면 `reasons.compacted`(붙여쓰기)로 답한다. camelCase(`updatedAt`)와 대문자(`UPDATED_AT`)는 표기 차이일 뿐 흉내가 아니다(경보 없음). `vectors` 는 세 표면(`tools/check_state_files.py`·`office_ssalmeok.py`·`gokuroku`)이 **같은 답**을 내는지 고정하는 표다 — 각 표면의 테스트가 이 표를 전부 실행한다.",
     "ascii_only": true,
     "ascii_max_codepoint": 126,
-    "invisible_regex": "[\\u200b-\\u200f\\u2060\\ufeff\\u00ad]",
+    "char_checks": [
+      {
+        "reason": "invisible",
+        "regex": "[\\u200b-\\u200f\\u2060\\ufeff\\u00ad]"
+      },
+      {
+        "reason": "space",
+        "regex": "[\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\t\\n\\r\\x0b\\x0c]"
+      }
+    ],
     "separators": [
       "-",
       ".",
@@ -514,6 +523,7 @@
     "compact_match": true,
     "reasons": {
       "invisible": "보이지 않는 문자",
+      "space": "공백 흔들림",
       "non_ascii": "비-ASCII 문자",
       "separator": "구분자 흔들림",
       "compacted": "붙여쓰기"
@@ -585,7 +595,47 @@
         "reason": "비-ASCII 문자"
       },
       {
-        "key": "updated​_at",
+        "key": "updated\u00a0_at",
+        "time_field": true,
+        "reason": "공백 흔들림"
+      },
+      {
+        "key": "updated_at\u00a0",
+        "time_field": true,
+        "reason": "공백 흔들림"
+      },
+      {
+        "key": "updated\u3000at",
+        "time_field": true,
+        "reason": "공백 흔들림"
+      },
+      {
+        "key": "updated\t_at",
+        "time_field": true,
+        "reason": "공백 흔들림"
+      },
+      {
+        "key": "updated\u2007at",
+        "time_field": true,
+        "reason": "공백 흔들림"
+      },
+      {
+        "key": " updated_at",
+        "time_field": true,
+        "reason": "구분자 흔들림"
+      },
+      {
+        "key": "updated_at ",
+        "time_field": true,
+        "reason": "구분자 흔들림"
+      },
+      {
+        "key": "upd\u00a0ated_at",
+        "time_field": true,
+        "reason": "공백 흔들림"
+      },
+      {
+        "key": "updated\u200b_at",
         "time_field": true,
         "reason": "보이지 않는 문자"
       },
@@ -868,7 +918,7 @@
       "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "29732a17c8a0629f006f39f0a2c3f1290d96be561394c6626f3bb79ed71c069d"
+    "value": "b357c592f5f23a56eaf997e3d06b1253ad870ed1eee84c97753c866b71b0340c"
   },
   "coupang_partners": {
     "field": "coupang_partners",
