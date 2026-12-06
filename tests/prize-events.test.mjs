@@ -33,12 +33,16 @@ function extractFn(name) {
 function makeEvents(initial) {
   const pad2 = app.match(/var pad2 = function \(n\) \{ return \(n < 10 \? "0" : ""\) \+ n; \};/);
   assert.ok(pad2, "pad2 도우미를 찾지 못했습니다");
-  /* 경품 마감 '오늘'은 KST(kstToday)다 — 그 의존(KFMT·WD·kst)도 함께 떠 온다(Round 43). */
-  const kfmt = app.match(/var KFMT = new Intl\.DateTimeFormat\([\s\S]*?\n  \}\);/);
+  /* 경품 마감 '오늘'은 KST(kstToday)다 — 그 의존(KFMT·WD·kst)도 함께 떠 온다(Round 43).
+     Round 76 — KFMT 는 `Intl` 실패를 삼키는 IIFE 로 바뀌었고(폴백 `kstUtcParts`), 떠 오는 단위도
+     그 형태를 따라야 한다. */
+  const kfmt = app.match(/var KFMT = \(function \(\) \{[\s\S]*?\n  \}\)\(\);/);
   const wd = app.match(/var WD = \{ Sun:[^;]+;/);
-  assert.ok(kfmt && wd, "KST 시계 정의를 찾지 못했습니다");
+  const wdOrder = app.match(/var WD_ORDER = \[[^\]]+\];/);
+  assert.ok(kfmt && wd && wdOrder, "KST 시계 정의를 찾지 못했습니다");
   const source =
-    pad2[0] + "\n" + kfmt[0] + "\n" + wd[0] + "\n" +
+    pad2[0] + "\n" + kfmt[0] + "\n" + wd[0] + "\n" + wdOrder[0] + "\n" +
+    extractFn("kstUtcParts") + "\n" +
     extractFn("kst") + "\n" + extractFn("kstToday") + "\n" +
     "var evState = " + JSON.stringify({ owner: "all", status: "all", items: [], updated: "", error: "", loaded: true, ...initial }) + ";\n" +
     'var EV_STATUS_ORDER = ["당첨", "발표대기", "응모완료", "미당첨", "기타"];\n' +
