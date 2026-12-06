@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { chromium } from "playwright";
 import { startStatusServer } from "./lib/status-server.mjs";
-import { activeRouteTargets, instrumentRoutes, OFFICE_API_ORIGIN, trackRoute } from "./lib/route-registry.mjs";
+import { activeRouteTargets, instrumentRoutes, OFFICE_API_ORIGIN, routeUndecidable, trackRoute } from "./lib/route-registry.mjs";
 import {
   failureTarget, targetCovers, injectFailure, injectFailures
 } from "./lib/failure.mjs";
@@ -71,13 +71,18 @@ test("넓은 규칙을 먼저 걸면 좁은 규칙은 정상 등록된다", asyn
   assert.equal(targetCovers(targets[1], targets[0]), false);
 });
 
-test("정규식·함수·상대 글롭은 장부에 올리지 않는다 — 판정할 수 없으면 막지 않는다", async () => {
+test("정규식은 판정 가능한 규칙으로 올리고, 함수·파일 글롭은 판정 불가로 남긴다", async () => {
+  /* Round 65 — 정규식은 URL 문자열에 시험할 수 있으므로 장부의 판정 가능 목록에 오른다.
+     함수 패턴·파일 글롭은 여전히 판정하지 않지만, 조용히 사라지지 않고 `routeUndecidable()` 이 밝힌다. */
   const scope = fakeScope();
   instrumentRoutes(scope);
   await scope.route(/.*\/api\/office\/.*/, () => {});
   await scope.route("**/*.png", () => {});
   await scope.route(() => true, () => {});
-  assert.deepEqual(activeRouteTargets(scope), []);
+  const targets = activeRouteTargets(scope);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].kind, "regex");
+  assert.equal(routeUndecidable(scope).length, 2);
 });
 
 test("unroute 로 지운 규칙은 장부에서도 사라진다", async () => {

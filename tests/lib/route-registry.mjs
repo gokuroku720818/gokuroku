@@ -35,8 +35,14 @@ export { failureTarget, matcherForTarget, targetCovers } from "./route-targets.m
 
 export const OFFICE_API_ORIGIN = "https://ai-debate-room-us.onrender.com";
 
-/* 문자열 글롭 → 규칙 모양. 판정할 수 없으면 null. */
+/* 패턴 → 규칙 모양. URL 로 판정할 수 없으면 null(장부에는 `undecidable` 로 남는다).
+   Round 65 — 정규식은 URL 문자열에 시험할 수 있으므로 **판정 가능**으로 올린다. 함수 패턴과
+   상대 파일 글롭은 여전히 판정하지 않는다(추측 금지) — 대신 `undecidableReason()` 으로 이유를
+   밝혀 장부·사슬 리포트에서 조용히 사라지지 않게 한다. */
 export function patternTarget(pattern, options = {}) {
+  if (pattern instanceof RegExp) {
+    return { kind: "regex", pattern, origin: null, pathname: "", prefix: false, spec: String(pattern) };
+  }
   if (typeof pattern !== "string") return null;
   const text = pattern.trim();
   if (!text) return null;
@@ -52,6 +58,27 @@ export function patternTarget(pattern, options = {}) {
   }
   if (String(target.pathname).includes("*")) return null;
   return target;
+}
+
+/* 판정하지 못한 규칙의 **이유** — 화면·테스트가 "왜 사슬에 없나"를 묻지 않게(Round 65). */
+export function undecidableReason(pattern) {
+  if (typeof pattern === "function") return "function_pattern";
+  if (typeof pattern === "string") {
+    const text = pattern.trim();
+    if (!text) return "empty_pattern";
+    if (!text.startsWith("**") && !/^https?:\/\//i.test(text)) return "relative_file_glob";
+    if (text.startsWith("**") && text.slice(2).includes("*")) return "file_glob";
+    return "invalid_url_pattern";
+  }
+  if (pattern instanceof RegExp) return ""; // 판정 가능
+  return "unsupported_pattern";
+}
+
+/* 장부에 남길 사람이 읽는 이름 — 함수는 이름이 없으면 `[function]`. */
+export function describePattern(pattern) {
+  if (typeof pattern === "function") return `[function ${pattern.name || "anonymous"}]`;
+  if (pattern instanceof RegExp) return String(pattern);
+  return String(pattern == null ? "" : pattern);
 }
 
 const REGISTRY = new WeakMap();
@@ -110,9 +137,10 @@ function assertNotShadowed(state, target, layer) {
    (지연 응답·동시 요청)을 "답했다"로 세므로, 동시에 들어온 두 요청에서 폴백 계수가 경합하면
    장부가 사실과 다른 답을 준다. 이제 답한 순간(fulfill·abort·continue_)과 넘긴 순간(fallback)을
    따로 세고, 둘 다 아닌 요청은 `inFlight` 로 남긴다. */
-function tracedRoute(route, entry, settle) {
+function tracedRoute(route, entry, settle, markResolved) {
   const answer = (prop) => function (...args) {
     entry.answered += 1;
+    if (markResolved) markResolved();
     if (settle) settle();
     return route[prop](...args);
   };
@@ -122,6 +150,7 @@ function tracedRoute(route, entry, settle) {
         if (prop === "fallback") {
           return function (...args) {
             entry.fallbacks += 1;
+            if (markResolved) markResolved();
             if (settle) settle();
             return target.fallback(...args);
           };
@@ -143,7 +172,9 @@ function tracedRoute(route, entry, settle) {
 function makeEntry({ target, pattern, handler, layer, meta }) {
   const entry = {
     target, pattern, handler, layer, meta: meta || null,
-    calls: 0, answered: 0, fallbacks: 0, inFlight: 0, firstAt: 0, lastAt: 0,
+    /* `stalled` — 요청이 왔고 핸들러도 끝났는데 fulfill·abort·continue_·fallback 어느 것도
+       부르지 않은 횟수(Round 65). 그 요청은 Playwright 안에서 답을 못 받은 채 남는다. */
+    calls: 0, answered: 0, fallbacks: 0, inFlight: 0, inFlightSince: 0, stalled: 0, firstAt: 0, lastAt: 0,
     wrapped: typeof handler === "function" ? null : handler
   };
   if (typeof handler !== "function") return entry;
@@ -151,17 +182,24 @@ function makeEntry({ target, pattern, handler, layer, meta }) {
     entry.calls += 1;
     entry.inFlight += 1;
     entry.lastAt = Date.now();
+    if (!entry.inFlightSince) entry.inFlightSince = entry.lastAt;
     if (!entry.firstAt) entry.firstAt = entry.lastAt;
-    /* 한 요청은 한 번만 '정리'된다 — fulfill 뒤 fallback 처럼 둘 다 부르는 핸들러도 inFlight 가 음수가 되지 않게. */
+    /* 한 요청은 한 번만 '정리'된다 — fulfill 뒤 fallback 처럼 둘 다 부르는 핸들러도 inFlight 가 음수가 되지 않게.
+       Round 65 — 정리 시점에 답도 폴백도 없었으면 `stalled` 로 센다. 핸들러가 조용히 반환하거나
+       던진 요청은 영원히 답이 없는데, 예전에는 inFlight 만 0 으로 돌아가 "정상 종료"와 구분되지 않았다. */
     let settled = false;
+    let resolved = false;
     const settle = () => {
       if (settled) return;
       settled = true;
       entry.inFlight = Math.max(0, entry.inFlight - 1);
+      if (!entry.inFlight) entry.inFlightSince = 0;
+      if (!resolved) entry.stalled += 1;
     };
+    const markResolved = () => { resolved = true; };
     let result;
     try {
-      result = handler.call(this, tracedRoute(route, entry, settle), request);
+      result = handler.call(this, tracedRoute(route, entry, settle, markResolved), request);
     } catch (error) {
       settle();
       throw error;
@@ -223,7 +261,9 @@ export function instrumentRoutes(scope, { state: shared } = {}) {
     const entry = makeEntry({ target, pattern, handler, layer });
     if (target) assertNotShadowed(state, target, layer);
     const result = await originalRoute(pattern, entry.wrapped);
-    if (target) state.rules.push(entry);
+    /* Round 65 — 판정 불가 규칙도 장부에 남긴다(예전에는 조용히 빠져 "장부에 없다"와 "걸지 않았다"가
+       같아 보였다). 판정 가능한 규칙만 겹침·사슬 계산에 쓰고, 나머지는 `routeUndecidable()` 로 밝힌다. */
+    state.rules.push(entry);
     return result;
   };
   if (originalUnroute) {
@@ -250,7 +290,7 @@ export async function trackRoute(scope, pattern, handler, { target, meta } = {})
   const entry = makeEntry({ target: resolved, pattern, handler, layer, meta });
   if (resolved) assertNotShadowed(state, resolved, layer);
   const result = await originals.route(pattern, entry.wrapped);
-  if (resolved) state.rules.push(entry);
+  state.rules.push(entry);
   return result;
 }
 
@@ -259,26 +299,43 @@ export function routeState(scope) {
   return stateFor(scope);
 }
 
-/** 지금 장부에 있는 규칙 모양 — 테스트·진단용. */
+/** 지금 장부에 있는 **판정 가능한** 규칙 모양 — 테스트·진단용. */
 export function activeRouteTargets(scope) {
-  return stateFor(scope).rules.map((entry) => entry.target);
+  return stateFor(scope).rules.filter((entry) => entry.target).map((entry) => entry.target);
 }
 
-/** 등록된 규칙의 실행 흔적 — `{spec, layer, calls, answered, fallbacks, inFlight, remaining}` (Round 63~64).
- *  `fallbacks` 가 있으면 그 요청은 이 규칙이 답하지 않고 다음(먼저 건) 규칙·층으로 넘어갔다.
- *  `inFlight` 는 아직 답도 폴백도 하지 않은 요청 수다 — 동시 요청의 계수 경합을 이 값으로 본다. */
-export function routeTrace(scope) {
-  return stateFor(scope).rules.map((entry) => ({
-    spec: entry.target.spec,
+/** 장부 항목 하나의 실행 흔적 — `routeTrace`·`routeUndecidable` 이 같은 모양을 쓴다. */
+function entryTrace(entry) {
+  return {
+    spec: entry.target ? entry.target.spec : describePattern(entry.pattern),
     layer: entry.layer,
     calls: entry.calls,
     answered: entry.answered,
     fallbacks: entry.fallbacks,
     inFlight: entry.inFlight,
+    inFlightSince: entry.inFlightSince,
+    stalled: entry.stalled,
     remaining: remainingOf(entry),
     firstAt: entry.firstAt,
     lastAt: entry.lastAt,
-  }));
+  };
+}
+
+/** 등록된 규칙의 실행 흔적 — `{spec, layer, calls, answered, fallbacks, inFlight, stalled, remaining}` (Round 63~65).
+ *  `fallbacks` 가 있으면 그 요청은 이 규칙이 답하지 않고 다음(먼저 건) 규칙·층으로 넘어갔다.
+ *  `inFlight` 는 아직 답도 폴백도 하지 않은 요청 수다 — 동시 요청의 계수 경합을 이 값으로 본다.
+ *  `stalled` 는 핸들러가 끝났는데 답도 폴백도 없던 요청 수다(응답이 영원히 오지 않는 경로).
+ *  판정 가능한 규칙만 돌려준다 — 판정 불가 규칙은 `routeUndecidable()` 이 밝힌다(Round 65). */
+export function routeTrace(scope) {
+  return stateFor(scope).rules.filter((entry) => entry.target).map(entryTrace);
+}
+
+/** URL 로 판정할 수 없어 사슬 계산에서 빠진 규칙 — **이유와 실행 흔적**을 함께 돌려준다(Round 65).
+ *  `reason` 은 `function_pattern`·`relative_file_glob`·`file_glob`·`invalid_url_pattern`·`unsupported_pattern`. */
+export function routeUndecidable(scope) {
+  return stateFor(scope).rules
+    .filter((entry) => !entry.target)
+    .map((entry) => ({ ...entryTrace(entry), reason: undecidableReason(entry.pattern) || "unsupported_pattern" }));
 }
 
 /* 층 순서 — Playwright 는 페이지 규칙을 context 규칙보다 먼저 보고, 같은 층에서는 **나중에 건**
@@ -323,8 +380,38 @@ export function routeChain(scope, url) {
     answered: entry.answered,
     fallbacks: entry.fallbacks,
     inFlight: entry.inFlight,
+    inFlightSince: entry.inFlightSince,
+    stalled: entry.stalled,
     remaining: remainingOf(entry),
   }));
+}
+
+/** URL 하나의 사슬 + 판정 불가 규칙 — `{chain, undecidable}` (Round 65).
+ *  `routeChain` 만 쓰면 판정 불가 규칙이 "없는 것"처럼 보인다. 이 함수는 둘을 함께 돌려준다. */
+export function routeChainReport(scope, url) {
+  return { chain: routeChain(scope, url), undecidable: routeUndecidable(scope) };
+}
+
+/** 응답 없이 남은 요청이 있는 규칙 — **끝났는데 답이 없었던**(stalled) 것과 **아직 진행 중인 채
+ *  오래 머문**(inFlight 잔류) 것을 함께 돌려준다 (Round 65).
+ *
+ *  - `reason: "no_answer"` — 핸들러가 fulfill·abort·continue_·fallback 중 무엇도 부르지 않고
+ *    반환했거나 던졌다. Playwright 안에서 그 요청은 응답 없이 끝났다.
+ *  - `reason: "in_flight"` — 핸들러가 아직 정리하지 않아 `inFlight` 에 남아 있고, 마지막 요청이
+ *    `staleMs`(기본 5초)보다 오래 머물렀다. 멈춘 핸들러(영원히 resolve 하지 않는 약속)의 잔류다.
+ *
+ *  `now`·`staleMs` 를 넘겨 시험 시간을 고정할 수 있다. */
+export function routeStalls(scope, { now = Date.now(), staleMs = 5000 } = {}) {
+  const out = [];
+  for (const entry of stateFor(scope).rules) {
+    if (!entry.target) continue;
+    const trace = entryTrace(entry);
+    if (entry.stalled > 0) out.push({ ...trace, reason: "no_answer" });
+    if (entry.inFlight > 0 && entry.inFlightSince && now - entry.inFlightSince >= staleMs) {
+      out.push({ ...trace, reason: "in_flight" });
+    }
+  }
+  return out;
 }
 
 /** scope 전체의 합계 — 동시 요청이 장부에 남긴 경합을 한 줄로 본다(Round 64). */
@@ -335,12 +422,14 @@ export function routeSummary(scope) {
   const answered = total("answered");
   const fallbacks = total("fallbacks");
   const inFlight = total("inFlight");
+  const stalled = total("stalled");
   return {
     rules: trace.length,
     calls,
     answered,
     fallbacks,
     inFlight,
+    stalled,
     /* 답도 폴백도 안 한 요청이 있다 = 아직 진행 중. 옛 식(calls-fallbacks)은 이 요청을 답으로 셌다. */
     pending: inFlight,
     resolved: answered + fallbacks,

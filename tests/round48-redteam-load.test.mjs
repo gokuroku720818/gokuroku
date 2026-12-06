@@ -276,7 +276,10 @@ test("경품 추첨일 자리 표기는 '발표 미공지'로 보이고 낯선 �
     await mockOffice(page);
     await openOffice(page, server.url);
     await unlock(page);
-    await page.waitForTimeout(800);
+    /* Round 65 — 전체 스위트가 동시에 도는 CI 에서는 800ms 고정 대기 뒤 첫 렌더가 아직 끝나지
+       않을 수 있었다(같은 코드가 로컬 단독 실행에서는 통과). 문구가 **나타날 때까지** 기다리되,
+       끝내 없으면 그대로 실패한다 — 느린 렌더를 결함으로 오인하지 않고, 결함을 숨기지도 않는다. */
+    await page.waitForFunction(() => document.body.innerText.includes("발표 미공지"), null, { timeout: 8000 }).catch(() => {});
     const text = await page.evaluate(() => document.body.innerText);
     assert.ok(text.includes("발표 미공지"), "추첨일 '미공지'가 화면에 보이지 않습니다(빈 값과 구분되지 않음)");
     assert.ok(text.includes("발표 미정") === false, "같은 뜻의 표기가 제각각 보입니다 — 한 문구로 모아야 합니다");

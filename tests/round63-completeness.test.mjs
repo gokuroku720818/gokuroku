@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { startOfficeRun } from "./lib/office-run.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { injectFailure } from "./lib/failure.mjs";
-import { instrumentRoutes, routeTrace, trackRoute, OFFICE_API_ORIGIN } from "./lib/route-registry.mjs";
+import {
+  instrumentRoutes, routeChain, routeTrace, routeUndecidable, trackRoute, OFFICE_API_ORIGIN
+} from "./lib/route-registry.mjs";
 import { checkGenerated, contractPayload } from "../scripts/gen-contract-module.mjs";
 import { selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
 
@@ -162,12 +164,23 @@ test("route.fallback() 은 사슬로 남는다 — 폴백한 규칙은 answered 
   assert.equal(control.fallbacks, 1);
 });
 
-test("정규식·함수 패턴은 장부에 올리지 않고, 그래도 handler 실행은 센다", async () => {
+test("정규식 패턴은 판정해 사슬에 올리고, 파일 글롭은 판정 불가로 밝히며 handler 실행은 센다", async () => {
+  /* Round 65 — 예전에는 정규식도 장부에서 조용히 사라져 "안 걸었다"와 구분되지 않았다. 정규식은
+     전체 URL 에 시험할 수 있으므로 판정 가능하고, 판정할 수 없는 패턴은 이유와 함께 남긴다. */
   const scope = fakeScope();
   instrumentRoutes(scope);
   let calls = 0;
   await scope.route(/\/api\/office\/events$/, () => { calls += 1; });
-  assert.deepEqual(routeTrace(scope), [], "판정할 수 없는 패턴은 장부에 없다");
+  const trace = routeTrace(scope);
+  assert.equal(trace.length, 1, "정규식 규칙이 장부에 없습니다");
+  assert.equal(trace[0].spec, "/\\/api\\/office\\/events$/");
+  assert.equal(routeChain(scope, `${OFFICE_API_ORIGIN}/api/office/events`).length, 1);
+  assert.deepEqual(routeChain(scope, `${OFFICE_API_ORIGIN}/api/office/other`), []);
+  await scope.route("**/*.png", () => {});
+  const undecidable = routeUndecidable(scope);
+  assert.equal(undecidable.length, 1);
+  assert.equal(undecidable[0].spec, "**/*.png");
+  assert.equal(undecidable[0].reason, "file_glob");
   await scope.routes[0].handler({ request: () => ({ url: () => "x" }) });
   assert.equal(calls, 1);
 });
