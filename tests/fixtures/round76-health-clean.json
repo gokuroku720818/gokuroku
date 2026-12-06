@@ -2,7 +2,7 @@
   "_generated": {
     "by": "work/r76/chain_verify.py",
     "from": "work/r76/fixtures/ (drift: 원본, clean: 흉내 키 제거)",
-    "contract_version": 17,
+    "contract_version": 18,
     "label": "clean"
   },
   "status": "ok",
@@ -10,7 +10,7 @@
   "office_health_reason": "ok",
   "office_health_at": "2026-12-07T06:00:00+09:00",
   "state_time_keys": {
-    "version": 17,
+    "version": 18,
     "explicit": 22,
     "suffixes": 9,
     "file": 7,
