@@ -2,10 +2,11 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkRepoCacheVersionSync, checkCacheVersion } from "./cache-version.mjs";
 
 const ALLOWED_EXACT = new Set([
   "README.md", "index.html", "app.js", "contract-generated.js", "styles.css", "sw.js",
-  "manifest.json", "package.json", "package-lock.json",
+  "manifest.json", "package.json", "package-lock.json", "version.json",
   "data/status.enc.json"
 ]);
 const ALLOWED_PATTERNS = [
@@ -82,6 +83,12 @@ export function validateDiffBudget(numstat) {
   return errors;
 }
 
+/* 캐시 버전 판정 — 파일 묶음을 주면 그것만(순수), 안 주면 디스크의 저장소를 본다. */
+export function validateCacheVersionFiles({ record, files } = {}) {
+  if (record !== undefined && files !== undefined) return checkCacheVersion({ record, files }).errors;
+  return checkRepoCacheVersionSync().errors;
+}
+
 function runGit(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
@@ -101,12 +108,19 @@ function main() {
   const violations = validatePaths(paths);
   const secrets = findSecretPatterns(diff);
   const budgetErrors = validateDiffBudget(numstat);
-  if (violations.length || secrets.length || budgetErrors.length) {
+  /* Round 79 — 캐시 버전은 `version.json` 파생 값과 7곳이 모두 같아야 한다. 이 단계는 CI 의
+     "변경 검사" 단계가 모든 PR 에서 돌리므로, 버전을 올리지 않은 채 런타임 파일을 고친 PR 이
+     화면·서비스워커의 옛 캐시로 배포되는 일을 머지 전에 막는다. */
+  const cacheCheck = checkRepoCacheVersionSync();
+  const cacheErrors = cacheCheck.ok ? [] : cacheCheck.errors;  if (violations.length || secrets.length || budgetErrors.length || cacheErrors.length) {
     for (const item of violations) console.error(`차단: ${item.path} — ${item.reason}`);
     for (const name of secrets) console.error(`차단: 변경 diff에서 민감 토큰 패턴 감지 (${name})`);
     for (const error of budgetErrors) console.error(`차단: ${error}`);
+    for (const error of cacheErrors) console.error(`차단: 캐시 버전 — ${error}`);
+    if (cacheErrors.length) console.error("고치기: node scripts/cache-version.mjs --bump (또는 --write)");
     process.exit(1);
   }
-  console.log(`변경 파일 ${paths.length}개: 허용 목록 및 기본 시크릿 패턴 검사 통과`);
+  const cacheLabel = cacheCheck.version ? ` gc${cacheCheck.version.gc}/sw v${cacheCheck.version.sw}` : "";
+  console.log(`변경 파일 ${paths.length}개: 허용 목록·기본 시크릿 패턴·캐시 버전(${cacheLabel.trim()}) 검사 통과`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

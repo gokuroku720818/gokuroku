@@ -9,6 +9,8 @@
     "test:shard": "node scripts/test-batch.mjs --shard",
     "gen-contract-module": "node scripts/gen-contract-module.mjs",
     "contract-selfcheck": "node scripts/contract-selfcheck.mjs",
+    "cache-version": "node scripts/cache-version.mjs --check",
+    "cache-bump": "node scripts/cache-version.mjs --bump",
     "validate-change-set": "node scripts/validate-change-set.mjs"
   },
   "devDependencies": {
