@@ -214,9 +214,15 @@ test("지금 걸러 둔 상태는 0건이 돼도 칩이 남아 해제할 수 있
 });
 
 test("같은 상태 안에서 지난 마감은 앞으로 올 마감 뒤로 간다", () => {
+  /* 마감을 고정 날짜로 적으면 그 날이 지나는 순간 테스트가 뒤집힌다(2026-12-06 이 지나자 실제로
+     '지난 응모'와 순서가 바뀌었다). 판정 기준인 **한국 오늘**에서 상대 날짜를 만든다. */
+  const kstDayText = (offset) => {
+    const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    return new Date(Date.parse(today + "T00:00:00Z") + offset * 86400000).toISOString().slice(0, 10);
+  };
   const rows = [
-    { id: "a", owner: "오공", event: "지난 응모", deadline: "2026-11-20", status: "응모완료" },
-    { id: "b", owner: "오공", event: "이번 주 응모", deadline: "2026-12-06", status: "응모완료" },
+    { id: "a", owner: "오공", event: "지난 응모", deadline: kstDayText(-5), status: "응모완료" },
+    { id: "b", owner: "오공", event: "이번 주 응모", deadline: kstDayText(3), status: "응모완료" },
     { id: "c", owner: "오공", event: "마감 없음", deadline: "", status: "응모완료" },
   ];
   const ev = makeEvents({ items: rows });

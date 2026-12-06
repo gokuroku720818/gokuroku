@@ -8072,29 +8072,53 @@
       var title=get("title");if(title)out.push({date:get("date"),category:get("category"),importance:get("importance"),title:title,summary:get("summary"),changed:get("changed"),why:get("why"),check:get("check"),url:get("url")});});
     return out;
   }
-  function newsDateValue(v){
-    if(v===null||v===undefined||v==="")return 0;
-    if(v instanceof Date)return isNaN(v.getTime())?0:v.getTime();
-    if(typeof v==="number"||(typeof v==="string"&&/^\d{5}(?:\.\d+)?$/.test(v.trim()))){
-      var serial=Number(v);if(serial>20000&&serial<80000)return new Date(Date.UTC(1899,11,30)+serial*86400000).getTime();
+  /* 뉴스 시트 날짜 — **KST 하루 한 축** (Round 74).
+     시트의 날짜는 날(day) 단위다(카드에 시각을 그리지 않는다). 그 하루가 어느 순간인지는 기기
+     시간대가 아니라 KST 가 정한다 — 예전에는 `new Date(y, m-1, d)`(브라우저 달력 자정)라 UTC 기기에서
+     하루가 9시간 일찍 앉았고, `newsRecent` 의 '최근 N일' 창도 기기 달력으로 잘렸다. 표기도 세
+     정규식(한국어·슬래시·미국식)으로 나뉘어 있었다. 지금은 (1) 시트 표기를 읽는 정규식 하나와
+     (2) 순간 표기(ISO·오프셋)를 읽는 공통 파서(`stampMs`) 둘로만 나누고, 둘 다 `kstDayMs` 로
+     내려 앉힌다. 순간 표기는 **한국 날짜**로 낮춘다(계약 `instant.golden_cases` 의 `due` 규칙과
+     같다 — `2026-12-05T23:26:00Z` 는 12/06 이다). */
+  var KST_OFFSET_MS = 9 * 60 * 60 * 1000; /* 뉴스 시트 날짜의 시간대 — `stampMs` 의 '오프셋 없는 값 = KST' 와 같은 축 */
+  var SHEET_DAY_RE = /^(?:(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일)?|(\d{1,2})\/(\d{1,2})\/(\d{4}))(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/;
+  function kstDayMs(y, mo, da) {
+    /* 달력에 없는 날(2026-02-30)은 0 — 화면이 다음 달로 굴려 정렬하지 않는다. */
+    var probe = new Date(Date.UTC(y, mo - 1, da));
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== da) return 0;
+    return Date.UTC(y, mo - 1, da) - KST_OFFSET_MS;
+  }
+  function kstDayOf(ms) {
+    /* 순간(epoch ms) → 그 순간이 속한 **한국 날짜**의 KST 자정. 기기 시간대와 무관하다. */
+    var k = new Date(ms + KST_OFFSET_MS);
+    return kstDayMs(k.getUTCFullYear(), k.getUTCMonth() + 1, k.getUTCDate());
+  }
+  function kstDayStart(offsetDays, nowMs) {
+    /* 오늘(또는 nowMs)의 한국 날짜에서 offsetDays 만큼 옮긴 날의 KST 자정 — `newsRecent` 창. */
+    var k = new Date((nowMs == null ? Date.now() : nowMs) + KST_OFFSET_MS);
+    return Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + offsetDays) - KST_OFFSET_MS;
+  }
+  function newsDateValue(v) {
+    if (v === null || v === undefined || v === "") return 0;
+    if (v instanceof Date) return isNaN(v.getTime()) ? 0 : kstDayOf(v.getTime());
+    if (typeof v === "number" || (typeof v === "string" && /^\d{5}(?:\.\d+)?$/.test(v.trim()))) {
+      var serial = Number(v);
+      if (serial > 20000 && serial < 80000) return Date.UTC(1899, 11, 30) + serial * 86400000 - KST_OFFSET_MS;
     }
-    var s0=String(v);
+    var s0 = String(v);
     /* 값의 일부가 아닌 문자(BOM·제로폭)와 제어문자 — JS `trim` 이 BOM 을 조용히 지우므로
-       다듬기 전에 본다(계약 `instant.edge_noise`, Round 72~73). 시트 복사·붙여넣기로 섞인
-       값이 카드 정렬에만 성한 날짜로 앉으면 안 된다. */
-    if(/[\uFEFF\u200B]/.test(s0))return 0;
-    var s=s0.trim().replace(/^["']|["']$/g,"");
-    if(/[\u0000-\u001F\u007F]/.test(s))return 0;
-    var m=s.match(/^(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일)?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
-    if(m){var d=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]||0),Number(m[5]||0),Number(m[6]||0));return d.getFullYear()===Number(m[1])&&d.getMonth()===Number(m[2])-1&&d.getDate()===Number(m[3])?d.getTime():0;}
-    var us=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
-    if(us){var u=new Date(Number(us[3]),Number(us[1])-1,Number(us[2]),Number(us[4]||0),Number(us[5]||0),Number(us[6]||0));return u.getFullYear()===Number(us[3])&&u.getMonth()===Number(us[1])-1&&u.getDate()===Number(us[2])?u.getTime():0;}
-    /* 시트 날짜는 **날(day) 단위**다 — 위 두 정규식이 사람이 적은 표기와 ISO 날짜까지 읽어
-       그 날의 자정(브라우저 달력)으로 낮춘다(시각은 카드에 그리지 않는다). 여기까지 오는
-       문자열은 공통 파서(`stampMs`)가 읽고, 계약 밖 표기(`Dec 6, 2026`·`Thu, 06 Dec …`)는 0 이다.
-       예전 `Date.parse` 폴백은 브라우저마다 받는 모양이 달라 시트 값을 화면만 정렬했고,
-       BOM·제어문자도 조용히 넘겼다(Round 73). */
-    var parsed=stampMs(s);return parsed===null?0:parsed;
+       다듬기 전에 본다(계약 `instant.edge_noise`, Round 72~73). */
+    if (/[\uFEFF\u200B]/.test(s0)) return 0;
+    var s = s0.trim().replace(/^["']|["']$/g, "");
+    if (/[\u0000-\u001F\u007F]/.test(s)) return 0;
+    var m = s.match(SHEET_DAY_RE);
+    /* ISO 순간(`2026-12-06T…`)은 시트 표기가 아니다 — 적힌 날짜가 아니라 오프셋을 적용한
+       **한국 날짜**가 그 값의 날이다(공통 파서로 넘긴다). */
+    if (m && !/^[Tt]/.test(s.slice(m[0].length))) {
+      return m[1] ? kstDayMs(Number(m[1]), Number(m[2]), Number(m[3])) : kstDayMs(Number(m[6]), Number(m[4]), Number(m[5]));
+    }
+    var parsed = stampMs(s);
+    return parsed === null ? 0 : kstDayOf(parsed);
   }
   function renderNews(){
     var grid=document.getElementById("news-grid"),category=document.getElementById("news-category"),search=document.getElementById("news-search");if(!grid||!category||!search)return;
@@ -8868,7 +8892,8 @@
 
 
   function newsRecent(days){
-    var now=new Date(),end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(days-1)).getTime();
+    /* '최근 N일'은 **한국 날짜** 기준 — 기기 달력으로 자르면 UTC 기기에서 하루가 어긋난다(Round 74). */
+    var end=kstDayStart(1),start=kstDayStart(-(days-1));
     return newsRows.filter(function(x){var t=newsDateValue(x.date);return !!t&&t>=start&&t<end;}).sort(function(a,b){return newsDateValue(b.date)-newsDateValue(a.date);}).slice(0,100);
   }
   function newsContextForQuestion(q){q=String(q||"");if(!/(뉴스|시사|증시|주가|시장|경제|금리|환율|반도체|AI|인공지능|기업|산업|실적|하이닉스|삼성전자|나스닥|코스피|코스닥|전망|이슈|최근|요즘)/i.test(q))return "";

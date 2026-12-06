@@ -2300,14 +2300,20 @@ test("📰 뉴스 분석을 불러오지 못하면 결과 없음이 아니라 �
 test("🎁 경품 필터 숫자·갱신 실패 표시가 목록과 어긋나지 않는다", async () => {
   /* Round 58 — 경품 응답은 공용 목의 `events` 핸들러가 들고, 실패는 토글로 바꾼다(라우트를 손으로
      걸면 CORS·본문 문자열화를 또 적어야 한다 — 실패가 "서버 500"이 아니라 "요청 차단"으로 보인다). */
+  /* 마감은 **한국 오늘** 기준 상대 날짜 — 고정 날짜는 그 날이 지나면 정렬 기대가 뒤집힌다
+     (2026-12-06 이 지나자 '지난 응모'보다 뒤로 가야 할 행이 앞에 섰다). */
+  const kstDayText = (offset) => {
+    const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    return new Date(Date.parse(today + "T00:00:00Z") + offset * 86400000).toISOString().slice(0, 10);
+  };
   const EVENTS = {
     ok: true,
     configured: true,
     updated_at: "2026-12-04 09:10",
     items: [
-      { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "", note: "" },
-      { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-06", draw_date: "2026-12-18", status: "응모완료", link: "", note: "" },
-      { id: "3", owner: "오공", event: "지난 응모", deadline: "2026-11-20", draw_date: "2026-12-02", status: "응모완료", link: "", note: "" }
+      { id: "1", owner: "우현", event: "환경 퀴즈", deadline: kstDayText(2), draw_date: kstDayText(4), status: "발표대기", link: "", note: "" },
+      { id: "2", owner: "오공", event: "만족도 조사", deadline: kstDayText(3), draw_date: kstDayText(10), status: "응모완료", link: "", note: "" },
+      { id: "3", owner: "오공", event: "지난 응모", deadline: kstDayText(-20), draw_date: kstDayText(-5), status: "응모완료", link: "", note: "" }
     ],
     counts: { "응모완료": 2, "발표대기": 1 },
     owners: { "오공": 2, "우현": 1 }
@@ -2330,7 +2336,7 @@ test("🎁 경품 필터 숫자·갱신 실패 표시가 목록과 어긋나지 
     const chips = (await page.locator("#dash-events-summary [data-ev-status]").allTextContents()).map(t => t.trim());
     assert.deepEqual(chips, ["응모완료 2"], `칩 숫자가 담당 필터를 반영하지 않습니다: ${chips.join(" | ")}`);
 
-    /* 같은 상태 안에서 지난 마감(11/20)은 앞으로 올 마감(12/06) 뒤로 간다. */
+    /* 같은 상태 안에서 지난 마감은 앞으로 올 마감 뒤로 간다(상대 날짜). */
     const names = await page.locator("#dash-events-list .ev-name").allTextContents();
     assert.deepEqual(names, ["만족도 조사", "지난 응모"]);
 
