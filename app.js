@@ -6,6 +6,19 @@
 (function () {
   "use strict";
 
+  /* ===================== 0.0 계약 상수 (생성 파일) =====================
+     `contract-generated.js` 는 `contracts/ssalmeok.contract.json` 에서 스크립트로 만든다
+     (`scripts/gen-contract-module.mjs`, index.html 이 app.js **앞**에 싣는다). 화면은 숫자 상한·
+     라벨·배포 상태 어휘를 손으로 적지 않고 이 모듈만 읽는다 — 계약과 화면이 갈라지면
+     `scripts/contract-selfcheck.mjs` 와 `round63-completeness` 테스트가 잡는다(Round 63).
+     모듈이 없으면(옛 캐시·잘린 배포) 목록이 비어 화면은 숫자·상태를 그리지 않는다 —
+     기본값을 지어내는 것보다 아무것도 그리지 않는 편이 정직하다. */
+  var SSAL_CONTRACT = (typeof window !== "undefined" && window.SSALMEOK_CONTRACT) || {};
+  function contractList(name) {
+    var value = SSAL_CONTRACT[name];
+    return Array.isArray(value) ? value : [];
+  }
+
   /* ===================== 0. 기본 유틸 ===================== */
 
 
@@ -3763,15 +3776,106 @@
        empty_window — 표식이 원래 0개(장애 아님, 설정 화면에만 표시)
        degraded     — 서버가 표식 처리(수집·분할)에 실패했다(사용자에게 알린다)
      사유는 사람 문장이 아니라 짧은 코드다 — 문장을 그리면 로그·진단 문구가 바뀔 때마다 화면이 흔들린다. */
-  var OFFICE_HEALTH_STATES = ["ok", "empty_window", "degraded"];
-  var OFFICE_HEALTH_REASONS = [
-    ["ok", "ok"],
-    ["empty_window", "no_active_markers"],
-    ["degraded", "collect_failed"],
-    ["degraded", "split_failed"]
-  ];
+  /* 상태·사유 목록은 계약 생성 모듈이 정본이다 — 손 사본을 두지 않는다(Round 63). */
+  var OFFICE_HEALTH_STATES = contractList("office_health_states");
+  var OFFICE_HEALTH_REASONS = contractList("office_health_reasons");
+  /* 알림 정책 — 언제 알리고(notify)·언제 조용하고(quiet)·언제 복구를 알리는가(recover),
+     이력은 몇 개까지 남기는가. 계약 `office_health.alerts` 가 정본이다(Round 63). */
+  var OFFICE_HEALTH_ALERTS = (SSAL_CONTRACT.office_health_alerts && typeof SSAL_CONTRACT.office_health_alerts === "object")
+    ? SSAL_CONTRACT.office_health_alerts : {};
   var officeHealth = { checked: false, state: "", reason: "" };
   var officeHealthPending = false;
+  /* 상태 이력 — 같은 상태가 이어지는 동안에는 쌓지 않고, 상태나 사유가 바뀐 관측만 남긴다.
+     `empty_window` 도 이력에는 남긴다(장애는 아니지만 "그때 표식이 0개였다"는 사실은 이력이다). */
+  var OFFICE_HEALTH_HISTORY_KEY = "jabis-office-health-history-v1";
+  var officeHealthHistory = [];
+  var officeHealthHistoryLoaded = false;
+  /* 상태 변화 알림은 부팅 1회 확인으로는 알 수 없다 — 화면이 보일 때만 10분에 한 번 더 본다. */
+  var HEALTH_POLL_MS = 10 * 60 * 1000;
+
+  function healthAlertStates(name) {
+    var list = OFFICE_HEALTH_ALERTS[name];
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (state) {
+      return typeof state === "string" && OFFICE_HEALTH_STATES.indexOf(state) !== -1;
+    });
+  }
+
+  function healthHistoryMax() {
+    var max = Number(OFFICE_HEALTH_ALERTS.history_max);
+    if (!isFinite(max) || max < 1 || max > 20) return 5;
+    return Math.floor(max);
+  }
+
+  function loadOfficeHealthHistory() {
+    officeHealthHistoryLoaded = true;
+    var raw = null;
+    try { raw = localStorage.getItem(OFFICE_HEALTH_HISTORY_KEY); } catch (e) { raw = null; }
+    if (!raw) return;
+    var parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    if (!Array.isArray(parsed)) return;
+    officeHealthHistory = parsed.filter(function (entry) {
+      return entry && typeof entry === "object" &&
+        typeof entry.at === "number" && isFinite(entry.at) &&
+        typeof entry.state === "string" && OFFICE_HEALTH_STATES.indexOf(entry.state) !== -1 &&
+        (entry.reason === undefined || typeof entry.reason === "string");
+    }).map(function (entry) {
+      return { at: entry.at, state: entry.state, reason: String(entry.reason || "").slice(0, 32) };
+    }).slice(-healthHistoryMax());
+  }
+
+  function saveOfficeHealthHistory() {
+    try { localStorage.setItem(OFFICE_HEALTH_HISTORY_KEY, JSON.stringify(officeHealthHistory)); } catch (e) {}
+  }
+
+  /* 이력 한 줄 — 상태 이름과 (아는) 사유 코드만. `empty_window` 는 장애가 아니라고 적는다. */
+  function officeHealthHistoryLabel(entry) {
+    if (!entry) return "";
+    if (entry.state === "ok") return "정상";
+    if (entry.state === "degraded") return "이상(" + (entry.reason || "사유 미상") + ")";
+    if (entry.state === "empty_window") return "표식 없음 · 장애 아님";
+    return entry.state;
+  }
+
+  function officeHealthHistoryText() {
+    if (!officeHealthHistoryLoaded) loadOfficeHealthHistory();
+    if (!officeHealthHistory.length) return "상태 이력 없음";
+    return "최근 상태: " + officeHealthHistory.slice().reverse().map(function (entry) {
+      var when = new Date(entry.at);
+      var stamp = isNaN(when.getTime()) ? "" :
+        ((when.getMonth() + 1) < 10 ? "0" : "") + (when.getMonth() + 1) + "/" +
+        (when.getDate() < 10 ? "0" : "") + when.getDate() + " " +
+        (when.getHours() < 10 ? "0" : "") + when.getHours() + ":" +
+        (when.getMinutes() < 10 ? "0" : "") + when.getMinutes();
+      return (stamp ? stamp + " " : "") + officeHealthHistoryLabel(entry);
+    }).join(" · ");
+  }
+
+  /* 관측 하나를 이력에 남기고, 정책에 따라 토스트를 한 번 띄운다.
+     - notify_states 로 **새로 들어갈 때**(첫 관측 포함) 알린다.
+     - 알림 대상 상태에서 recover_states 로 돌아오면 복구를 알린다.
+     - quiet_states(empty_window)는 장애가 아니므로 알리지 않는다 — 이력에만 남는다. */
+  function noteOfficeHealth(previous, next) {
+    if (!next || !next.checked || !next.state) return;
+    if (!officeHealthHistoryLoaded) loadOfficeHealthHistory();
+    var before = previous && previous.checked ? previous.state : "";
+    var changed = !before || before !== next.state || String(previous && previous.reason || "") !== String(next.reason || "");
+    if (!changed) return;
+    officeHealthHistory.push({ at: Date.now(), state: next.state, reason: next.reason || "" });
+    if (officeHealthHistory.length > healthHistoryMax()) {
+      officeHealthHistory = officeHealthHistory.slice(-healthHistoryMax());
+    }
+    saveOfficeHealthHistory();
+    if (healthAlertStates("quiet_states").indexOf(next.state) !== -1) return;
+    var notify = healthAlertStates("notify_states");
+    var recover = healthAlertStates("recover_states");
+    if (notify.indexOf(next.state) !== -1 && before !== next.state) {
+      pushToast("⚠ 업무 서버 상태 점검 필요 · " + officeHealthHistoryLabel({ state: next.state, reason: next.reason }), "office_health_degraded");
+    } else if (recover.indexOf(next.state) !== -1 && notify.indexOf(before) !== -1 && before !== next.state) {
+      pushToast("✅ 업무 서버 상태 정상으로 돌아왔습니다", "office_health_recovered");
+    }
+  }
 
   /* 서버 응답 → 아는 상태·사유만. 모양이 다르면 null(화면은 '확인 중'으로 남는다). */
   function parseOfficeHealth(payload) {
@@ -3798,9 +3902,11 @@
       .then(function (j) {
         officeHealthPending = false;
         var parsed = parseOfficeHealth(j);
+        var previous = officeHealth;
         officeHealth = parsed
           ? { checked: true, state: parsed.state, reason: parsed.reason }
           : { checked: true, state: "", reason: "" };
+        noteOfficeHealth(previous, officeHealth);
         paintOfficeHealthText();
         if (selectedScreen === "groupchat") gcPaint();
         if (cb) cb(officeHealth);
@@ -3819,6 +3925,20 @@
   function paintOfficeHealthText() {
     var el = document.getElementById("b-cfg-health");
     if (el) el.textContent = officeHealthText();
+    var historyEl = document.getElementById("b-cfg-health-history");
+    if (historyEl) historyEl.textContent = officeHealthHistoryText();
+  }
+
+  /* 바뀐 순간을 알리려면 부팅 1회로는 부족하다 — 화면이 보이고 잠금이 풀린 동안만 주기적으로
+     다시 읽는다. 백그라운드 탭은 서버를 깨우지 않는다(무료 서버·배터리). */
+  if (typeof setInterval === "function") {
+    setInterval(function () {
+      try {
+        if (document.visibilityState !== "visible") return;
+        if (!isUnlocked()) return;
+        loadOfficeHealth();
+      } catch (e) {}
+    }, HEALTH_POLL_MS);
   }
 
   /* 설정 화면 한 줄 — 상태 이름과 (아는) 사유 코드만. 서버의 다른 필드는 읽지 않는다. */
@@ -4809,7 +4929,7 @@
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
       '<span class="gc-workflow"><span>지시 접수</span><i>→</i><span>작업함 처리</span><i>→</i><span>이 방으로 답변</span></span></div>';
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div><p class="b-cfg-health" id="b-cfg-health">' + esc(officeHealthText()) + '</p></div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div><p class="b-cfg-health" id="b-cfg-health">' + esc(officeHealthText()) + '</p><p class="b-cfg-health" id="b-cfg-health-history">' + esc(officeHealthHistoryText()) + '</p></div>';
     html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 방 전환">';
     GC_TAB_ORDER.forEach(function (tab) {
       var meta = GC_ROOM_META[tab];
@@ -5267,6 +5387,8 @@
         }
         var healthEl = document.getElementById("b-cfg-health");
         if (healthEl) healthEl.textContent = officeHealthText();
+        var healthHistoryEl = document.getElementById("b-cfg-health-history");
+        if (healthHistoryEl) healthHistoryEl.textContent = officeHealthHistoryText();
       });
     });
     var resetCfgBtn = document.getElementById("b-cfg-reset");
@@ -6258,10 +6380,12 @@
      상한의 정본은 `contracts/ssalmeok.contract.json` 의 `automation_metrics` — 백엔드·스냅샷·
      볼트 검사기가 같은 값을 읽고, 이 화면 상수는 `scripts/contract-selfcheck.mjs` 가 계약과
      대조한다(한쪽만 고치면 테스트가 잡는다). */
-  var AUTO_METRIC_MAX = { attempts: 1000, budget_skips: 1000, elapsed_seconds: 86400 };
-  var AUTO_METRIC_LABELS = [["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]];
-  /* 라벨을 값 **뒤**에 붙이는 키 — 초는 `41.6초`, 나머지는 `시도 3`. 계약 `suffix_keys` 와 같다. */
-  var AUTO_METRIC_SUFFIX = ["elapsed_seconds"];
+  /* 상한·라벨·접미사 위치는 계약 생성 모듈(`contract-generated.js`)에서 온다 — 손 사본 없음(Round 63).
+     모듈이 없으면 목록이 비어 `autoMetricsText` 는 빈 문자열을 돌려준다(0 으로 거짓말하지 않는다). */
+  var AUTO_METRIC_LABELS = contractList("auto_metric_labels");
+  var AUTO_METRIC_MAX = (SSAL_CONTRACT.auto_metric_max && typeof SSAL_CONTRACT.auto_metric_max === "object")
+    ? SSAL_CONTRACT.auto_metric_max : {};
+  var AUTO_METRIC_SUFFIX = contractList("auto_metric_suffix");
   function autoMetricsText(m) {
     if (!m || typeof m !== "object" || Array.isArray(m)) return "";
     var parts = [];
@@ -8576,7 +8700,18 @@
     loadState: function () { return Object.freeze({ mode: statusLoad.mode, reason: statusLoad.reason, hasData: !!data }); },
     /* 토스트 상태 — 읽기 전용 진단(Round 51). e2e 는 "문구가 떠 있었나"(일시적) 대신
        "무슨 토스트가 몇 번째로 났나"(지속)를 본다. 최근 5개까지만 돌려준다. */
-    toast: function () { return toastView(dbgText); }
+    toast: function () { return toastView(dbgText); },
+    /* 배포 상태 — 읽기 전용 진단(Round 63). 실사용에는 현재 상태·사유와 **이력 개수**만 남기고,
+       이력의 시각·내용은 테스트 표면(`?e2e=1`)에서만 돌려준다(토스트 진단과 같은 경계). */
+    health: function () {
+      return Object.freeze({
+        checked: officeHealth.checked,
+        state: officeHealth.state,
+        reason: officeHealth.reason,
+        history: officeHealthHistory.length,
+        contractVersion: Number(SSAL_CONTRACT.version) || 0
+      });
+    }
   };
   var dbgControls = false;
   try {
@@ -8594,6 +8729,13 @@
       }));
     };
     dbgSurface.notice = splitModelNotice;
+    /* 상태 변화 시나리오 — e2e 가 서버 응답을 바꾸고 다시 읽히게 한다(부팅 1회·10분 폴링 기다리지 않음). */
+    dbgSurface.healthHistory = function () {
+      return Object.freeze(officeHealthHistory.map(function (entry) {
+        return Object.freeze({ at: entry.at, state: entry.state, reason: entry.reason });
+      }));
+    };
+    dbgSurface.refreshHealth = function (cb) { loadOfficeHealth(cb); };
   }
   window.__office = Object.freeze(dbgSurface);
 })();

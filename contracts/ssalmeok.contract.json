@@ -1,6 +1,6 @@
 {
   "name": "ssalmeok",
-  "version": 6,
+  "version": 7,
   "updated": "2026-12-06",
   "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49).",
   "summary_keys": [
@@ -135,7 +135,20 @@
         "split_failed"
       ]
     },
-    "note": "`/health` 의 배포 상태 필드. 화면은 이 목록 밖의 값을 그리지 않고, `degraded` 일 때만 사용자에게 알린다. `reason` 은 사람이 읽는 문장이 아니라 짧은 코드다 — 로그·진단 문구가 바뀌어도 화면·테스트가 흔들리지 않게 코드와 문장을 나눈다(Round 62)."
+    "note": "`/health` 의 배포 상태 필드. 화면은 이 목록 밖의 값을 그리지 않고, `alerts` 정책에 따라 `degraded` 로 들어갈 때·정상으로 돌아올 때만 알린다. `reason` 은 사람이 읽는 문장이 아니라 짧은 코드다 — 로그·진단 문구가 바뀌어도 화면·테스트가 흔들리지 않게 코드와 문장을 나눈다(Round 62~63).",
+    "alerts": {
+      "notify_states": [
+        "degraded"
+      ],
+      "recover_states": [
+        "ok"
+      ],
+      "quiet_states": [
+        "empty_window"
+      ],
+      "history_max": 5,
+      "note": "상태 변화 알림 정책. 화면은 `notify_states` 로 **새로 들어갈 때**와, 알림 대상 상태에서 `recover_states` 로 돌아올 때 한 번 알린다 — 같은 상태가 이어지는 동안에는 반복하지 않는다. `quiet_states` 는 장애가 아니므로 알리지 않는다(`empty_window` 는 창 안 표식이 원래 0개인 정상 상태다). 사유가 바뀐 것도 새 관측으로 보고, 이력은 상태나 사유가 바뀐 관측만 `history_max` 개까지 남긴다(Round 63)."
+    }
   },
   "fingerprint": {
     "algo": "sha256",
@@ -159,7 +172,7 @@
       "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "893ea3215f496ccd28cbbd5ca2141fb6efa55f478ebd6ddcbcec71c7fde7a1a3"
+    "value": "69ba5387845ca7335643f54d240d6e0c2f02827ad77b3a3edd2e060436b0e780"
   },
   "coupang_partners": {
     "field": "coupang_partners",

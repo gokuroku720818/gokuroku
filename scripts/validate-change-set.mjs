@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const ALLOWED_EXACT = new Set([
-  "README.md", "index.html", "app.js", "styles.css", "sw.js",
+  "README.md", "index.html", "app.js", "contract-generated.js", "styles.css", "sw.js",
   "manifest.json", "package.json", "package-lock.json",
   "data/status.enc.json"
 ]);
@@ -12,6 +12,7 @@ const ALLOWED_PATTERNS = [
   /^icon(?:-[0-9]+)?\.(?:png|svg)$/i,
   /^assets\/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp|svg)$/i,
   /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
+  /^tests\/fixtures\/[A-Za-z0-9_.-]+\.(?:json|md)$/,
   /^scripts\/[A-Za-z0-9_./-]+\.mjs$/,
   /^contracts\/[A-Za-z0-9_.-]+\.(?:json|md)$/,
   /^docs\/[A-Za-z0-9_./-]+\.md$/,

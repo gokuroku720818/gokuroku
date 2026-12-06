@@ -9,7 +9,8 @@ import { injectFailure } from "./lib/failure.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { readText } from "./lib/stable-text.mjs";
-import { readAppPairs, readAppStringArray, selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { checkGenerated } from "../scripts/gen-contract-module.mjs";
 
 /* Round 62 — 2단계 [단순화·효율] 16사이클.
 
@@ -19,7 +20,7 @@ import { readAppPairs, readAppStringArray, selfCheck, CONTRACT_REL, REPO_ROOT } 
    2. `startOfficeRun()` 하나로 서버·브라우저·페이지를 열고 `close()` 하나로 정리한다.
    3. 배포 상태(`/health` 의 `office_health_state`)는 계약 `office_health` 의 값만 화면에 그린다 —
       모르는 상태는 버리고, `degraded` 만 사용자에게 알린다.
-   4. 캐시 버전은 `gc135`/`sw v235` 이상이다.
+   4. 캐시 버전은 `gc135`/`sw v235` 이상이다(이후 라운드는 더 올릴 수 있다).
  */
 
 const app = await readFile(join(REPO_ROOT, "app.js"), "utf8");
@@ -28,8 +29,7 @@ const contract = JSON.parse(await readFile(join(REPO_ROOT, CONTRACT_REL), "utf8"
 // ── 0. 캐시 버전 ─────────────────────────────────────────────────────
 test("화면·서비스워커 캐시 버전이 gc135/sw235 이상이고 서로 같다", async () => {
   const v = await assertCacheVersions(assert, { minGc: 135, minSw: 235, label: "round62" });
-  assert.equal(v.asset, "20261206gc135");
-  assert.equal(v.swCache, "v235");
+  assert.ok(v.gc >= 135 && v.swVersion >= 235, `${v.asset} / ${v.swCache}`);
 });
 
 // ── 1. 페이지 생성 시점 계측 ─────────────────────────────────────────
@@ -100,10 +100,12 @@ test("실브라우저 — 생성 직후 건 좁은 규칙을 mock 이 가리면 
 
 // ── 2. 배포 상태 소비 ────────────────────────────────────────────────
 function appHealthParser() {
-  const states = readAppStringArray(app, "OFFICE_HEALTH_STATES");
-  const reasons = readAppPairs(app, "OFFICE_HEALTH_REASONS");
-  assert.ok(states && states.length, "app.js OFFICE_HEALTH_STATES 를 읽지 못했습니다");
-  assert.ok(reasons && reasons.length, "app.js OFFICE_HEALTH_REASONS 를 읽지 못했습니다");
+  const generated = checkGenerated(REPO_ROOT);
+  assert.equal(generated.ok, true, generated.problems.join("\n"));
+  const states = generated.payload.office_health_states;
+  const reasons = generated.payload.office_health_reasons;
+  assert.ok(states && states.length, "생성 모듈의 OFFICE_HEALTH_STATES 를 읽지 못했습니다");
+  assert.ok(reasons && reasons.length, "생성 모듈의 OFFICE_HEALTH_REASONS 를 읽지 못했습니다");
   const start = app.indexOf("function parseOfficeHealth(");
   assert.ok(start >= 0, "parseOfficeHealth 를 찾지 못했습니다");
   const open = app.indexOf("{", start);
@@ -124,9 +126,9 @@ function appHealthParser() {
   return new Function(body + "\nreturn parseOfficeHealth;")();
 }
 
-test("계약 v6 은 배포 상태·사유 코드 표를 갖고 화면 상수와 같다", () => {
+test("계약 v6 이상은 배포 상태·사유 코드 표를 갖고 생성 모듈과 같다", () => {
   const health = contract.office_health;
-  assert.equal(contract.version, 6);
+  assert.ok(contract.version >= 6, "배포 상태 표는 v6 에서 들어왔다: " + contract.version);
   assert.equal(health.field, "office_health_state");
   assert.equal(health.reason_field, "office_health_reason");
   assert.deepEqual(health.states, ["ok", "empty_window", "degraded"]);
@@ -135,11 +137,12 @@ test("계약 v6 은 배포 상태·사유 코드 표를 갖고 화면 상수와 
     empty_window: ["no_active_markers"],
     degraded: ["collect_failed", "split_failed"]
   });
-  assert.deepEqual(readAppStringArray(app, "OFFICE_HEALTH_STATES"), health.states);
-  const pairs = readAppPairs(app, "OFFICE_HEALTH_REASONS");
+  const generated = checkGenerated(REPO_ROOT);
+  assert.equal(generated.ok, true, generated.problems.join("\n"));
+  assert.deepEqual(generated.payload.office_health_states, health.states);
   const wanted = [];
   for (const state of health.states) for (const code of health.reasons[state]) wanted.push([state, code]);
-  assert.deepEqual(pairs.slice().sort(), wanted.slice().sort());
+  assert.deepEqual(generated.payload.office_health_reasons, wanted);
   const result = selfCheck({ repo: REPO_ROOT });
   assert.deepEqual(result.problems, []);
 });
@@ -159,12 +162,11 @@ test("화면 파서는 아는 상태·사유만 남기고 모르는 값은 버�
   assert.equal(parse("ok"), null);
 });
 
-test("화면 상태 목록만 바꾸면 자가 검증이 잡는다", () => {
-  const drifted = app.replace('var OFFICE_HEALTH_STATES = ["ok", "empty_window", "degraded"];', 'var OFFICE_HEALTH_STATES = ["ok", "degraded"];');
-  assert.notEqual(drifted, app);
+test("화면에 상태 목록 손 사본을 다시 넣으면 자가 검증이 잡는다", () => {
+  const drifted = app + '\nvar OFFICE_HEALTH_STATES = ["ok", "degraded"];\n';
   const result = selfCheck({ repo: REPO_ROOT, appSource: drifted });
   assert.equal(result.ok, false);
-  assert.ok(result.problems.some((problem) => problem.includes("OFFICE_HEALTH_STATES")), result.problems.join("\n"));
+  assert.ok(result.problems.some((problem) => problem.includes("손 사본")), result.problems.join("\n"));
 });
 
 test("모르는 사유 코드를 계약에 넣으면 자가 검증이 잡는다", () => {

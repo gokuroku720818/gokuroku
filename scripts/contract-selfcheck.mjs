@@ -19,6 +19,8 @@ import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { checkGenerated, parseModule, MODULE_REL } from "./gen-contract-module.mjs";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "..");
 export const CONTRACT_REL = "contracts/ssalmeok.contract.json";
@@ -122,6 +124,26 @@ export function readAppStringArray(source, name) {
   let item;
   while ((item = itemRe.exec(match[1])) !== null) out.push(item[1]);
   return out;
+}
+
+
+/** 계약 `office_health.alerts` → 생성 모듈이 담는 모양(정책 키만, 순서 고정). */
+export function healthAlertsPayload(alerts = {}) {
+  return {
+    notify_states: Array.isArray(alerts.notify_states) ? alerts.notify_states.slice() : [],
+    recover_states: Array.isArray(alerts.recover_states) ? alerts.recover_states.slice() : [],
+    quiet_states: Array.isArray(alerts.quiet_states) ? alerts.quiet_states.slice() : [],
+    history_max: Number(alerts.history_max) || 0,
+  };
+}
+
+/** `app.js` 가 생성 모듈 상수를 실제로 읽는가 — 이름과 읽기 모양을 함께 본다(Round 63). */
+function requireGeneratedUse(source, problems, entries) {
+  for (const [name, pattern] of entries) {
+    if (!pattern.test(source)) {
+      problems.push(`app.js ${name} 가 생성 모듈(contract-generated.js)을 읽지 않습니다 — 손 사본 대신 계약 생성 값을 쓰세요`);
+    }
+  }
 }
 
 export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
@@ -306,28 +328,36 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   if (!Array.isArray(suffixKeys) || suffixKeys.some(key => !metricKeys.includes(key)) || new Set(suffixKeys).size !== suffixKeys.length) {
     problems.push(`automation_metrics.suffix_keys 가 keys 의 중복 없는 부분집합이 아닙니다: ${JSON.stringify(suffixKeys)}`);
   }
-  const appLabels = appSource == null ? null : readAppMetricLabels(appSource);
-  const appSuffix = appSource == null ? null : readAppStringArray(appSource, "AUTO_METRIC_SUFFIX");
-  info.app_automation_metric_labels = appLabels;
-  info.app_automation_metric_suffix_keys = appSuffix;
-  if (metricKeys.length && appSource != null) {
-    if (!appLabels) {
-      problems.push("app.js 에서 AUTO_METRIC_LABELS 를 찾지 못했습니다 — 화면 라벨을 계약과 대조할 수 없습니다");
-    } else {
-      const appKeys = appLabels.map(pair => pair[0]);
-      if (JSON.stringify(appKeys) !== JSON.stringify(metricKeys)) {
-        problems.push(`app.js AUTO_METRIC_LABELS 키 순서가 계약과 다릅니다: ${appKeys.join(", ")}`);
-      }
-      for (const [key, label] of appLabels) {
-        if (metricLabels[key] !== label) {
-          problems.push(`app.js AUTO_METRIC_LABELS.${key}(${JSON.stringify(label)}) 가 계약 labels(${JSON.stringify(metricLabels[key])}) 와 다릅니다`);
-        }
-      }
+  /* 화면 상수는 이제 **생성 모듈**이 정본이다(Round 63). 생성 파일이 계약과 같은지 보고,
+     app.js 가 그 모듈만 읽는지(손 사본이 남았는지) 확인한다. */
+  const generated = checkGenerated(repo);
+  info.generated_module = { rel: MODULE_REL, ok: generated.ok, problems: generated.problems };
+  for (const problem of generated.problems) problems.push(problem);
+  const payload = generated.payload || {};
+  info.app_automation_metric_labels = payload.auto_metric_labels || null;
+  info.app_automation_metric_suffix_keys = payload.auto_metric_suffix || null;
+  if (generated.ok && payload) {
+    if (JSON.stringify(payload.auto_metric_keys) !== JSON.stringify(metricKeys)) {
+      problems.push(`생성 모듈 auto_metric_keys 가 계약 keys 와 다릅니다: ${JSON.stringify(payload.auto_metric_keys)}`);
     }
-    if (!appSuffix) {
-      problems.push("app.js 에서 AUTO_METRIC_SUFFIX 를 찾지 못했습니다 — 라벨 위치를 계약과 대조할 수 없습니다");
-    } else if (JSON.stringify([...appSuffix].sort()) !== JSON.stringify([...suffixKeys].sort())) {
-      problems.push(`app.js AUTO_METRIC_SUFFIX(${appSuffix.join(", ")}) 가 계약 suffix_keys(${suffixKeys.join(", ")}) 와 다릅니다`);
+    if (JSON.stringify(payload.auto_metric_labels) !== JSON.stringify(metricKeys.map(key => [key, metricLabels[key]]))) {
+      problems.push(`생성 모듈 auto_metric_labels 가 계약 labels 와 다릅니다: ${JSON.stringify(payload.auto_metric_labels)}`);
+    }
+    if (JSON.stringify(payload.auto_metric_max) !== JSON.stringify(Object.fromEntries(metricKeys.map(key => [key, metricLimits[key]])))) {
+      problems.push(`생성 모듈 auto_metric_max 가 계약 limits 와 다릅니다: ${JSON.stringify(payload.auto_metric_max)}`);
+    }
+    if (JSON.stringify(payload.auto_metric_suffix) !== JSON.stringify(suffixKeys)) {
+      problems.push(`생성 모듈 auto_metric_suffix 가 계약 suffix_keys 와 다릅니다: ${JSON.stringify(payload.auto_metric_suffix)}`);
+    }
+  }
+  if (appSource != null) {
+    requireGeneratedUse(appSource, problems, [
+      ["AUTO_METRIC_LABELS", /var\s+AUTO_METRIC_LABELS\s*=\s*contractList\(\s*"auto_metric_labels"\s*\)/],
+      ["AUTO_METRIC_MAX", /var\s+AUTO_METRIC_MAX\s*=\s*\(SSAL_CONTRACT\.auto_metric_max/],
+      ["AUTO_METRIC_SUFFIX", /var\s+AUTO_METRIC_SUFFIX\s*=\s*contractList\(\s*"auto_metric_suffix"\s*\)/],
+    ]);
+    if (/var\s+AUTO_METRIC_(?:MAX|LABELS|SUFFIX)\s*=\s*(?:\{|\[)/.test(appSource)) {
+      problems.push("app.js 에 자동화 숫자 상수의 손 사본이 남아 있습니다 — 생성 모듈(contract-generated.js)만 읽어야 합니다");
     }
   }
   /* 시각 표기 규칙(instant) — 볼트 검사기·스냅샷·백엔드와 같은 표인가(Round 62).
@@ -427,44 +457,61 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   if (JSON.stringify(healthReasons.ok) !== JSON.stringify(["ok"])) {
     problems.push(`office_health.reasons.ok 는 ['ok'] 여야 합니다: ${JSON.stringify(healthReasons.ok)}`);
   }
-  const appHealthStates = appSource == null ? null : readAppStringArray(appSource, "OFFICE_HEALTH_STATES");
-  const appHealthReasons = appSource == null ? null : readAppPairs(appSource, "OFFICE_HEALTH_REASONS");
-  info.app_office_health_states = appHealthStates;
-  info.app_office_health_reasons = appHealthReasons;
-  if (appSource != null) {
-    if (!appHealthStates) {
-      problems.push("app.js 에서 OFFICE_HEALTH_STATES 를 찾지 못했습니다 — 화면 상태 목록을 계약과 대조할 수 없습니다");
-    } else if (JSON.stringify(appHealthStates) !== JSON.stringify(healthStates)) {
-      problems.push(`app.js OFFICE_HEALTH_STATES(${appHealthStates.join(", ")}) 가 계약 states(${healthStates.join(", ")}) 와 다릅니다`);
+  /* 상태 변화 알림 정책(Round 63) — 알림·복구·조용한 상태가 states 의 부분집합이고 서로 겹치지 않는다.
+     `empty_window` 는 장애가 아니므로 알림 대상이 될 수 없고, `degraded` 는 반드시 알림 대상이다. */
+  const alerts = health.alerts && typeof health.alerts === "object" ? health.alerts : {};
+  info.office_health_alerts = alerts;
+  for (const key of ["notify_states", "recover_states", "quiet_states"]) {
+    const values = alerts[key];
+    if (!Array.isArray(values) || !values.length) {
+      problems.push(`office_health.alerts.${key} 가 비었거나 목록이 아닙니다`);
+      continue;
     }
-    if (!appHealthReasons) {
-      problems.push("app.js 에서 OFFICE_HEALTH_REASONS 를 찾지 못했습니다 — 화면 사유 코드를 계약과 대조할 수 없습니다");
-    } else {
-      const wanted = [];
-      for (const state of healthStates) for (const code of healthReasons[state] || []) wanted.push([state, code]);
-      const got = appHealthReasons.slice().sort();
-      const want = wanted.slice().sort();
-      if (JSON.stringify(got) !== JSON.stringify(want)) {
-        problems.push(`app.js OFFICE_HEALTH_REASONS 가 계약 reasons 와 다릅니다: ${JSON.stringify(appHealthReasons)}`);
-      }
+    if (new Set(values).size !== values.length) problems.push(`office_health.alerts.${key} 에 중복이 있습니다`);
+    for (const value of values) {
+      if (!healthStates.includes(value)) problems.push(`office_health.alerts.${key} 가 states 밖의 값을 가집니다: ${JSON.stringify(value)}`);
+    }
+  }
+  if (Array.isArray(alerts.notify_states) && Array.isArray(alerts.quiet_states)) {
+    const overlap = alerts.notify_states.filter(value => alerts.quiet_states.includes(value));
+    if (overlap.length) problems.push(`office_health.alerts 알림 대상과 조용한 상태가 겹칩니다: ${overlap.join(", ")}`);
+  }
+  if (Array.isArray(alerts.notify_states) && !alerts.notify_states.includes("degraded")) {
+    problems.push("office_health.alerts.notify_states 에 degraded 가 없습니다 — 장애를 알리지 않게 됩니다");
+  }
+  if (Array.isArray(alerts.quiet_states) && !alerts.quiet_states.includes("empty_window")) {
+    problems.push("office_health.alerts.quiet_states 에 empty_window 가 없습니다 — 장애 아닌 상태를 알리게 됩니다");
+  }
+  if (!Number.isInteger(alerts.history_max) || alerts.history_max < 1 || alerts.history_max > 20) {
+    problems.push(`office_health.alerts.history_max 는 1~20 정수여야 합니다: ${JSON.stringify(alerts.history_max)}`);
+  }
+  info.app_office_health_states = payload.office_health_states || null;
+  info.app_office_health_reasons = payload.office_health_reasons || null;
+  if (generated.ok && payload) {
+    if (JSON.stringify(payload.office_health_states) !== JSON.stringify(healthStates)) {
+      problems.push(`생성 모듈 office_health_states 가 계약 states 와 다릅니다: ${JSON.stringify(payload.office_health_states)}`);
+    }
+    const wantedPairs = [];
+    for (const state of healthStates) for (const code of healthReasons[state] || []) wantedPairs.push([state, code]);
+    if (JSON.stringify(payload.office_health_reasons) !== JSON.stringify(wantedPairs)) {
+      problems.push(`생성 모듈 office_health_reasons 가 계약 reasons 와 다릅니다: ${JSON.stringify(payload.office_health_reasons)}`);
+    }
+    if (JSON.stringify(payload.office_health_alerts) !== JSON.stringify(healthAlertsPayload(alerts))) {
+      problems.push(`생성 모듈 office_health_alerts 가 계약 alerts 와 다릅니다: ${JSON.stringify(payload.office_health_alerts)}`);
+    }
+  }
+  if (appSource != null) {
+    requireGeneratedUse(appSource, problems, [
+      ["OFFICE_HEALTH_STATES", /var\s+OFFICE_HEALTH_STATES\s*=\s*contractList\(\s*"office_health_states"\s*\)/],
+      ["OFFICE_HEALTH_REASONS", /var\s+OFFICE_HEALTH_REASONS\s*=\s*contractList\(\s*"office_health_reasons"\s*\)/],
+      ["OFFICE_HEALTH_ALERTS", /var\s+OFFICE_HEALTH_ALERTS\s*=\s*\(SSAL_CONTRACT\.office_health_alerts/],
+    ]);
+    if (/var\s+OFFICE_HEALTH_(?:STATES|REASONS)\s*=\s*(?:\{|\[)/.test(appSource)) {
+      problems.push("app.js 에 배포 상태 어휘의 손 사본이 남아 있습니다 — 생성 모듈(contract-generated.js)만 읽어야 합니다");
     }
   }
 
-  const appMetrics = appSource == null ? null : readAppMetricMax(appSource);
-  info.app_automation_metric_limits = appMetrics;
-  if (metricKeys.length) {
-    if (!appMetrics) {
-      problems.push("app.js 에서 AUTO_METRIC_MAX 를 찾지 못했습니다 — 자동화 숫자 상한을 계약과 대조할 수 없습니다");
-    } else {
-      for (const key of metricKeys) {
-        if (appMetrics[key] !== metricLimits[key]) {
-          problems.push(`app.js AUTO_METRIC_MAX.${key}(${appMetrics[key]}) 가 계약 automation_metrics.limits(${metricLimits[key]}) 와 다릅니다`);
-        }
-      }
-      const extra = Object.keys(appMetrics).filter(key => !metricKeys.includes(key));
-      if (extra.length) problems.push(`app.js AUTO_METRIC_MAX 에 계약에 없는 키가 있습니다: ${extra.join(", ")}`);
-    }
-  }
+  info.app_automation_metric_limits = payload.auto_metric_max || null;
 
   return { ok: problems.length === 0, problems, contract: info };
 }

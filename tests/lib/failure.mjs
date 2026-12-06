@@ -36,7 +36,7 @@
  */
 
 import {
-  OFFICE_API_ORIGIN, failureTarget, matcherForTarget, targetCovers, trackRoute
+  OFFICE_API_ORIGIN, failureTarget, matcherForTarget, routeTrace, targetCovers, trackRoute
 } from "./route-registry.mjs";
 import { settleRoute } from "./page-gone.mjs";
 
@@ -269,9 +269,15 @@ export async function injectFailure(page, path, options = {}) {
     /* 장부에 남기며 건다 — 테스트가 직접 건 규칙까지 같은 장부에서 겹침을 본다(Round 61). */
     await trackRoute(page, matchers[index], handlers[index], { target: targets[index] });
   }
+  /* Round 63 — 이 주입이 실제로 답했는지·폴백했는지. `times` 를 다 쓰면 `route.fallback()` 으로
+     공용 목이 답하므로, "실패 카운터는 0 인데 요청은 갔다"를 사슬로 확인할 수 있다. */
+  const trace = () => routeTrace(page).filter((entry) => targets.some((target) => entry.spec === target.spec));
   return {
     /* 경로별 소진 — 반환 시점의 값이 아니라 **읽는 시점**의 값이다(프록시). */
     get count() { return states.reduce((sum, state) => sum + state.count, 0); },
+    trace,
+    get fallbacks() { return trace().reduce((sum, entry) => sum + entry.fallbacks, 0); },
+    get answered() { return trace().reduce((sum, entry) => sum + entry.answered, 0); },
     get counts() {
       const now = {};
       for (let index = 0; index < paths.length; index += 1) now[paths[index]] = states[index].count;
@@ -307,6 +313,7 @@ export async function injectFailures(page, entries, options = {}) {
   return {
     controls,
     seen: byPath,
+    trace: () => controls.flatMap((control) => control.trace()),
     counts: () => Object.fromEntries(order.map((path) => [path, byPath(path)])),
     restore: async () => {
       for (const control of controls.reverse()) await control.restore();
