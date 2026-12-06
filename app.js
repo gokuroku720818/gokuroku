@@ -3790,6 +3790,49 @@
      이력은 몇 개까지 남기는가. 계약 `office_health.alerts` 가 정본이다(Round 63). */
   var OFFICE_HEALTH_ALERTS = (SSAL_CONTRACT.office_health_alerts && typeof SSAL_CONTRACT.office_health_alerts === "object")
     ? SSAL_CONTRACT.office_health_alerts : {};
+  /* 서버 관측 시각(`office_health_at`)의 채택 범위 — 계약 `office_health.server_at` 이 정본이다(Round 66).
+     화면은 숫자를 손으로 적지 않고 이 값만 읽는다. 계약이 없거나 모양이 틀리면 0 으로 물러나
+     서버 시각을 채택하지 않는다(클라이언트 시각 사용 — 안전한 쪽). */
+  var OFFICE_HEALTH_SERVER_AT = (SSAL_CONTRACT.office_health_server_at && typeof SSAL_CONTRACT.office_health_server_at === "object")
+    ? SSAL_CONTRACT.office_health_server_at : null;
+  /* 화면 문구 표 — 상태·이력·실패 문구가 흩어져 있으면 같은 사건을 두 이름으로 그리거나 한쪽만
+     고치게 된다(Round 66). 배포 상태와 관련해 화면이 그리는 문장은 모두 이 한 표에서 나온다.
+     `{reason}` 은 계약이 아는 사유 코드로만 채워지고, 모르면 `reasonUnknown` 이다. */
+  var HEALTH_TEXT = {
+    pending: "배포 상태 확인 중…",
+    unknown: "배포 상태 확인 불가 · 알 수 없는 응답 코드",
+    noContract: "계약 모듈 없음 · 배포 상태를 확인할 수 없습니다",
+    historyEmpty: "상태 이력 없음",
+    historyPrefix: "최근 상태: ",
+    historyJoin: " · ",
+    reasonUnknown: "사유 미상",
+    /* 설정 화면 한 줄 — 계약 상태 셋. */
+    state: {
+      ok: "배포 상태 정상",
+      empty_window: "배포 표식 없음 · 장애 아님(표식이 원래 0개)",
+      degraded: "배포 상태 이상 · 처리 실패({reason})"
+    },
+    /* 이력 한 줄 — 상태 이름과 (아는) 사유 코드만. */
+    stateHistory: {
+      ok: "정상",
+      empty_window: "표식 없음 · 장애 아님",
+      degraded: "이상({reason})"
+    },
+    /* 클라이언트가 본 실패 — 짧은 이력 이름과 설정 화면 문구를 한 항목에 둔다. */
+    error: {
+      shape: { history: "응답 모양 오류", text: "배포 상태 확인 실패 · 응답 모양이 계약과 다릅니다" },
+      network: { history: "연결 실패 · 서버 응답 없음", text: "배포 상태 확인 실패 · 서버 응답 없음" },
+      http: { history: "연결 실패 · 서버 오류", text: "배포 상태 확인 실패 · 서버가 오류로 답했습니다" }
+    }
+  };
+  function healthTextFill(template, reason) {
+    /* 함수 치환 — 사유 문자열에 `$&` 같은 치환 패턴이 들어와도 문장이 바뀌지 않게. */
+    return template.replace("{reason}", function () { return reason || HEALTH_TEXT.reasonUnknown; });
+  }
+  function healthStateText(state, reason) {
+    var template = HEALTH_TEXT.state[state];
+    return template ? healthTextFill(template, reason) : HEALTH_TEXT.unknown;
+  }
   var officeHealth = { checked: false, state: "", reason: "", error: "" };
   /* 마지막으로 **서버가 답한** 상태 — 모양 오류가 끼어도 복구 알림(degraded → ok)의 출발점을
      잃지 않게 한다(Round 65). 이력의 항목 구분에는 쓰지 않는다(그건 `error` 의 몫). */
@@ -3826,10 +3869,18 @@
   var healthPoll = { failures: 0, delay: HEALTH_POLL_BASE_MS, lastAt: 0, nextAt: 0, timer: null };
   /* 서버가 본 관측 시각(`office_health_at`)을 이력 시각으로 쓴다 — 클라이언트 `Date.now()` 하나에만
      기대지 않게(Round 65). 다만 서버 시계가 크게 틀린 값(연도 오타·테스트 목)을 그대로 믿으면
-     이력이 미래/과거로 검문되므로, 미래 쪽은 이력 검문과 같은 5분, 과거 쪽은 1시간 안일 때만
-     채택하고 아니면 클라이언트 시각으로 물러난다. 9시간(KST/UTC 혼동)은 이 범위 밖이라 채택하지
-     않는다 — 시간대 없는 UTC 값을 KST 로 잘못 읽는 경우를 막는다. */
-  var HEALTH_SERVER_AT_PAST_MS = 60 * 60 * 1000;
+     이력이 미래/과거로 검문되므로, 계약 `office_health.server_at` 의 과거·미래 창 안일 때만
+     채택하고 아니면 클라이언트 시각으로 물러난다(Round 66 — 범위 값은 계약이 정본).
+     과거 1시간은 9시간(KST/UTC 혼동)을 채택하지 않을 만큼 짧고, 화면이 늦게 열려도 서버 관측을
+     살릴 만큼 넉넉하다. */
+  function healthServerAtLimit(name) {
+    if (!OFFICE_HEALTH_SERVER_AT) return 0;
+    var seconds = Number(OFFICE_HEALTH_SERVER_AT[name]);
+    if (!isFinite(seconds) || seconds < 0) return 0;
+    return Math.round(seconds * 1000);
+  }
+  var HEALTH_SERVER_AT_PAST_MS = healthServerAtLimit("past_seconds");
+  var HEALTH_SERVER_AT_FUTURE_MS = healthServerAtLimit("future_seconds");
   var HEALTH_AT_TEXT_MAX = 40;
   /* 응답을 기다리는 동안 들어온 새 요청의 콜백 — 요청이 끝난 뒤에 한꺼번에 부른다(Round 65).
      예전에는 `officeHealthPending` 이면 콜백을 **즉시** 불렀다. 그 콜백이 폴링 예약이면 아직
@@ -3846,10 +3897,36 @@
     });
   }
 
-  function healthHistoryMax() {
-    var max = Number(OFFICE_HEALTH_ALERTS.history_max);
-    if (!isFinite(max) || max < 1 || max > 20) return 5;
+  /* 이력 상한 — 종류별로 따로 센다(Round 66). 정상 관측(`state`)과 클라이언트가 본 실패(`error`)가
+     한 칸을 나눠 쓰면, 실패가 이어질 때 정상 이력이 통째로 밀려나 "마지막 정상 상태"를 잃는다.
+     상한도 계약(`office_health.alerts`)이 정본이고, 여기서는 모양만 검문한다. */
+  function healthHistoryMax(kind) {
+    var name = kind === "error" ? "error_history_max" : "history_max";
+    var fallback = kind === "error" ? 3 : 5;
+    var max = Number(OFFICE_HEALTH_ALERTS[name]);
+    if (!isFinite(max) || max < 1 || max > 20) return fallback;
     return Math.floor(max);
+  }
+
+  /* 이력 목록을 종류별 상한으로 자른다 — 마지막 `history_max` 개의 정상 관측 + 마지막
+     `error_history_max` 개의 실패 관측을 남기고 시각으로 다시 정렬한다. 합친 목록의 길이는
+     두 상한의 합까지 커질 수 있다(정상 이력이 실패 때문에 사라지지 않는 쪽을 택했다). */
+  function trimHealthHistory(list) {
+    var all = (list || []).slice().sort(function (a, b) { return a.at - b.at; });
+    var stateMax = healthHistoryMax("state");
+    var errorMax = healthHistoryMax("error");
+    var states = [];
+    var errors = [];
+    for (var i = all.length - 1; i >= 0; i -= 1) {
+      var entry = all[i];
+      if (!entry) continue;
+      if (entry.error) {
+        if (errors.length < errorMax) errors.push(entry);
+      } else if (states.length < stateMax) {
+        states.push(entry);
+      }
+    }
+    return states.concat(errors).sort(function (a, b) { return a.at - b.at; });
   }
 
   /* 저장소에서 읽은 문자열 하나 — 제어문자·방향 제어·줄바꿈을 지우고 길이를 자른다. 화면 문구가
@@ -3908,8 +3985,7 @@
       out.push(entry);
     }
     /* 저장 순서를 믿지 않고 시각으로 정렬한다 — 위조된 배열이 화면에서 "최근"을 바꾸지 못하게. */
-    out.sort(function (a, b) { return a.at - b.at; });
-    return out.slice(-healthHistoryMax());
+    return trimHealthHistory(out);
   }
 
   function readStoredHealthHistory() {
@@ -3944,8 +4020,7 @@
     var i;
     for (i = 0; i < (current || []).length; i++) push(current[i]);
     for (i = 0; i < (extra || []).length; i++) push(extra[i]);
-    all.sort(function (a, b) { return a.at - b.at; });
-    return all.slice(-healthHistoryMax());
+    return trimHealthHistory(all);
   }
 
   function recordOfficeHealth(entry) {
@@ -3986,27 +4061,23 @@
      '서버 응답 없음'(네트워크)·'서버 오류'(HTTP 4xx/5xx)는 서로 다른 사건이다. */
   function officeHealthHistoryLabel(entry) {
     if (!entry) return "";
-    if (entry.error === "shape") return "응답 모양 오류";
-    if (entry.error === "network") return "연결 실패 · 서버 응답 없음";
-    if (entry.error === "http") return "연결 실패 · 서버 오류";
-    if (entry.state === "ok") return "정상";
-    if (entry.state === "degraded") return "이상(" + (entry.reason || "사유 미상") + ")";
-    if (entry.state === "empty_window") return "표식 없음 · 장애 아님";
+    var failure = entry.error && HEALTH_TEXT.error[entry.error];
+    if (failure) return failure.history;
+    var template = HEALTH_TEXT.stateHistory[entry.state];
+    if (template) return healthTextFill(template, entry.reason);
     return entry.state;
   }
 
   /* 설정 화면 한 줄에 쓸 실패 문구 — `empty_window`(정상, 장애 아님)와 섞이지 않게 따로 둔다. */
   function healthErrorText(kind) {
-    if (kind === "shape") return "배포 상태 확인 실패 · 응답 모양이 계약과 다릅니다";
-    if (kind === "network") return "배포 상태 확인 실패 · 서버 응답 없음";
-    if (kind === "http") return "배포 상태 확인 실패 · 서버가 오류로 답했습니다";
-    return "배포 상태 확인 불가 · 알 수 없는 응답 코드";
+    var failure = HEALTH_TEXT.error[kind];
+    return failure ? failure.text : HEALTH_TEXT.unknown;
   }
 
   function officeHealthHistoryText() {
     if (!officeHealthHistoryLoaded) loadOfficeHealthHistory();
-    if (!officeHealthHistory.length) return "상태 이력 없음";
-    return "최근 상태: " + officeHealthHistory.slice().reverse().map(function (entry) {
+    if (!officeHealthHistory.length) return HEALTH_TEXT.historyEmpty;
+    return HEALTH_TEXT.historyPrefix + officeHealthHistory.slice().reverse().map(function (entry) {
       var when = new Date(entry.at);
       var stamp = isNaN(when.getTime()) ? "" :
         ((when.getMonth() + 1) < 10 ? "0" : "") + (when.getMonth() + 1) + "/" +
@@ -4014,7 +4085,7 @@
         (when.getHours() < 10 ? "0" : "") + when.getHours() + ":" +
         (when.getMinutes() < 10 ? "0" : "") + when.getMinutes();
       return (stamp ? stamp + " " : "") + officeHealthHistoryLabel(entry);
-    }).join(" · ");
+    }).join(HEALTH_TEXT.historyJoin);
   }
 
   /* 관측 하나를 이력에 남기고, 정책에 따라 토스트를 한 번 띄운다.
@@ -4060,7 +4131,7 @@
     var ms = Date.parse(text);
     if (!isFinite(ms)) return 0;
     var now = Date.now();
-    if (ms < now - HEALTH_SERVER_AT_PAST_MS || ms > now + HEALTH_HISTORY_SKEW_MS) return 0;
+    if (ms < now - HEALTH_SERVER_AT_PAST_MS || ms > now + HEALTH_SERVER_AT_FUTURE_MS) return 0;
     return Math.round(ms);
   }
 
@@ -4248,15 +4319,12 @@
 
   /* 설정 화면 한 줄 — 상태 이름과 (아는) 사유 코드만. 서버의 다른 필드는 읽지 않는다. */
   function officeHealthText() {
-    if (!CONTRACT_READY) return "계약 모듈 없음 · 배포 상태를 확인할 수 없습니다";
+    if (!CONTRACT_READY) return HEALTH_TEXT.noContract;
     /* 실패를 먼저 말한다 — 마지막 성공 상태만 보여 주면 "지금 확인이 안 된다"는 사실이 숨는다.
        `empty_window` 는 실패가 아니므로(error 없음) 아래 상태 문구로 간다(Round 65). */
     if (officeHealth.error) return healthErrorText(officeHealth.error);
-    if (!officeHealth.checked) return "배포 상태 확인 중…";
-    if (officeHealth.state === "degraded") return "배포 상태 이상 · 처리 실패(" + (officeHealth.reason || "사유 미상") + ")";
-    if (officeHealth.state === "empty_window") return "배포 표식 없음 · 장애 아님(표식이 원래 0개)";
-    if (officeHealth.state === "ok") return "배포 상태 정상";
-    return "배포 상태 확인 불가 · 알 수 없는 응답 코드";
+    if (!officeHealth.checked) return HEALTH_TEXT.pending;
+    return healthStateText(officeHealth.state, officeHealth.reason);
   }
   var brainCfgOpen = false;
   function normalizeBrainApi(url) {

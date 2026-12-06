@@ -56,6 +56,7 @@ export function contractPayload(contract, contractSha = "") {
   const states = Array.isArray(health.states) ? health.states : [];
   const reasons = health.reasons && typeof health.reasons === "object" ? health.reasons : {};
   const alerts = health.alerts && typeof health.alerts === "object" ? health.alerts : {};
+  const serverAt = health.server_at && typeof health.server_at === "object" ? health.server_at : {};
   const reasonPairs = [];
   for (const state of states) for (const code of reasons[state] || []) reasonPairs.push([state, code]);
   return {
@@ -72,7 +73,17 @@ export function contractPayload(contract, contractSha = "") {
       notify_states: Array.isArray(alerts.notify_states) ? alerts.notify_states.slice() : [],
       recover_states: Array.isArray(alerts.recover_states) ? alerts.recover_states.slice() : [],
       quiet_states: Array.isArray(alerts.quiet_states) ? alerts.quiet_states.slice() : [],
-      history_max: Number(alerts.history_max) || 0
+      history_max: Number(alerts.history_max) || 0,
+      /* Round 66 — 정상 이력과 실패 이력은 칸을 나눠 쓴다. 합치면 실패가 이어질 때
+         정상 이력(마지막 정상 상태)이 통째로 밀려난다. */
+      error_history_max: Number(alerts.error_history_max) || 0
+    },
+    /* Round 66 — 서버 관측 시각 채택 범위. 화면은 이 값만 읽고 숫자를 손으로 적지 않는다. */
+    office_health_server_at: {
+      field: String(serverAt.field || ""),
+      format: String(serverAt.format || ""),
+      past_seconds: Number(serverAt.past_seconds) || 0,
+      future_seconds: Number(serverAt.future_seconds) || 0
     }
   };
 }
