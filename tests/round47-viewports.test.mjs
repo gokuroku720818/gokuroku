@@ -13,7 +13,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { openOffice, startStaticServer } from "./lib/office-page.mjs";
 
@@ -46,7 +46,7 @@ async function assertSurfaceFits(page, label) {
 for (const viewport of [{ width: 390, height: 844, name: "모바일 390×844" }, { width: 1440, height: 900, name: "데스크톱 1440×900" }]) {
   test(`${viewport.name} — 대시보드·작업함·뉴스·정보·피클 대화가 가로로 넘치지 않는다`, async () => {
     const server = await startStaticServer();
-    const browser = await chromium.launch({ headless: true });
+    const browser = await launchBrowser();
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: "block" });
     const page = await context.newPage();
     const errors = [];

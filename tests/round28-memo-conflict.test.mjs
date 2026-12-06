@@ -17,7 +17,7 @@ import { waitUntil, settle } from "./lib/server-arrival.mjs";
 
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
 const TEST_PASS = "round28-conflict-pass";
@@ -200,7 +200,7 @@ before(async () => {
   const started = await startStatusServer(encryptStatusFixture(statusFixture()));
   sharedServer = started.server;
   sharedUrl = started.url;
-  sharedBrowser = await chromium.launch({ headless: true, timeout: 60000 });
+  sharedBrowser = await launchBrowser({ timeout: 60000 });
 });
 
 after(async () => {

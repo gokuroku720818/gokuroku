@@ -5,7 +5,7 @@ import { mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
 /* Round 32 레드팀 — 메모 저장 중 도착한 목록 응답이 기기 변경을 덮지 않는가.
@@ -112,7 +112,7 @@ async function addMemo(page, title, body) {
 
 test("모바일 390×844 — 저장 중 도착한 목록·실패가 새 메모를 지우지 않는다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const { context, page, errors, events } = await openDashboard(browser, url, { postStatus: 500 });
   try {
     await addMemo(page, "새로 적은 메모", "연결이 끊겨도 남아야 한다");
@@ -138,7 +138,7 @@ test("모바일 390×844 — 저장 중 도착한 목록·실패가 새 메모�
 
 test("모바일 390×844 — 저장 중 목록 GET 이 실패해도 옛 스냅샷으로 되돌리지 않는다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const { context, page, errors } = await openDashboard(browser, url, { postStatus: 200, failSecondGet: true });
   try {
     await addMemo(page, "두 번째 레이스", "GET 실패");

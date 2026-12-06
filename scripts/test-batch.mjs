@@ -13,6 +13,13 @@
     node scripts/test-batch.mjs --batches 6     # 배치 수 바꾸기
     node scripts/test-batch.mjs --parallel 2    # 두 배치씩 동시에(자원이 넉넉할 때)
     node scripts/test-batch.mjs --list          # 배치 경계만 보기(실행 안 함)
+    node scripts/test-batch.mjs --no-shared-browser  # 공용 브라우저 없이(각 파일이 자기 브라우저)
+
+공용 브라우저 (Round 71)
+    러너가 `chromium.launchServer()` 로 Chromium **하나**를 띄우고 `PLAYWRIGHT_WS_ENDPOINT` 를
+    배치 프로세스에 넘긴다. 테스트 파일은 `tests/lib/shared-browser.mjs` 의 `launchBrowser()`
+    로 접속만 하므로 33개 파일이 브라우저를 새로 띄우지 않는다. Playwright 가 설치돼 있지
+    않거나 서버를 띄우지 못하면 예전처럼 각 파일이 자기 브라우저를 띄운다(기능 저하 없음).
 
 종료 코드: 0 = 모든 배치 통과, 1 = 실패한 배치 있음, 2 = 테스트 파일을 찾지 못함.
 */
@@ -71,10 +78,11 @@ export function readTotals(output) {
   return { pass: Number(pass[1]), fail: fail ? Number(fail[1]) : 0 };
 }
 
-function runBatch(files, label) {
+function runBatch(files, label, env = {}) {
   return new Promise((resolvePromise) => {
     const child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...files], {
       cwd: REPO_ROOT,
+      env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"]
     });
     let output = "";
@@ -91,6 +99,22 @@ function runBatch(files, label) {
       resolvePromise({ label, files, code, totals });
     });
   });
+}
+
+/* 공용 브라우저 — 러너 프로세스가 하나 띄우고 자식에게 주소만 넘긴다 (Round 71).
+   실패해도 배치는 그대로 돈다: 주소가 없으면 각 파일이 자기 브라우저를 띄운다. */
+async function startSharedBrowser() {
+  try {
+    const { chromium } = await import("playwright");
+    const server = await chromium.launchServer({ headless: true, host: "127.0.0.1" });
+    /* launchServer 의 기본 주소는 `ws://localhost:…` 인데, `localhost` 이름 해석이 없는 환경이
+       있다(이 샌드박스가 그렇다). 바인딩한 127.0.0.1 로 바꿔 넘긴다 — 같은 서버다. */
+    const endpoint = server.wsEndpoint().replace("://localhost:", "://127.0.0.1:");
+    return { server, endpoint };
+  } catch (error) {
+    console.warn(`공용 브라우저를 띄우지 못했습니다(${error.message}) — 각 파일이 자기 브라우저를 띄웁니다.`);
+    return null;
+  }
 }
 
 async function pool(items, width, worker) {
@@ -130,8 +154,15 @@ async function main(argv) {
   }
 
   const parallel = Math.max(1, Number(option(argv, "--parallel", 1)) || 1);
+  const shared = flag(argv, "--no-shared-browser") ? null : await startSharedBrowser();
+  const childEnv = shared ? { PLAYWRIGHT_WS_ENDPOINT: shared.endpoint } : {};
   const started = Date.now();
-  const results = await pool(selected, parallel, (batch) => runBatch(batch.files, batch.label));
+  let results;
+  try {
+    results = await pool(selected, parallel, (batch) => runBatch(batch.files, batch.label, childEnv));
+  } finally {
+    if (shared) await shared.server.close().catch(() => {});
+  }
   let totalPass = 0;
   let totalFail = 0;
   let missing = 0;
@@ -151,10 +182,11 @@ async function main(argv) {
   console.log(
     `\n배치 요약: ${results.length}개 배치 · ${totalPass} passed · ${totalFail} failed` +
       (missing ? ` · 요약 없음 ${missing}` : "") +
+      (shared ? " · 공용 브라우저 1개" : " · 각 파일 자기 브라우저") +
       ` · ${seconds}s`
   );
   if (failed.length) {
-    console.error(`실패한 배치: ${failed.join(", ")} — 그 배치만 다시: node scripts/test-batch.mjs --shard <i>/${shard ? shard.total : all.length}`);
+    console.error(`실패한 배치: ${failed.join(", ")} — 그 배치만 다시: node scripts/test-batch.mjs --shard i/${shard ? shard.total : all.length}`);
     return 1;
   }
   return 0;

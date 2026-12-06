@@ -6,7 +6,10 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "test:batch": "node scripts/test-batch.mjs",
-    "test:shard": "node scripts/test-batch.mjs --shard"
+    "test:shard": "node scripts/test-batch.mjs --shard",
+    "gen-contract-module": "node scripts/gen-contract-module.mjs",
+    "contract-selfcheck": "node scripts/contract-selfcheck.mjs",
+    "validate-change-set": "node scripts/validate-change-set.mjs"
   },
   "devDependencies": {
     "playwright": "^1.52.0"

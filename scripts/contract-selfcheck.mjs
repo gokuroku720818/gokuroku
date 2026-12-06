@@ -213,6 +213,24 @@ function requireGeneratedUse(source, problems, entries) {
   }
 }
 
+
+/* 함수 하나의 본문 — `function 이름(` 부터 짝이 맞는 `}` 까지. 없으면 빈 문자열. */
+function functionBody(source, name) {
+  const start = String(source || "").indexOf("function " + name + "(");
+  if (start < 0) return "";
+  const open = source.indexOf("{", start);
+  if (open < 0) return "";
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === "{") depth += 1;
+    else if (source[index] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  return "";
+}
+
 export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   const problems = [];
   const path = join(repo, CONTRACT_REL);
@@ -491,6 +509,28 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       if (typeof row.valid !== "boolean") {
         problems.push(`${label}.valid 가 true/false 가 아닙니다: ${JSON.stringify(row.valid)}`);
         return;
+      }
+      /* Round 71 — `due` 는 마감/발표일 칸에 들어갈 **한국 날짜**의 기대값이다. 유효한 입력이면
+         `kst` 의 날짜(연도 1900~2100 안일 때), 거부이거나 범위 밖이면 빈 문자열이어야 한다.
+         화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(month)`)가 이 값과 같은지
+         각 저장소의 테스트가 대조한다. */
+      if (typeof row.due !== "string") {
+        problems.push(`${label}.due 가 없습니다 — 마감 날짜 기대값이 필요합니다`);
+      } else if (row.due) {
+        if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.due)) {
+          problems.push(`${label}.due 가 YYYY-MM-DD 가 아닙니다: ${JSON.stringify(row.due)}`);
+        } else if (!row.valid) {
+          problems.push(`${label} 는 거부인데 due 가 있습니다: ${JSON.stringify(row.due)}`);
+        } else if (typeof row.kst === "string") {
+          const year = Number(row.due.slice(0, 4));
+          const expected = year >= 1900 && year <= 2100 && row.kst.slice(0, 10) === row.due;
+          if (!expected) problems.push(`${label}.due(${row.due}) 가 kst(${row.kst}) 의 날짜와 다릅니다`);
+        }
+      } else if (row.valid && typeof row.kst === "string") {
+        const year = Number(row.kst.slice(0, 4));
+        if (year >= 1900 && year <= 2100) {
+          problems.push(`${label}.due 가 비었는데 kst(${row.kst}) 의 연도가 마감 범위(1900~2100) 안입니다`);
+        }
       }
       if (row.valid) {
         if (typeof row.kst !== "string") problems.push(`${label} 는 유효한데 kst 가 없습니다`);
@@ -792,7 +832,9 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     if (!/total\s*>\s*INSTANT_OFFSET_MAX_MINUTES/.test(appSource)) {
       problems.push("app.js stampMs 가 계약 오프셋 상한(INSTANT_OFFSET_MAX_MINUTES)을 쓰지 않습니다");
     }
-    if (!/offsetTotal\s*>\s*INSTANT_OFFSET_MAX_MINUTES/.test(appSource)) {
+    /* Round 71 — `evDueDate` 는 오프셋을 적용해 한국 날짜를 내므로 본문이 길어졌다. 한 줄 모양
+       (`offsetTotal > …`)을 요구하는 대신 **함수 본문 안에서** 상한 상수를 읽는지만 본다. */
+    if (!functionBody(appSource, "evDueDate").includes("INSTANT_OFFSET_MAX_MINUTES")) {
       problems.push("app.js evDueDate 가 계약 오프셋 상한(INSTANT_OFFSET_MAX_MINUTES)을 쓰지 않습니다");
     }
     if (/var\s+OFFICE_HEALTH_(?:STATES|REASONS)\s*=\s*(?:\{|\[)/.test(appSource)) {

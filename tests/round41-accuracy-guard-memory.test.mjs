@@ -3,7 +3,7 @@ import { encryptStatusEnvelope, mockOfficeRoutes } from "./lib/office-mocks.mjs"
 import { injectFailure } from "./lib/failure.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { MOBILE_VIEWPORT, openOffice, startStaticServer } from "./lib/office-page.mjs";
@@ -328,7 +328,7 @@ test("피클 대화 전송도 `taskPostRoom` 한 곳으로 방을 정한다 — 
 
 test("모바일 — `?brain_api=` 임의 주소는 저장되지 않고, 로컬 주소만 저장된다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const errors = [];
   try {
@@ -385,7 +385,7 @@ async function unlock(page, url) {
 
 test("모바일 — 20초 최소 간격이 끝나면 잠긴 버튼이 스스로 열린다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

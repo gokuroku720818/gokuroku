@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
@@ -102,7 +102,7 @@ before(async () => {
   sharedServer = started.server;
   /* 내부 제어 훅은 e2e 표시를 붙인 테스트 화면에서만 쓴다 — 주소 조합은 공용 헬퍼가 한다. */
   sharedUrl = officeUrl(started.url, { e2e: true });
-  sharedBrowser = await chromium.launch({ headless: true });
+  sharedBrowser = await launchBrowser();
 });
 
 after(async () => {

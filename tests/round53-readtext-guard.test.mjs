@@ -16,7 +16,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { readText } from "./lib/stable-text.mjs";
 import { readKtInboxLimit } from "./lib/kt-limit.mjs";
 import { startStaticServer, openOffice, MOBILE_VIEWPORT } from "./lib/office-page.mjs";
@@ -121,7 +121,7 @@ test("toastView 소스 — at·seq 는 includeText 블록 안에만 있다", () 
 
 test("실사용 토스트 표면에는 시각·순번·문구가 없고 e2e 에는 있다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
     const page = await context.newPage();

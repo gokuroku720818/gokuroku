@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 
 /* Round 32 (추가 지시) — 📓 옵시디언 퀵 메모 인박스 카드.
    본폰이 볼트 state 브랜치 `06_Archive/_system/dashboard.json` 에 올린
@@ -111,7 +111,7 @@ async function openDashboard(browser, url, dashboardBody) {
 
 test("모바일 390×844 — 대기 건수·최근 커밋·최근 제목을 카드에 보여 준다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const { context, page, errors } = await openDashboard(browser, url, {
     ok: true, found: true, updated_at: "2026-12-05T10:02:00+09:00",
     obsidianInbox: {
@@ -150,7 +150,7 @@ test("모바일 390×844 — 대기 건수·최근 커밋·최근 제목을 카�
 
 test("모바일 390×844 — 블록이 없거나 모양이 틀려도 카드가 깨지지 않는다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
 
   /* 1) 파일은 있지만 obsidianInbox 가 없다. */
   let opened = await openDashboard(browser, url, { ok: true, found: false, updated_at: "" });
@@ -199,7 +199,7 @@ const encryptStatus = (pass, payload) => encryptStatusEnvelope(payload, pass);
 
 test("모바일 390×844 — status.enc.json 의 obsidianInbox 도 카드에 뜬다", async () => {
   const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { makeMemoryApi, envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import {
   blockMatches,
@@ -278,7 +278,7 @@ test("테스트는 `?e2e=1` 을 맨 문자열로 적지 않고 헬퍼를 쓴다"
 
 test("모바일 — 헬퍼로 열면 제어 훅이 열리고, 실사용 주소에는 없다", async () => {
   const { url, close } = await startStaticServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: MOBILE_VIEWPORT, serviceWorkers: "block" });
   const errors = [];
   try {

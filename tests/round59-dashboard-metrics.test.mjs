@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { encryptStatusBody, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
@@ -148,7 +148,7 @@ async function rowTexts(page) {
 for (const viewport of VIEWPORTS) {
   test(`${viewport.label} — 마지막 실행 옆에 시도·건너뜀·초를 숫자로 그린다`, async () => {
     const { server, url } = await startStatusServer(STATUS_ENVELOPE);
-    const browser = await chromium.launch({ headless: true });
+    const browser = await launchBrowser();
     const context = await browser.newContext({ viewport, serviceWorkers: "block" });
     const page = await context.newPage();
     const errors = [];
@@ -201,7 +201,7 @@ for (const viewport of VIEWPORTS) {
 
 test("자동화 조회가 실패해도 숫자 자리는 조용히 비어 있다", async () => {
   const { server, url } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await mockOfficeRoutes(page, {

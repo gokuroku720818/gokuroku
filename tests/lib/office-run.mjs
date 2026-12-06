@@ -27,9 +27,12 @@
 
    브라우저를 테스트 사이에 나눠 쓰면 `startOfficeRun({ browser })` 로 넘긴다(그때는 닫지 않는다).
    `newOfficePage(browser)` 만 쓰면 서버 없이 페이지·장부만 얻는다.
+
+   Round 71 — 넘기지 않았을 때 띄우는 브라우저도 `launchBrowser()` 로 얻는다. 배치 러너가 공용
+   브라우저를 띄워 두면 33개 파일이 그것에 접속만 하고, 없으면 예전처럼 자기 브라우저를 띄운다.
  */
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./shared-browser.mjs";
 
 import { MOBILE_VIEWPORT, openOffice, officeUrl } from "./office-page.mjs";
 import { startStatusServer } from "./status-server.mjs";
@@ -43,7 +46,7 @@ import { injectFailure, injectFailures } from "./failure.mjs";
  */
 export async function newOfficePage(browser, { viewport = MOBILE_VIEWPORT, serviceWorkers = "block", contextOptions = {} } = {}) {
   if (!browser || typeof browser.newContext !== "function") {
-    throw new TypeError("newOfficePage: 브라우저(chromium.launch 결과)를 넘기세요");
+    throw new TypeError("newOfficePage: 브라우저(launchBrowser 결과)를 넘기세요");
   }
   const context = await browser.newContext({ viewport, serviceWorkers, ...contextOptions });
   instrumentRoutes(context);
@@ -68,7 +71,7 @@ export async function newOfficePage(browser, { viewport = MOBILE_VIEWPORT, servi
 /** 상태 서버 + 브라우저 + 계측 페이지. `close()` 하나로 셋을 정리한다. */
 export async function startOfficeRun({ browser: sharedBrowser, statusEnvelope = undefined, ...pageOptions } = {}) {
   const serverHandle = await startStatusServer(statusEnvelope);
-  const browser = sharedBrowser || (await chromium.launch({ headless: true }));
+  const browser = sharedBrowser || (await launchBrowser());
   const session = await newOfficePage(browser, pageOptions);
   const { page, context, ledger } = session;
   let closed = false;

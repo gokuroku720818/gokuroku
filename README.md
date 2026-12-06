@@ -158,6 +158,7 @@ python3 /workspace/scripts/update_pickle_office_status.py \
 ## 품질·보안 안전망
 
 - PR·브랜치 변경 시 GitHub Actions가 JavaScript 문법, Node 단위 테스트, Playwright Chromium 브라우저 테스트, diff 공백, 변경 파일 허용 목록 및 대표 시크릿 패턴을 검사합니다. 검사 순서는 문법 → 암호화 봉투 → 전체 테스트(브라우저 포함) → 공백 → 경로·시크릿·diff 예산입니다.
+- 테스트가 91개 파일(브라우저 33개)로 늘어 `npm test` 한 프로세스로는 오래 걸리고, 브라우저를 쓰는 파일마다 Chromium 을 새로 띄웠습니다. `npm run test:batch` 는 같은 경계로 네 배치를 나눠 돌리고(`--shard i/n`, `--parallel k`, `--list`), **러너가 브라우저 하나만 띄워** 배치 프로세스가 접속하게 합니다(`tests/lib/shared-browser.mjs`). 공유 브라우저가 없거나(단독 실행) 실행 인자가 필요한 테스트는 예전처럼 각자 띄웁니다 — `--no-shared-browser` 로 끌 수 있습니다. 같은 코드로 847개 테스트가 329초 → 282초(약 14% 단축), 배치 4개 동시(`--parallel 2`)에서는 187초였습니다.
 - 브라우저 스모크는 잠금 화면 첫 로드, 콘솔/런타임 오류, 데스크톱 및 390px 모바일 가로 넘침을 확인합니다. `tests/unlocked-e2e.test.mjs`는 로그인 콜백이 쓰는 세션 키를 주입하고 테스트 전용 암호문을 복호화해 잠금 해제 후 대시보드·피드·패널·ESC 포커스 흐름과 결재 카드 버튼(재렌더 뒤 클릭)까지 검증합니다.
 - 같은 워크플로우의 `concurrency`는 현재 PR·main 모두 `cancel-in-progress: true`입니다. 연속 푸시가 오면 앞선 판정이 취소될 수 있어, main 푸시는 판정이 끝난 뒤 다음 커밋을 올리는 편이 안전합니다(개선안은 저장소 밖에 대기 중이며 `workflows` 권한이 없어 이 저장소에서 직접 바꾸지 못합니다).
 - 평문 status.json, .env, .config, 비밀키, 회의 원문/노트 경로는 커밋 가드에서 차단합니다. 시크릿 패턴 검사는 기본 탐지 규칙이며 전용 시크릿 스캐너를 대체하지 않습니다.

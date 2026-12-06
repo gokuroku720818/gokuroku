@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { openOffice, REPO_ROOT } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
@@ -211,7 +211,7 @@ for (const viewport of [
 ]) {
   test(`${viewport.name} — 긴 제목·XSS·대량 행에서도 전 탭이 넘치지 않고 스크립트가 실행되지 않는다`, async () => {
     const server = await startFixtureServer();
-    const browser = await chromium.launch({ headless: true });
+    const browser = await launchBrowser();
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: "block" });
     const page = await context.newPage();
     const errors = [];
@@ -269,7 +269,7 @@ for (const viewport of [
 
 test("경품 추첨일 자리 표기는 '발표 미공지'로 보이고 낯선 값은 날짜처럼 보이지 않는다", async () => {
   const server = await startFixtureServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const page = await context.newPage();
   try {

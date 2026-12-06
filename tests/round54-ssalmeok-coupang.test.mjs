@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./lib/shared-browser.mjs";
 import { readText } from "./lib/stable-text.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
 import { selfCheck, readAppNumberConst, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
@@ -146,7 +146,7 @@ async function openDashboard(browser, url, viewport, ssalmeok) {
 
 async function withDashboard(viewport, ssalmeok, run) {
   const { server, url } = await startStatusServer(STATUS_ENVELOPE);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   const opened = await openDashboard(browser, url, viewport, ssalmeok);
   try {
     await run(opened, viewport);
