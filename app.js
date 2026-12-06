@@ -368,23 +368,59 @@
      `shade`(색 밝기)를 Round 43 에서 지웠다. */
 
   /* KST 시계 */
-  var KFMT = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Seoul",
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit",
-    hour12: false, weekday: "short"
-  });
+  /* Round 76 — `Intl` 이 없거나 던지는 기기(구형 웹뷰·`Intl` 제거 브라우저·샌드박스)에서도 화면이
+     살아 있어야 한다. 예전에는 이 줄이 모듈 적재 시점이라 `new Intl.DateTimeFormat` 하나가 던지면
+     `app.js` 전체가 죽어 **빈 화면**이 됐고, 폴백이 없어 KST 축(오늘·D-Day)도 함께 사라졌다. 이제
+     포맷터를 못 만들면 UTC+9 산술로 물러난다 — 축은 같고 표기만 기기 기본이다. */
+  var KST_FIXED_OFFSET_MS = 9 * 60 * 60 * 1000;
+  var KFMT = (function () {
+    try {
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Seoul",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hour12: false, weekday: "short"
+      });
+    } catch (e) { return null; }
+  })();
   var WD = { Sun: "일", Mon: "월", Tue: "화", Wed: "수", Thu: "목", Fri: "금", Sat: "토" };
+  var WD_ORDER = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-  function kst() {
-    var p = {};
-    KFMT.formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  /* UTC+9 산술 폴백 — `Intl` 없이도 **같은 KST 날짜·시각**을 낸다(표기만 기기 기본). */
+  function kstUtcParts(ms) {
+    var t = new Date((ms == null ? Date.now() : ms) + KST_FIXED_OFFSET_MS);
     return {
-      y: +p.year, m: +p.month, d: +p.day,
-      h: (+p.hour) % 24, mi: +p.minute, s: +p.second, wd: WD[p.weekday] || ""
+      y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(),
+      h: t.getUTCHours(), mi: t.getUTCMinutes(), s: t.getUTCSeconds(),
+      wd: WD[WD_ORDER[t.getUTCDay()]] || ""
     };
   }
+
+  function kst() {
+    if (KFMT) {
+      try {
+        var p = {};
+        KFMT.formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+        if (p.year && p.month && p.day) {
+          return {
+            y: +p.year, m: +p.month, d: +p.day,
+            h: (+p.hour) % 24, mi: +p.minute, s: +p.second, wd: WD[p.weekday] || ""
+          };
+        }
+      } catch (e) { /* 포맷터가 죽으면 아래 폴백 — 축은 그대로 */ }
+    }
+    return kstUtcParts();
+  }
   function hhmm() { var k = kst(); return pad2(k.h) + ":" + pad2(k.mi); }
+  /* 기기 로캘 표기 시각 — `Intl` 이 없으면 `toLocaleTimeString` 은 기기 기본(또는 ISO)으로 떨어지고,
+     드물게 던지는 기기도 있다. 그때는 KST 산술(`hhmm`)로 물러난다(Round 76). */
+  function syncClockText() {
+    try {
+      var text = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+      if (text && !/Invalid/i.test(text)) return text;
+    } catch (e) { /* 아래 폴백 */ }
+    return hhmm();
+  }
 
   /* ===================== 1. 비서 명부 =====================
      캔버스 맵·가구·길찾기(BFS)·3D 벡터 캐릭터 렌더러는 화면 밖 1×1 숨김 호스트에만 남아
@@ -6187,13 +6223,23 @@
 
   /* ── 현황 데이터 기준 시각 (5분 주기 워커가 갱신) ── */
   function kstParts(d) {
+    /* Round 76 — `Intl` 이 없거나 던져도 KST 축은 지킨다(UTC+9 산술). 예전에는 null 을 돌려
+       호출부가 "시각"만 남겨, 기준 시각이 사라진 화면과 진짜 시각 미상을 구분할 수 없었다. */
     try {
       var o = {};
       new Intl.DateTimeFormat("ko-KR", {
         timeZone: "Asia/Seoul", hour12: false,
         month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
       }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
-      return o;
+      if (o.month && o.day && o.hour && o.minute) return o;
+    } catch (e) { /* 아래 폴백 */ }
+    try {
+      var k = kstUtcParts(d.getTime());
+      if (isNaN(k.y)) return null;
+      return {
+        month: pad2(k.m), day: pad2(k.d),
+        hour: pad2(k.h === 0 ? 24 : k.h), minute: pad2(k.mi)
+      };
     } catch (e) { return null; }
   }
 
@@ -8111,7 +8157,7 @@
      (2) 순간 표기(ISO·오프셋)를 읽는 공통 파서(`stampMs`) 둘로만 나누고, 둘 다 `kstDayMs` 로
      내려 앉힌다. 순간 표기는 **한국 날짜**로 낮춘다(계약 `instant.golden_cases` 의 `due` 규칙과
      같다 — `2026-12-05T23:26:00Z` 는 12/06 이다). */
-  var KST_OFFSET_MS = 9 * 60 * 60 * 1000; /* 뉴스 시트 날짜의 시간대 — `stampMs` 의 '오프셋 없는 값 = KST' 와 같은 축 */
+  var KST_OFFSET_MS = 9 * 60 * 60 * 1000; /* 뉴스 시트 날짜의 시간대 — `stampMs` 의 '오프셋 없는 값 = KST' 와 같은 축. 시계 폴백의 `KST_FIXED_OFFSET_MS` 와 같은 값이어야 한다(round76 테스트가 둘을 맞춘다) */
   var SHEET_DAY_RE = /^(?:(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일)?|(\d{1,2})\/(\d{1,2})\/(\d{4}))(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/;
   function kstDayMs(y, mo, da) {
     /* 달력에 없는 날(2026-02-30)은 0 — 화면이 다음 달로 굴려 정렬하지 않는다. */
@@ -8175,7 +8221,7 @@
         var cats=Array.from(new Set(newsRows.map(function(x){return x.category;}).filter(Boolean))).sort(),select=document.getElementById("news-category"),prev=select.value;
         setHTML(select, '<option value="">전체 분야</option>');cats.forEach(function(name){var o=document.createElement("option");o.value=name;o.textContent=name;select.appendChild(o);});
         if(cats.indexOf(prev)>=0)select.value=prev;newsLoaded=true;renderNews();
-        stamp.textContent="동기화 "+new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});})
+        stamp.textContent="동기화 "+syncClockText();})
       .catch(function(){if(!newsLoaded)setHTML(grid, '<div class="news-state news-error">뉴스 시트에 연결하지 못했습니다. 시트 게시 상태 또는 네트워크를 확인해 주세요.</div>');stamp.textContent=newsLoaded?"갱신 실패 · 기존 자료 표시":"연결 실패";})
       .finally(function(){newsLoading=false;});
   }
@@ -9365,6 +9411,17 @@
     dbgSurface.newsRecent = function (days) {
       return Object.freeze(newsRecent(days).map(function (row) {
         return Object.freeze({ title: row.title, date: row.date });
+      }));
+    };
+    /* Round 76 — KST 축·폴백 상태를 테스트가 직접 본다(읽기 전용). `intlReady` 가 false 면
+       `Intl.DateTimeFormat` 을 못 만들어 UTC+9 산술로 돌고 있다는 뜻이다. */
+    dbgSurface.kstToday = function () { return kstToday(); };
+    dbgSurface.clock = function () { return Object.freeze(kst()); };
+    dbgSurface.intlReady = function () { return !!KFMT; };
+    dbgSurface.prizeDue = function () {
+      return Object.freeze(evState.items.map(function (item) {
+        return Object.freeze({ event: String((item && item.event) || ""),
+          due: evDueDate(item && item.deadline) });
       }));
     };
     /* 폴링 계획 — 간격·실패 횟수·다음 시각(Round 64). 실패가 이어질 때 간격이 늘어나는지 본다. */
