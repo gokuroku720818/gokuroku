@@ -7,10 +7,14 @@ import { checkRepoCacheVersionSync, checkCacheVersion } from "./cache-version.mj
 const ALLOWED_EXACT = new Set([
   "README.md", "index.html", "app.js", "contract-generated.js", "styles.css", "sw.js",
   "manifest.json", "package.json", "package-lock.json", "version.json",
-  "data/status.enc.json"
+  "data/status.enc.json",
+  /* Round 80 — 저장소에 **이미** 있는 설정 파일. 변경 검사는 '새로 들어오는 경로'를 막는
+   * 목록이었지만, 전체 트리 검사(validateTrackedTree)는 지금 있는 파일도 모두 지나가므로
+   * 정당한 기존 파일을 명시한다(없으면 첫 전체 검사가 거짓 실패한다). */
+  ".gitignore", ".nojekyll"
 ]);
 const ALLOWED_PATTERNS = [
-  /^icon(?:-[0-9]+)?\.(?:png|svg)$/i,
+  /^icon(?:-[a-z0-9]+)*\.(?:png|svg)$/i,
   /^assets\/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp|svg)$/i,
   /^tests\/[A-Za-z0-9_./-]+\.mjs$/,
   /^tests\/fixtures\/[A-Za-z0-9_.-]+\.(?:json|md)$/,
@@ -89,6 +93,52 @@ export function validateCacheVersionFiles({ record, files } = {}) {
   return checkRepoCacheVersionSync().errors;
 }
 
+/* Round 80 — **직접 push** 구멍. 변경 검사는 `base...HEAD` 의 diff 만 보므로, main 에 여러 커밋을
+ * 한 번에 밀면 마지막 커밋만 검사된다(워크플로가 push 에서 BASE_REF=HEAD^ 를 쓴다). 그러면 앞
+ * 커밋에 넣은 허용 밖 경로가 검사를 통과한 채 저장소에 남는다 — 머지 뒤에는 되돌릴 수 없는
+ * 종류의 실수다. 그래서 diff 와 별개로 **HEAD 의 전체 트리**를 허용 목록에 대조한다. 경로만 보는
+ * 검사라 비용이 작고, 지난 라운드에 이미 들어간 파일도 함께 드러난다. */
+export const LEGACY_TRACKED = new Set(["data/status.json"]);
+const DECOY_KEYS = ["header", "user", "summary", "items", "surveys", "referral_codes", "daily_income", "routines"];
+const DECOY_MAX_BYTES = 1024;
+
+/* `data/status.json` 은 2026-11-30 부터 저장소에 있는 **가짜 표지**(`private: true`)다 — 화면이
+ * 평문 현황을 읽지 않는다는 사실을 경로로 알리는 파일이라 지우지 않는다. 다만 실제 현황이 적힌
+ * 평문이 이 경로로 들어오면 그대로 공개되므로, 예외는 **내용까지 확인**한다. */
+export function decoyProblem(text) {
+  const source = String(text ?? "");
+  if (!source) return "내용을 읽지 못했습니다";
+  let data;
+  try {
+    data = JSON.parse(source);
+  } catch {
+    return "JSON 이 아닙니다";
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "객체가 아닙니다";
+  if (data.private !== true) return "private: true 표지가 없습니다";
+  const leaked = Object.keys(data).filter((key) => DECOY_KEYS.includes(key));
+  if (leaked.length) return `현황 필드가 들어 있습니다(${leaked.join(", ")})`;
+  if (Buffer.byteLength(source, "utf8") > DECOY_MAX_BYTES) return `가짜 표지로는 너무 큽니다(${Buffer.byteLength(source, "utf8")}B)`;
+  return "";
+}
+
+/* 트리 경로 목록 → 차단 사유 목록. `read` 는 예외 파일의 내용을 주는 함수(테스트는 가짜). */
+export function validateTrackedTree({ paths, read } = {}) {
+  const errors = [];
+  for (const path of paths || []) {
+    const verdict = classifyPath(path);
+    if (verdict.allowed) continue;
+    if (!LEGACY_TRACKED.has(path)) {
+      errors.push(`${path} — ${verdict.reason}`);
+      continue;
+    }
+    const text = typeof read === "function" ? read(path) : null;
+    const problem = decoyProblem(text);
+    if (problem) errors.push(`${path} — ${problem}`);
+  }
+  return errors;
+}
+
 function runGit(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
@@ -108,12 +158,33 @@ function main() {
   const violations = validatePaths(paths);
   const secrets = findSecretPatterns(diff);
   const budgetErrors = validateDiffBudget(numstat);
+  /* Round 80 — diff 밖의 구멍(직접 push 의 여러 커밋·지난 라운드)을 전체 트리로 막는다. */
+  let tracked = [];
+  try {
+    tracked = runGit(["ls-tree", "-r", "--name-only", "HEAD"]).split("\n").filter(Boolean);
+  } catch (error) {
+    console.error("전체 트리 검사를 시작할 수 없습니다. 기준 브랜치와 전체 Git 이력을 확인하세요.");
+    console.error(error.stderr?.toString() || error.message);
+    process.exit(2);
+  }
+  const treeErrors = validateTrackedTree({
+    paths: tracked,
+    read: (path) => {
+      try {
+        return execFileSync("git", ["show", `HEAD:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      } catch {
+        return null;
+      }
+    }
+  });
   /* Round 79 — 캐시 버전은 `version.json` 파생 값과 7곳이 모두 같아야 한다. 이 단계는 CI 의
      "변경 검사" 단계가 모든 PR 에서 돌리므로, 버전을 올리지 않은 채 런타임 파일을 고친 PR 이
      화면·서비스워커의 옛 캐시로 배포되는 일을 머지 전에 막는다. */
   const cacheCheck = checkRepoCacheVersionSync();
-  const cacheErrors = cacheCheck.ok ? [] : cacheCheck.errors;  if (violations.length || secrets.length || budgetErrors.length || cacheErrors.length) {
+  const cacheErrors = cacheCheck.ok ? [] : cacheCheck.errors;
+  if (violations.length || secrets.length || budgetErrors.length || cacheErrors.length || treeErrors.length) {
     for (const item of violations) console.error(`차단: ${item.path} — ${item.reason}`);
+    for (const error of treeErrors) console.error(`차단: 추적 트리 — ${error}`);
     for (const name of secrets) console.error(`차단: 변경 diff에서 민감 토큰 패턴 감지 (${name})`);
     for (const error of budgetErrors) console.error(`차단: ${error}`);
     for (const error of cacheErrors) console.error(`차단: 캐시 버전 — ${error}`);
@@ -121,6 +192,6 @@ function main() {
     process.exit(1);
   }
   const cacheLabel = cacheCheck.version ? ` gc${cacheCheck.version.gc}/sw v${cacheCheck.version.sw}` : "";
-  console.log(`변경 파일 ${paths.length}개: 허용 목록·기본 시크릿 패턴·캐시 버전(${cacheLabel.trim()}) 검사 통과`);
+  console.log(`변경 파일 ${paths.length}개·추적 파일 ${tracked.length}개: 허용 목록·기본 시크릿 패턴·캐시 버전(${cacheLabel.trim()}) 검사 통과`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

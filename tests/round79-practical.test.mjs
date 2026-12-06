@@ -60,29 +60,34 @@ test("실제 파일에서 읽은 값이 화면·서비스워커 헬퍼와 같다
 });
 
 test("한 곳만 옛 값이어도 파일 이름과 기대 값을 말하며 실패한다", () => {
-  const stale = { ...files, "sw.js": files["sw.js"].replace(/gc\d+/g, "20261207gc151".slice(8)) };
+  /* Round 80 — 기대 값을 소스에 박아 두면 버전을 올릴 때마다 이 테스트가 깨진다(검사기는
+   * 제대로 동작하는데 라운드만 진행해도 빨간불). 기대 값은 지금 `version.json` 에서 파생한다. */
+  const expected = `${record.stamp}gc${record.gc}`;
+  const older = `${record.stamp}gc${record.gc - 1}`;
+  const stale = { ...files, "sw.js": files["sw.js"].replace(/gc\d+/g, older.slice(8)) };
   const result = checkCacheVersion({ record, files: stale });
   assert.equal(result.ok, false);
-  assert.ok(result.errors.some((line) => line.startsWith("sw.js") && line.includes("20261207gc152")), result.errors.join("\n"));
+  assert.ok(result.errors.some((line) => line.startsWith("sw.js") && line.includes(expected)), result.errors.join("\n"));
   /* index.html 만 옛 값이어도 잡힌다 — 화면이 옛 스크립트를 가리키는 쪽이 더 조용한 실패다. */
-  const html = { ...files, "index.html": files["index.html"].replace(/gc\d+/g, "gc151") };
+  const html = { ...files, "index.html": files["index.html"].replace(/gc\d+/g, `gc${record.gc - 1}`) };
   const htmlResult = checkCacheVersion({ record, files: html });
   assert.equal(htmlResult.ok, false);
   assert.ok(htmlResult.errors.some((line) => line.startsWith("index.html")), htmlResult.errors.join("\n"));
 });
 
 test("캐시 이름만 어긋나도 잡힌다 — 서비스워커가 옛 캐시를 쥐는 경우", () => {
-  const brothers = { ...files, "sw.js": files["sw.js"].replace(/CACHE_PREFIX \+ "v\d+"/, 'CACHE_PREFIX + "v251"') };
+  const older = `v${record.gc + 99}`;
+  const brothers = { ...files, "sw.js": files["sw.js"].replace(/CACHE_PREFIX \+ "v\d+"/, `CACHE_PREFIX + "${older}"`) };
   const result = checkCacheVersion({ record, files: brothers });
   assert.equal(result.ok, false);
-  assert.ok(result.errors.some((line) => line.includes("캐시 이름 v251") && line.includes("v252")), result.errors.join("\n"));
+  assert.ok(result.errors.some((line) => line.includes(`캐시 이름 ${older}`) && line.includes(`v${record.gc + 100}`)), result.errors.join("\n"));
 });
 
 test("자리 수가 모자라거나 남아도 잡힌다", () => {
   const missing = { ...files, "index.html": files["index.html"].replace(/\?v=[0-9A-Za-z]+/, "") };
   assert.equal(checkCacheVersion({ record, files: missing }).ok, false);
   const extra = { ...files, "index.html": files["index.html"].replace(
-    '<script src="contract-generated.js?v=', '<link rel="preload" href="app.js?v=20261207gc152" /><script src="contract-generated.js?v='
+    '<script src="contract-generated.js?v=', `<link rel="preload" href="app.js?v=${record.stamp}gc${record.gc}" /><script src="contract-generated.js?v=`
   ) };
   const result = checkCacheVersion({ record, files: extra });
   assert.equal(result.ok, false);
@@ -113,14 +118,14 @@ test("다시 쓰기는 멱등 — 지금 파일에 --write 를 돌려도 글자 
 });
 
 test("--bump 은 gc를 하나 올리고 날짜를 오늘(KST)로 맞춘다", () => {
-  const next = bumpRecord({ gc: 152, stamp: "20261207" }, { now: new Date("2026-12-07T00:30:00Z") });
-  assert.deepEqual(next, { gc: 153, stamp: "20261207" });
+  const next = bumpRecord({ gc: record.gc, stamp: "20260101" }, { now: new Date("2026-12-07T00:30:00Z") });
+  assert.deepEqual(next, { gc: record.gc + 1, stamp: "20261207" });
   /* UTC 15:00 은 KST 다음 날 00:00 — 스탬프가 하루 앞선다(경계 고정). */
   assert.equal(todayStamp(new Date("2026-12-06T15:00:00Z")), "20261207");
   assert.equal(todayStamp(new Date("2026-12-06T14:59:59Z")), "20261206");
   const plan = rewriteCacheVersion({ record: next, files });
-  assert.equal(plan.version.sw, 253);
-  assert.equal(plan.version.token, "20261207gc153");
+  assert.equal(plan.version.sw, record.gc + 101);
+  assert.equal(plan.version.token, `20261207gc${record.gc + 1}`);
   assert.deepEqual(plan.changed.sort(), ["index.html", "sw.js"]);
 });
 
