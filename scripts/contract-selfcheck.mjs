@@ -907,13 +907,27 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
 
   info.app_automation_metric_limits = payload.auto_metric_max || null;
 
-  /* Round 77 — 키 이름 표기 검문(`key_name_policy`)도 계약이 정본이다. 화면 저장소의 JS 판정이
+  /* Round 77~78 — 키 이름 표기 검문(`key_name_policy`)도 계약이 정본이다. 화면 저장소의 JS 판정이
      계약 `vectors` 와 같은 답을 내는지, 답 표가 계약 표의 이름을 빠짐없이 덮는지 본다. 백엔드·볼트
-     검사기의 테스트가 같은 표를 실행하므로, 한쪽만 고치면 여기서 멈춘다. */
+     검사기의 테스트가 같은 표를 실행하므로, 한쪽만 고치면 여기서 멈춘다.
+     Round 78 — 문자 검문(`char_checks`)이 **순서대로** 있고, 공백 검문이 NBSP·전각 공백·탭을
+     실제로 잡는지, 다섯 가지 이유가 답 표에 한 번씩 나오는지까지 본다(문구만 늘리는 길을 막는다). */
   try {
     const namePolicy = createKeyNamePolicy(contract);
     const vectorResult = checkVectors(contract, namePolicy);
     info.key_name_policy = { vectors: vectorResult.total, mismatches: vectorResult.mismatches.length };
+    const policy = contract?.key_name_policy || {};
+    const checks = Array.isArray(policy.char_checks) ? policy.char_checks : [];
+    if (!checks.length) problems.push("key_name_policy.char_checks 가 비었습니다");
+    if (checks[0]?.reason !== "invisible") problems.push("key_name_policy.char_checks 의 첫 검문은 invisible 이어야 합니다");
+    const space = checks.find(item => item?.reason === "space");
+    if (!space) problems.push("key_name_policy.char_checks 에 space 검문이 없습니다");
+    else {
+      const pattern = new RegExp(space.regex, "u");
+      for (const [probe, label] of [["\u00a0", "NBSP"], ["\u3000", "전각 공백"], ["\t", "탭"]]) {
+        if (!pattern.test(probe)) problems.push(`key_name_policy.char_checks(space) 가 ${label} 을 잡지 못합니다`);
+      }
+    }
     for (const mismatch of vectorResult.mismatches.slice(0, 6)) {
       problems.push(`key_name_policy vector 불일치: ${JSON.stringify(mismatch)}`);
     }
@@ -922,12 +936,22 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       .map(vector => vector.key));
     const missing = [...timeTableNames(contract)].filter(name => !covered.has(name)).sort();
     if (missing.length) problems.push(`key_name_policy.vectors 에 계약 표의 이름이 빠졌습니다: ${missing.join(", ")}`);
+    const reasonsSeen = new Set((contract?.key_name_policy?.vectors || [])
+      .map(vector => vector.reason).filter(reason => typeof reason === "string" && reason));
+    const uncovered = ["invisible", "space", "non_ascii", "separator", "compacted"]
+      .map(name => policy.reasons?.[name]).filter(label => label && !reasonsSeen.has(label));
+    if (uncovered.length) problems.push(`key_name_policy.vectors 가 이유를 한 번도 내지 않습니다: ${uncovered.join(", ")}`);
     /* 사람이 읽는 실례는 코드가 아니라 계약이 정한다 — 정책 객체가 그 답을 내는지 한 번 더 본다. */
     for (const [key, expected] of [["updated-at", namePolicy.reasons.separator],
                                    ["updatedat", namePolicy.reasons.compacted],
+                                   ["updated\u00a0_at", namePolicy.reasons.space],
+                                   ["updated\u3000at", namePolicy.reasons.space],
                                    ["updated_at", ""], ["updatedAt", ""], ["note", ""]]) {
       const actual = namePolicy.disguiseReason(key);
-      if (actual !== expected) problems.push(`key_name_policy 판정이 다릅니다: ${key} → ${JSON.stringify(actual)}`);
+      if (actual !== expected) problems.push(`key_name_policy 판정이 다릅니다: ${JSON.stringify(key)} → ${JSON.stringify(actual)}`);
+    }
+    for (const key of ["updated\u00a0_at", "updated_at\u00a0", "updated\u3000at"]) {
+      if (namePolicy.isUpdateCandidate(key)) problems.push(`key_name_policy 가 공백 흔들림 이름을 갱신 후보로 채택합니다: ${JSON.stringify(key)}`);
     }
   } catch (error) {
     problems.push(`key_name_policy 검사를 실행하지 못했습니다: ${error.message}`);

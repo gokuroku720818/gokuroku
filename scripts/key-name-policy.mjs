@@ -1,11 +1,16 @@
 #!/usr/bin/env node
-/* 쌀먹 키 이름 표기 검문 — **계약이 정본**(Round 77).
+/* 쌀먹 키 이름 표기 검문 — **계약이 정본**(Round 77~78).
  *
  * 계약 `key_name_policy` 는 "사람 눈에는 `updated_at` 으로 읽히지만 바이트가 다른 이름"을 판정하는
- * 재료(ASCII 상한·보이지 않는 문자 정규식·구분자·반복 접기·붙여쓰기 비교·이유 문구)와 **답 표**
+ * 재료(문자 검문 표 `char_checks`·ASCII 상한·구분자·반복 접기·붙여쓰기 비교·이유 문구)와 **답 표**
  * (`vectors`)를 담는다. 볼트 검사기(`tools/check_state_files.py`)와 백엔드(`office_ssalmeok.py`)는
  * 그 표에서 파생해 판정하고, 화면 저장소인 이 저장소도 같은 표로 **같은 답**을 내야 한다 — 한쪽만
  * 늘리면 `updated-at` 이 어느 화면에서는 시각 필드, 다른 화면에서는 모르는 키가 된다.
+ *
+ * Round 78 — 문자 분류를 코드 분기로 늘어놓지 않고 계약 `char_checks` 를 **순서대로** 도는 루프로
+ * 읽는다(보이지 않는 문자 → 비-ASCII 공백 → 그 밖의 비-ASCII). 정규화는 문자열 `trim()` 을 쓰지
+ * 않는다 — JS `trim()` 은 NBSP·전각 공백까지 지워, 끝에 그런 글자가 붙은 이름을 정상 이름으로
+ * 오인한다(Python `str.strip()` 과 같은 함정). 공백은 분류가 맡고 정규화는 밑줄로 접는다.
  *
  * 사용:
  *   import { loadPolicy, createKeyNamePolicy } from "./key-name-policy.mjs";
@@ -42,12 +47,16 @@ export function createKeyNamePolicy(contract) {
   const policy = contract?.key_name_policy;
   if (!policy || typeof policy !== "object") throw new Error("계약에 key_name_policy 가 없습니다");
   const reasons = policy.reasons || {};
-  for (const name of ["invisible", "non_ascii", "separator", "compacted"]) {
+  for (const name of ["invisible", "space", "non_ascii", "separator", "compacted"]) {
     if (typeof reasons[name] !== "string" || !reasons[name]) throw new Error(`key_name_policy.reasons.${name} 이 없습니다`);
   }
   const asciiMax = Number(policy.ascii_max_codepoint);
   const separators = Array.isArray(policy.separators) ? policy.separators.slice() : [];
-  const invisible = new RegExp(String(policy.invisible_regex || ""), "u");
+  /* 문자 검문 — 계약 표를 순서대로. `u` 플래그로 코드포인트 단위로 읽는다. */
+  const charChecks = (Array.isArray(policy.char_checks) ? policy.char_checks : [])
+    .filter(item => item && typeof item.reason === "string" && typeof item.regex === "string")
+    .map(item => ({ reason: item.reason, pattern: new RegExp(item.regex, "u") }));
+  const spaceRule = charChecks.find(item => item.reason === "space") || null;
   const collapse = policy.collapse_repeats !== false;
   const compactMatch = policy.compact_match !== false;
   const table = contract?.state_time_keys || {};
@@ -68,13 +77,15 @@ export function createKeyNamePolicy(contract) {
   }
 
   function normalize(name) {
-    const text = String(name == null ? "" : name).trim();
+    /* `trim()` 하지 않는다 — 공백도 '같은 자리로 모으는' 대상이라 아래에서 밑줄로 접는다. */
+    const text = String(name == null ? "" : name);
     if (!text) return "";
-    return stripSeparators(text.replace(CAMEL, "_$1").toLowerCase());
+    const folded = spaceRule ? text.replace(spaceRule.pattern, "_") : text;
+    return stripSeparators(folded.replace(CAMEL, "_$1").toLowerCase());
   }
 
   function cleanName(name, normalized) {
-    const text = String(name == null ? "" : name).trim();
+    const text = String(name == null ? "" : name);
     if (!text) return false;
     return text.replace(CAMEL, "_$1").toLowerCase() === normalized;
   }
@@ -89,7 +100,12 @@ export function createKeyNamePolicy(contract) {
   function disguiseReason(name) {
     const text = String(name == null ? "" : name);
     if (!text) return "";
-    if (invisible.test(text)) return reasons.invisible;
+    for (const rule of charChecks) {
+      if (rule.pattern.test(text)) {
+        const label = reasons[rule.reason];
+        if (label) return label;
+      }
+    }
     for (const char of text) {
       if (char.codePointAt(0) > asciiMax) return reasons.non_ascii;
     }
