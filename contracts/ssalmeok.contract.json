@@ -1,6 +1,6 @@
 {
   "name": "ssalmeok",
-  "version": 4,
+  "version": 5,
   "updated": "2026-12-06",
   "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49).",
   "summary_keys": [
@@ -95,7 +95,15 @@
       "budget_skips"
     ],
     "decimals": 1,
-    "note": "정기 자동화의 **마지막 실행 회차** 숫자. 화면(`gokuroku` app.js)·백엔드(`office_api`)·스냅샷(`snapshot.py`)·볼트 검사기(`check_state_files.py`) 네 곳이 이 상한 하나를 쓴다. attempts·budget_skips 는 0 이상 1000 이하의 정수, elapsed_seconds 는 0 이상 86400 이하(초, 소수 첫째 자리까지)다. bool·문자열·NaN·Infinity·음수·상한 초과는 버린다 — 화면이 `시도 3 · 건너뜀 0 · 41.6초`로만 그리므로 숫자가 아닌 값은 내보내지 않는다."
+    "note": "정기 자동화의 **마지막 실행 회차** 숫자. 화면(`gokuroku` app.js)·백엔드(`office_api`)·스냅샷(`snapshot.py`)·볼트 검사기(`check_state_files.py`) 네 곳이 이 상한 하나를 쓴다. attempts·budget_skips 는 0 이상 1000 이하의 정수, elapsed_seconds 는 0 이상 86400 이하(초, 소수 첫째 자리까지)다. bool·문자열·NaN·Infinity·음수·상한 초과는 버린다 — 화면이 `시도 3 · 건너뜀 0 · 41.6초`로만 그리므로 숫자가 아닌 값은 내보내지 않는다. `labels` 는 화면이 붙이는 단위 이름이고, `suffix_keys` 는 그 이름을 값 **뒤**에 붙이는 키다(나머지는 값 앞). 화면 상수는 `scripts/contract-selfcheck.mjs` 가 이 표와 대조한다(Round 61).",
+    "labels": {
+      "attempts": "시도",
+      "budget_skips": "건너뜀",
+      "elapsed_seconds": "초"
+    },
+    "suffix_keys": [
+      "elapsed_seconds"
+    ]
   },
   "fingerprint": {
     "algo": "sha256",
@@ -117,7 +125,7 @@
       "automation_metrics"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "8768d19cc30337844a3eb9b8227073bddd743bf31d3a99546e179f2c46ed993f"
+    "value": "d5d03a953603bdaed85e8df4f26333d084ade5f17ee001b72782d92fc63727e2"
   },
   "coupang_partners": {
     "field": "coupang_partners",

@@ -34,7 +34,7 @@ test("규칙 지문은 파이썬과 같은 정규화(정렬·공백 없음)로 �
   const core = {};
   for (const key of contract.fingerprint.core_keys) core[key] = contract[key];
   assert.equal(typeof canonicalJson(core), "string");
-  assert.equal(coreDigest(contract), "8768d19cc30337844a3eb9b8227073bddd743bf31d3a99546e179f2c46ed993f");
+  assert.equal(coreDigest(contract), "d5d03a953603bdaed85e8df4f26333d084ade5f17ee001b72782d92fc63727e2");
 });
 
 test("계약을 손으로 고치면 지문이 잡는다", () => {
