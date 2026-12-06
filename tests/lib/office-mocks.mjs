@@ -74,10 +74,14 @@
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 
 import { settleRoute } from "./page-gone.mjs";
+import { OFFICE_API_ORIGIN, trackRoute } from "./route-registry.mjs";
+
+/* 오피스 origin 은 라우트 장부(`route-registry.mjs`)와 같은 값이어야 하므로 그쪽이 정본이다. */
+export { OFFICE_API_ORIGIN };
 
 export const STATUS_KDF_ITER = 150000;
 
-export const OFFICE_API_ORIGIN = "https://ai-debate-room-us.onrender.com";
+
 export const APPS_SCRIPT_ORIGIN = "https://script.google.com";
 export const GSI_ORIGIN = "https://accounts.google.com";
 export const GSI_STUB = "/* gsi stubbed */";
@@ -374,7 +378,7 @@ export async function mockOfficeRoutes(page, options = {}) {
   const kakao = [];
   const control = { calls, posts, postCalls, gets, kakao, flaky: 0, options };
 
-  await page.route(`${OFFICE_API_ORIGIN}/**`, (route) => settleRoute(route, async () => {
+  await trackRoute(page, `${OFFICE_API_ORIGIN}/**`, (route) => settleRoute(route, async () => {
     const request = route.request();
     const url = new URL(request.url());
     const pathname = url.pathname;
@@ -426,7 +430,7 @@ export async function mockOfficeRoutes(page, options = {}) {
   }));
 
   if (options.appsScript !== false) {
-    await page.route(`${APPS_SCRIPT_ORIGIN}/**`, (route) => settleRoute(route, async () => {
+    await trackRoute(page, `${APPS_SCRIPT_ORIGIN}/**`, (route) => settleRoute(route, async () => {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
@@ -498,7 +502,7 @@ export async function mockOfficeRoutes(page, options = {}) {
   }
 
   if (options.gsi !== false) {
-    await page.route(`${GSI_ORIGIN}/**`, (route) =>
+    await trackRoute(page, `${GSI_ORIGIN}/**`, (route) =>
       settleRoute(route, () => route.fulfill({
         status: 200,
         contentType: "text/javascript; charset=utf-8",

@@ -94,6 +94,30 @@ export function readAppMetricMax(source) {
   return out;
 }
 
+/** `app.js` 의 자동화 숫자 라벨 — `[["attempts","시도"], …]` (Round 61).
+ *  화면 문구(단위 이름)도 계약 `automation_metrics.labels` 가 정본이다. 모양이 낯설면 null. */
+export function readAppMetricLabels(source) {
+  const match = String(source || "").match(/var\s+AUTO_METRIC_LABELS\s*=\s*\[([\s\S]*?)\];/);
+  if (!match) return null;
+  const out = [];
+  const pairRe = /\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]/g;
+  let pair;
+  while ((pair = pairRe.exec(match[1])) !== null) out.push([pair[1], pair[2].replace(/\\(["'\\])/g, "$1")]);
+  return out.length ? out : null;
+}
+
+/** `app.js` 의 문자열 배열 상수 — `var 이름 = ["a", "b"];` (Round 61, `AUTO_METRIC_SUFFIX`). */
+export function readAppStringArray(source, name) {
+  const escaped = String(name || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = String(source || "").match(new RegExp("var\\s+" + escaped + "\\s*=\\s*\\[([\\s\\S]*?)\\];"));
+  if (!match) return null;
+  const out = [];
+  const itemRe = /"((?:[^"\\]|\\.)*)"/g;
+  let item;
+  while ((item = itemRe.exec(match[1])) !== null) out.push(item[1]);
+  return out;
+}
+
 export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   const problems = [];
   const path = join(repo, CONTRACT_REL);
@@ -253,6 +277,52 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   }
   if (!Number.isInteger(metrics.decimals) || metrics.decimals < 0 || metrics.decimals > 3) {
     problems.push(`automation_metrics.decimals 는 0~3 정수여야 합니다: ${JSON.stringify(metrics.decimals)}`);
+  }
+  /* 라벨 표 — 화면 문구도 계약이 정본이다(Round 61). `labels` 는 키마다 정확히 하나,
+     `suffix_keys` 는 값 뒤에 붙는 키(초)다. 화면 상수와 한쪽만 고치면 여기서 잡는다. */
+  const metricLabels = metrics.labels || {};
+  const suffixKeys = metrics.suffix_keys || [];
+  info.automation_metric_labels = metricLabels;
+  info.automation_metric_suffix_keys = suffixKeys;
+  if (!metricLabels || typeof metricLabels !== "object" || Array.isArray(metricLabels)) {
+    problems.push("automation_metrics.labels 가 객체가 아닙니다");
+  } else {
+    if (JSON.stringify(Object.keys(metricLabels).sort()) !== JSON.stringify([...metricKeys].sort())) {
+      problems.push(`automation_metrics.labels 키가 keys 와 다릅니다: ${Object.keys(metricLabels).join(", ")}`);
+    }
+    for (const key of metricKeys) {
+      const label = metricLabels[key];
+      if (typeof label !== "string" || !label || label !== label.trim() || label.length > 8) {
+        problems.push(`automation_metrics.labels.${key} 가 1~8자 문자열이 아닙니다: ${JSON.stringify(label)}`);
+      }
+    }
+  }
+  if (!Array.isArray(suffixKeys) || suffixKeys.some(key => !metricKeys.includes(key)) || new Set(suffixKeys).size !== suffixKeys.length) {
+    problems.push(`automation_metrics.suffix_keys 가 keys 의 중복 없는 부분집합이 아닙니다: ${JSON.stringify(suffixKeys)}`);
+  }
+  const appLabels = appSource == null ? null : readAppMetricLabels(appSource);
+  const appSuffix = appSource == null ? null : readAppStringArray(appSource, "AUTO_METRIC_SUFFIX");
+  info.app_automation_metric_labels = appLabels;
+  info.app_automation_metric_suffix_keys = appSuffix;
+  if (metricKeys.length && appSource != null) {
+    if (!appLabels) {
+      problems.push("app.js 에서 AUTO_METRIC_LABELS 를 찾지 못했습니다 — 화면 라벨을 계약과 대조할 수 없습니다");
+    } else {
+      const appKeys = appLabels.map(pair => pair[0]);
+      if (JSON.stringify(appKeys) !== JSON.stringify(metricKeys)) {
+        problems.push(`app.js AUTO_METRIC_LABELS 키 순서가 계약과 다릅니다: ${appKeys.join(", ")}`);
+      }
+      for (const [key, label] of appLabels) {
+        if (metricLabels[key] !== label) {
+          problems.push(`app.js AUTO_METRIC_LABELS.${key}(${JSON.stringify(label)}) 가 계약 labels(${JSON.stringify(metricLabels[key])}) 와 다릅니다`);
+        }
+      }
+    }
+    if (!appSuffix) {
+      problems.push("app.js 에서 AUTO_METRIC_SUFFIX 를 찾지 못했습니다 — 라벨 위치를 계약과 대조할 수 없습니다");
+    } else if (JSON.stringify([...appSuffix].sort()) !== JSON.stringify([...suffixKeys].sort())) {
+      problems.push(`app.js AUTO_METRIC_SUFFIX(${appSuffix.join(", ")}) 가 계약 suffix_keys(${suffixKeys.join(", ")}) 와 다릅니다`);
+    }
   }
   const appMetrics = appSource == null ? null : readAppMetricMax(appSource);
   info.app_automation_metric_limits = appMetrics;

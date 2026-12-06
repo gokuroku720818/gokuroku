@@ -6175,6 +6175,8 @@
      대조한다(한쪽만 고치면 테스트가 잡는다). */
   var AUTO_METRIC_MAX = { attempts: 1000, budget_skips: 1000, elapsed_seconds: 86400 };
   var AUTO_METRIC_LABELS = [["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]];
+  /* 라벨을 값 **뒤**에 붙이는 키 — 초는 `41.6초`, 나머지는 `시도 3`. 계약 `suffix_keys` 와 같다. */
+  var AUTO_METRIC_SUFFIX = ["elapsed_seconds"];
   function autoMetricsText(m) {
     if (!m || typeof m !== "object" || Array.isArray(m)) return "";
     var parts = [];
@@ -6182,7 +6184,7 @@
       var key = pair[0];
       var n = m[key];
       if (typeof n !== "number" || !isFinite(n) || n < 0 || n > AUTO_METRIC_MAX[key]) return;
-      if (key === "elapsed_seconds") parts.push((Math.round(n * 10) / 10) + "초");
+      if (AUTO_METRIC_SUFFIX.indexOf(key) !== -1) parts.push((Math.round(n * 10) / 10) + pair[1]);
       else parts.push(pair[1] + " " + Math.floor(n));
     });
     return parts.join(" · ");
