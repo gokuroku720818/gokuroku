@@ -1,6 +1,6 @@
 {
   "name": "ssalmeok",
-  "version": 7,
+  "version": 8,
   "updated": "2026-12-06",
   "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49).",
   "summary_keys": [
@@ -135,7 +135,14 @@
         "split_failed"
       ]
     },
-    "note": "`/health` 의 배포 상태 필드. 화면은 이 목록 밖의 값을 그리지 않고, `alerts` 정책에 따라 `degraded` 로 들어갈 때·정상으로 돌아올 때만 알린다. `reason` 은 사람이 읽는 문장이 아니라 짧은 코드다 — 로그·진단 문구가 바뀌어도 화면·테스트가 흔들리지 않게 코드와 문장을 나눈다(Round 62~63).",
+    "note": "`/health` 의 배포 상태 필드. 화면은 이 목록 밖의 값을 그리지 않고, `alerts` 정책에 따라 `degraded` 로 들어갈 때·정상으로 돌아올 때만 알린다. `reason` 은 사람이 읽는 문장이 아니라 짧은 코드다 — 로그·진단 문구가 바뀌어도 화면·테스트가 흔들리지 않게 코드와 문장을 나눈다(Round 62~63). Round 66 — 서버 관측 시각의 채택 범위(`server_at`)와 실패 이력 전용 상한(`alerts.error_history_max`)도 이 계약이 정본이다.",
+    "server_at": {
+      "field": "office_health_at",
+      "format": "iso8601",
+      "past_seconds": 3600,
+      "future_seconds": 300,
+      "note": "`/health` 가 싣는 서버 관측 시각의 채택 범위(Round 66). 화면은 지금-`past_seconds` 보다 이르거나 지금+`future_seconds` 보다 늦은 시각(서버 시계 오류·시간대 혼동·테스트 목)을 믿지 않고 클라이언트 시각으로 물러난다. 값의 사본을 화면 코드에 두지 않고 이 계약만 읽는다."
+    },
     "alerts": {
       "notify_states": [
         "degraded"
@@ -147,7 +154,8 @@
         "empty_window"
       ],
       "history_max": 5,
-      "note": "상태 변화 알림 정책. 화면은 `notify_states` 로 **새로 들어갈 때**와, 알림 대상 상태에서 `recover_states` 로 돌아올 때 한 번 알린다 — 같은 상태가 이어지는 동안에는 반복하지 않는다. `quiet_states` 는 장애가 아니므로 알리지 않는다(`empty_window` 는 창 안 표식이 원래 0개인 정상 상태다). 사유가 바뀐 것도 새 관측으로 보고, 이력은 상태나 사유가 바뀐 관측만 `history_max` 개까지 남긴다(Round 63)."
+      "error_history_max": 3,
+      "note": "상태 변화 알림 정책. 화면은 `notify_states` 로 **새로 들어갈 때**와, 알림 대상 상태에서 `recover_states` 로 돌아올 때 한 번 알린다 — 같은 상태가 이어지는 동안에는 반복하지 않는다. `quiet_states` 는 장애가 아니므로 알리지 않는다(`empty_window` 는 창 안 표식이 원래 0개인 정상 상태다). 사유가 바뀐 것도 새 관측으로 본다. 이력은 상태나 사유가 바뀐 **정상 관측**을 `history_max` 개, 클라이언트가 본 **실패 관측**을 `error_history_max` 개까지 따로 남긴다(Round 66) — 한 칸을 나눠 쓰면 실패가 이어질 때 정상 이력이 통째로 밀려나 마지막 정상 상태를 잃는다."
     }
   },
   "fingerprint": {
@@ -172,7 +180,7 @@
       "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "69ba5387845ca7335643f54d240d6e0c2f02827ad77b3a3edd2e060436b0e780"
+    "value": "4725c198a36b1cc3bbe84499d21ac1173f0591c14997d7985c6c3c0e63d9f986"
   },
   "coupang_partners": {
     "field": "coupang_partners",

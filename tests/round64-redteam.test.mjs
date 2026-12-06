@@ -35,10 +35,10 @@ const app = await readFile(join(REPO_ROOT, "app.js"), "utf8");
 const contractText = await readFile(join(REPO_ROOT, CONTRACT_REL), "utf8");
 
 // ── 1. 생성 모듈 무결성 ──────────────────────────────────────────────
-test("캐시 버전이 gc138/sw238 이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
-  const v = await assertCacheVersions(assert, { minGc: 138, minSw: 238, label: "round65" });
-  assert.equal(v.gc, 138);
-  assert.equal(v.swVersion, 238);
+test("캐시 버전이 gc139/sw239 이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
+  const v = await assertCacheVersions(assert, { minGc: 139, minSw: 239, label: "round65" });
+  assert.equal(v.gc, 139);
+  assert.equal(v.swVersion, 239);
   const html = v.html;
   assert.match(html, new RegExp(`contract-generated\\.js\\?v=${v.asset}`), "index.html 이 생성 모듈을 싣지 않습니다");
   assert.ok(html.indexOf("contract-generated.js") < html.indexOf("app.js?v="), "생성 모듈은 app.js 앞에 실려야 한다");
@@ -201,7 +201,7 @@ test("오염된 이력 — 미래·고대 시각, 모르는 상태·사유, 태�
   }
 });
 
-test("이력은 상한(5)을 넘지 않고 저장 순서가 아니라 시각으로 정렬된다", async () => {
+test("정상 이력은 상한(5)을 넘지 않고, 실패 이력은 별도 칸을 쓴다", async () => {
   const now = Date.now();
   const entries = [];
   for (let index = 0; index < 9; index += 1) {
@@ -221,13 +221,14 @@ test("이력은 상한(5)을 넘지 않고 저장 순서가 아니라 시각으�
     await run.page.reload({ waitUntil: "networkidle" });
     await run.page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
     const history = await run.page.evaluate(() => window.__office.healthHistory());
-    assert.ok(history.length <= 5, "이력 상한을 넘었습니다");
-    /* Round 65 — 부팅 실패(HTTP)가 한 줄 더 붙을 수 있다. 상태 관측만 골라 상한·정렬을 본다. */
+    /* Round 66 — 정상 관측 5칸·실패 관측 3칸을 따로 쓴다. 이 저장소에는 정상 관측만 있으므로
+       정상 상한(5)이 그대로 적용되고, 부팅 실패(HTTP)는 별도 칸(최대 3)에 남는다. */
     const stateful = history.filter((entry) => entry.state);
+    assert.equal(stateful.length, 5, `정상 이력 상한이 바뀌었습니다: ${JSON.stringify(history)}`);
+    assert.ok(history.filter((entry) => entry.error).length <= 3, "실패 이력 상한(3)을 넘었습니다");
     const ats = stateful.map((entry) => entry.at);
     assert.deepEqual(ats, ats.slice().sort((a, b) => a - b), "오름차순이 아닙니다");
-    const keptStates = 5 - (history.length - stateful.length);
-    assert.deepEqual(ats, entries.slice(-keptStates).map((entry) => entry.at), "가장 최근 상태 관측이 아닙니다");
+    assert.deepEqual(ats, entries.slice(-5).map((entry) => entry.at), "가장 최근 상태 관측이 아닙니다");
   } finally {
     await run.close();
   }

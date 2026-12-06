@@ -134,6 +134,17 @@ export function healthAlertsPayload(alerts = {}) {
     recover_states: Array.isArray(alerts.recover_states) ? alerts.recover_states.slice() : [],
     quiet_states: Array.isArray(alerts.quiet_states) ? alerts.quiet_states.slice() : [],
     history_max: Number(alerts.history_max) || 0,
+    error_history_max: Number(alerts.error_history_max) || 0,
+  };
+}
+
+/** 계약 `office_health.server_at` → 생성 모듈이 담는 모양(채택 범위, 순서 고정) — Round 66. */
+export function healthServerAtPayload(serverAt = {}) {
+  return {
+    field: String(serverAt.field || ""),
+    format: String(serverAt.format || ""),
+    past_seconds: Number(serverAt.past_seconds) || 0,
+    future_seconds: Number(serverAt.future_seconds) || 0,
   };
 }
 
@@ -489,6 +500,28 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   if (!Number.isInteger(alerts.history_max) || alerts.history_max < 1 || alerts.history_max > 20) {
     problems.push(`office_health.alerts.history_max 는 1~20 정수여야 합니다: ${JSON.stringify(alerts.history_max)}`);
   }
+  /* Round 66 — 실패 이력은 정상 이력과 칸을 나눠 쓴다(1~20). 정상 상한보다 클 필요는 없지만
+     작아서 실패가 밀려도 안 된다 — 최소 1개는 남긴다. */
+  if (!Number.isInteger(alerts.error_history_max) || alerts.error_history_max < 1 || alerts.error_history_max > 20) {
+    problems.push(`office_health.alerts.error_history_max 는 1~20 정수여야 합니다: ${JSON.stringify(alerts.error_history_max)}`);
+  }
+  /* Round 66 — 서버 관측 시각 채택 범위. 필드 이름·형식이 코드 모양이고, 과거·미래 창이
+     0보다 크며 하루를 넘지 않아야 한다(시계 오류를 통째로 받아들이지 않게). */
+  const serverAt = health.server_at && typeof health.server_at === "object" ? health.server_at : {};
+  info.office_health_server_at = serverAt;
+  for (const key of ["field", "format"]) {
+    if (typeof serverAt[key] !== "string" || !codeRe.test(serverAt[key])) {
+      problems.push(`office_health.server_at.${key} 가 코드 모양이 아닙니다: ${JSON.stringify(serverAt[key])}`);
+    }
+  }
+  if (serverAt.format !== "iso8601") {
+    problems.push(`office_health.server_at.format 은 iso8601 이어야 합니다: ${JSON.stringify(serverAt.format)}`);
+  }
+  for (const key of ["past_seconds", "future_seconds"]) {
+    if (!Number.isInteger(serverAt[key]) || serverAt[key] < 1 || serverAt[key] > 86400) {
+      problems.push(`office_health.server_at.${key} 는 1~86400 정수여야 합니다: ${JSON.stringify(serverAt[key])}`);
+    }
+  }
   info.app_office_health_states = payload.office_health_states || null;
   info.app_office_health_reasons = payload.office_health_reasons || null;
   if (generated.ok && payload) {
@@ -503,12 +536,16 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     if (JSON.stringify(payload.office_health_alerts) !== JSON.stringify(healthAlertsPayload(alerts))) {
       problems.push(`생성 모듈 office_health_alerts 가 계약 alerts 와 다릅니다: ${JSON.stringify(payload.office_health_alerts)}`);
     }
+    if (JSON.stringify(payload.office_health_server_at) !== JSON.stringify(healthServerAtPayload(serverAt))) {
+      problems.push(`생성 모듈 office_health_server_at 가 계약 server_at 과 다릅니다: ${JSON.stringify(payload.office_health_server_at)}`);
+    }
   }
   if (appSource != null) {
     requireGeneratedUse(appSource, problems, [
       ["OFFICE_HEALTH_STATES", /var\s+OFFICE_HEALTH_STATES\s*=\s*contractList\(\s*"office_health_states"\s*\)/],
       ["OFFICE_HEALTH_REASONS", /var\s+OFFICE_HEALTH_REASONS\s*=\s*contractList\(\s*"office_health_reasons"\s*\)/],
       ["OFFICE_HEALTH_ALERTS", /var\s+OFFICE_HEALTH_ALERTS\s*=\s*\(SSAL_CONTRACT\.office_health_alerts/],
+      ["OFFICE_HEALTH_SERVER_AT", /var\s+OFFICE_HEALTH_SERVER_AT\s*=\s*\(SSAL_CONTRACT\.office_health_server_at/],
     ]);
     if (/var\s+OFFICE_HEALTH_(?:STATES|REASONS)\s*=\s*(?:\{|\[)/.test(appSource)) {
       problems.push("app.js 에 배포 상태 어휘의 손 사본이 남아 있습니다 — 생성 모듈(contract-generated.js)만 읽어야 합니다");
