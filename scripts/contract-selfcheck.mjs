@@ -138,14 +138,62 @@ export function healthAlertsPayload(alerts = {}) {
   };
 }
 
-/** 계약 `office_health.server_at` → 생성 모듈이 담는 모양(채택 범위, 순서 고정) — Round 66. */
+/** 계약 `office_health.server_at` → 생성 모듈이 담는 모양(채택 범위·모양, 순서 고정) — Round 66~67. */
 export function healthServerAtPayload(serverAt = {}) {
   return {
     field: String(serverAt.field || ""),
     format: String(serverAt.format || ""),
+    pattern: String(serverAt.pattern || ""),
     past_seconds: Number(serverAt.past_seconds) || 0,
     future_seconds: Number(serverAt.future_seconds) || 0,
   };
+}
+
+/** 계약 `office_health.client_errors.kinds` → 생성 모듈이 담는 모양(어휘 목록) — Round 67. */
+export function healthClientErrorsPayload(clientErrors = {}) {
+  return Array.isArray(clientErrors.kinds) ? clientErrors.kinds.slice() : [];
+}
+
+/** `app.js` 문구 표 `HEALTH_TEXT.error` 의 **키**만 읽는다 — 계약 어휘와 한 벌인지 대조하려고(Round 67).
+ *  값(한국어 문구)은 화면의 몫이고, 키(shape·network·http)는 계약의 몫이다. 두 목록이 갈리면
+ *  어느 실패는 문구가 있고 어느 실패는 없는 상태가 조용히 생긴다. */
+export function readHealthTextErrorKeys(source) {
+  const text = String(source || "");
+  const table = text.match(/var\s+HEALTH_TEXT\s*=\s*\{/);
+  if (!table) return null;
+  const err = text.indexOf("error: {", table.index);
+  if (err < 0) return null;
+  let index = text.indexOf("{", err);
+  let depth = 0;
+  let token = "";
+  const keys = [];
+  for (; index < text.length; index += 1) {
+    const ch = text[index];
+    if (ch === "{") {
+      depth += 1;
+      token = "";
+      continue;
+    }
+    if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) break;
+      token = "";
+      continue;
+    }
+    if (depth !== 1) continue;
+    if (ch === ":") {
+      const key = token.trim();
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) keys.push(key);
+      token = "";
+      continue;
+    }
+    if (ch === "," || ch === "\n" || ch === " " || ch === "\t" || ch === "\r") {
+      token = "";
+      continue;
+    }
+    token += ch;
+  }
+  return keys;
 }
 
 /** `app.js` 가 생성 모듈 상수를 실제로 읽는가 — 이름과 읽기 모양을 함께 본다(Round 63). */
@@ -522,6 +570,50 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       problems.push(`office_health.server_at.${key} 는 1~86400 정수여야 합니다: ${JSON.stringify(serverAt[key])}`);
     }
   }
+  /* Round 67 — 서버 시각의 모양도 계약이 정본이다. 타임존 오프셋(`+09:00`·`Z` 등)이 **없는**
+     시각(공백 구분·날짜만·소문자 z)을 받으면 시간대를 잃은 값이 기기 시간대로 해석된다. */
+  let atRe = null;
+  try {
+    atRe = typeof serverAt.pattern === "string" && serverAt.pattern ? new RegExp(serverAt.pattern) : null;
+  } catch (error) {
+    problems.push(`office_health.server_at.pattern 이 정규식이 아닙니다: ${error.message}`);
+  }
+  if (!atRe) {
+    problems.push("office_health.server_at.pattern 이 없습니다 — 오프셋 없는 시각을 거부할 수 없습니다");
+  } else {
+    const good = Array.isArray(serverAt.examples) ? serverAt.examples : [];
+    info.office_health_server_at_examples = good;
+    if (!good.length) problems.push("office_health.server_at.examples 가 비었습니다");
+    for (const example of good) {
+      if (typeof example !== "string" || !atRe.test(example)) {
+        problems.push(`office_health.server_at.pattern 이 예시를 거부합니다: ${JSON.stringify(example)}`);
+      }
+    }
+    for (const bad of [
+      "2026-12-06 13:43:18+09:00",
+      "2026-12-06T13:43:18",
+      "2026-12-06",
+      "2026-12-06T13:43",
+      "2026-12-06T13:43:18z",
+      "2026-12-06T13:43:18+09:00 ",
+      "2026-12-06T13:43:18+0900",
+    ]) {
+      if (atRe.test(bad)) problems.push(`office_health.server_at.pattern 이 받으면 안 되는 모양을 받습니다: ${JSON.stringify(bad)}`);
+    }
+  }
+  /* Round 67 — 클라이언트 실패 어휘(`client_errors`)도 계약이 정본이다. 화면의
+     `HEALTH_ERROR_KINDS`·문구 표 키·이력 항목의 `error` 값이 모두 이 목록이어야 한다. */
+  const clientErrors = health.client_errors && typeof health.client_errors === "object" ? health.client_errors : {};
+  const errorKinds = Array.isArray(clientErrors.kinds) ? clientErrors.kinds : [];
+  info.office_health_client_errors = errorKinds;
+  if (!errorKinds.length || new Set(errorKinds).size !== errorKinds.length) {
+    problems.push("office_health.client_errors.kinds 가 비었거나 중복입니다");
+  }
+  for (const kind of errorKinds) {
+    if (typeof kind !== "string" || !codeRe.test(kind)) {
+      problems.push(`office_health.client_errors.kinds 항목이 코드 모양이 아닙니다: ${JSON.stringify(kind)}`);
+    }
+  }
   info.app_office_health_states = payload.office_health_states || null;
   info.app_office_health_reasons = payload.office_health_reasons || null;
   if (generated.ok && payload) {
@@ -539,6 +631,9 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     if (JSON.stringify(payload.office_health_server_at) !== JSON.stringify(healthServerAtPayload(serverAt))) {
       problems.push(`생성 모듈 office_health_server_at 가 계약 server_at 과 다릅니다: ${JSON.stringify(payload.office_health_server_at)}`);
     }
+    if (JSON.stringify(payload.office_health_client_errors) !== JSON.stringify(healthClientErrorsPayload(clientErrors))) {
+      problems.push(`생성 모듈 office_health_client_errors 가 계약 client_errors.kinds 와 다릅니다: ${JSON.stringify(payload.office_health_client_errors)}`);
+    }
   }
   if (appSource != null) {
     requireGeneratedUse(appSource, problems, [
@@ -546,9 +641,28 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       ["OFFICE_HEALTH_REASONS", /var\s+OFFICE_HEALTH_REASONS\s*=\s*contractList\(\s*"office_health_reasons"\s*\)/],
       ["OFFICE_HEALTH_ALERTS", /var\s+OFFICE_HEALTH_ALERTS\s*=\s*\(SSAL_CONTRACT\.office_health_alerts/],
       ["OFFICE_HEALTH_SERVER_AT", /var\s+OFFICE_HEALTH_SERVER_AT\s*=\s*\(SSAL_CONTRACT\.office_health_server_at/],
+      ["HEALTH_ERROR_KINDS", /var\s+HEALTH_ERROR_KINDS\s*=\s*contractList\(\s*"office_health_client_errors"\s*\)/],
     ]);
     if (/var\s+OFFICE_HEALTH_(?:STATES|REASONS)\s*=\s*(?:\{|\[)/.test(appSource)) {
       problems.push("app.js 에 배포 상태 어휘의 손 사본이 남아 있습니다 — 생성 모듈(contract-generated.js)만 읽어야 합니다");
+    }
+    if (/var\s+HEALTH_ERROR_KINDS\s*=\s*\[/.test(appSource)) {
+      problems.push("app.js 에 클라이언트 실패 어휘의 손 사본이 남아 있습니다 — 계약 생성 값을 읽어야 합니다");
+    }
+    const labelKeys = readHealthTextErrorKeys(appSource);
+    info.app_health_error_label_keys = labelKeys;
+    if (!labelKeys) {
+      problems.push("app.js 에서 HEALTH_TEXT.error 문구 표를 찾지 못했습니다");
+    } else if (JSON.stringify([...labelKeys].sort()) !== JSON.stringify([...errorKinds].sort())) {
+      problems.push(`app.js HEALTH_TEXT.error 키(${labelKeys.join(", ")}) 가 계약 client_errors.kinds(${errorKinds.join(", ")}) 와 다릅니다`);
+    }
+    /* 이력 검문의 미래 허용치는 계약 `future_seconds` 하나를 쓴다 — 화면에 5분 사본이 남으면
+       한쪽만 바뀌어 방금 채택한 서버 시각이 이력에서 잘린다(Round 67). */
+    if (!/var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*HEALTH_SERVER_AT_FUTURE_MS\s*;/.test(appSource)) {
+      problems.push("app.js HEALTH_HISTORY_SKEW_MS 가 계약 future_seconds(HEALTH_SERVER_AT_FUTURE_MS) 를 쓰지 않습니다");
+    }
+    if (/var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*[0-9]/.test(appSource)) {
+      problems.push("app.js HEALTH_HISTORY_SKEW_MS 에 숫자 사본이 남아 있습니다 — 계약 future_seconds 하나만 쓰세요");
     }
   }
 
