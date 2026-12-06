@@ -29,6 +29,10 @@ import { dirname, resolve } from "node:path";
 
 export const SW_OFFSET = 100;
 export const VERSION_FILE = "version.json";
+/* Round 80 — gc 의 아래·위 경계. 아래는 **되돌리기 금지**(배포된 화면보다 낮은 번호로 내리면
+ * 새 캐시 이름이 옛 것과 겹쳐 클라이언트가 옛 자산을 새 것처럼 쥔다), 위는 자리수 이상값. */
+export const MIN_GC = 152;
+export const MAX_GC = 99999;
 /* 파생 값이 들어가는 파일과 그 안의 `?v=` 자리 수 — 파일이 늘면 여기만 고친다. */
 export const VERSIONED_FILES = { "index.html": 3, "sw.js": 3 };
 /* 각 파일이 반드시 같은 버전으로 가리켜야 하는 자산 — 화면 태그·서비스워커 캐시 목록. */
@@ -39,16 +43,61 @@ export const VERSIONED_ASSETS = {
 const TOKEN_RE = /\?v=([0-9A-Za-z]+)/g;
 const GC_ANY_RE = /gc(\d+)/g;
 const SW_CACHE_RE = /CACHE_PREFIX\s*\+\s*"v(\d+)"/;
-const SW_CACHE_WRITE_RE = /(CACHE_PREFIX\s*\+\s*")v\d+(")/;
+const SW_CACHE_ANY_RE = /CACHE_PREFIX\s*\+\s*"v\d+"/g;
+const SW_CACHE_WRITE_RE = /(CACHE_PREFIX\s*\+\s*")v\d+(")/g;
+
+const escapeRe = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/* Round 80 — 자산 이름이 **실제 참조 자리**에서 그 토큰을 달았는가.
+ * 예전 검사는 `text.includes("app.js?v=토큰")` 였다. 그래서 `<script src="app.js">` 에서 쿼리를
+ * 떼고 주석·다른 태그에 `app.js?v=토큰` 을 적어 두면 자리 수(3)와 문자열이 모두 맞아 통과했다 —
+ * 화면은 버전 없는 app.js 를 받고 서비스워커는 옛 파일을 캐시에 쥐는, 가장 조용한 실패다.
+ * 이제 토큰은 **그 자산을 싣는 태그**에만 인정한다: `.css` 는 `<link>`, `.js` 는 `<script>`,
+ * 서비스워커는 미리 캐시 목록의 한 줄(배열 원소). */
+const TAG_FOR = (asset) => (/\.css$/i.test(asset) ? "link" : "script");
+const ASSET_REF = {
+  "index.html": (asset, token) =>
+    new RegExp(`<${TAG_FOR(asset)}\\b[^>]*?(?:src|href)\\s*=\\s*["'](?:\\./)?${escapeRe(asset)}\\?v=${escapeRe(token)}["']`, "i"),
+  "sw.js": (asset, token) =>
+    new RegExp(`^[ \\t]*["']\\./${escapeRe(asset)}\\?v=${escapeRe(token)}["'],?[ \\t]*$`, "m")
+};
+const assetRefCount = (text, asset) => [...text.matchAll(new RegExp(`${escapeRe(asset)}\\?v=[0-9A-Za-z]+`, "g"))].length;
+export const assetRefPattern = (file, asset, token) => ASSET_REF[file](asset, token);
+
+/* Round 80 — 주석을 걷어 낸 "보이는 본문". 토큰·참조를 세는 일은 주석을 빼고 해야 한다:
+ * `<!-- <script src="app.js?v=토큰"> -->` 한 줄과 실제 태그 한 줄이 바이트만 다를 뿐 같은
+ * 문자열이어서, 주석을 포함해 검사하면 화면이 싣지 않는 참조를 "있다" 로 센다. */
+export function visibleText(file, text) {
+  const source = String(text || "");
+  if (file === "index.html") return source.replace(/<!--[\s\S]*?-->/g, "");
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^[ \t]*\/\/.*$/gm, "");
+}
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /* version.json 한 벌 → 파생 값. 잘못된 값은 던진다(검사기가 그 문장을 그대로 보여 준다). */
 export function deriveVersion(record) {
-  const gc = Number(record && record.gc);
-  if (!Number.isInteger(gc) || gc < 100) throw new Error(`version.json 의 gc 는 100 이상 정수여야 합니다: ${JSON.stringify(record && record.gc)}`);
-  const stamp = String(record && record.stamp ? record.stamp : "");
-  if (!/^\d{8}$/.test(stamp)) throw new Error(`version.json 의 stamp 는 YYYYMMDD 8자리여야 합니다: ${JSON.stringify(record && record.stamp)}`);
+  /* Round 80 — 타입을 좁힌다. 예전에는 `Number(record.gc)` 라서 문자열 `"152"`·`"0152"`·
+   * `" 152"`·`"0x98"` 이 모두 152 로 읽혀 **형식이 깨진 기준 값**이 조용히 통과했다(사람이
+   * version.json 을 손으로 고치다 만 상태를 검사기가 못 본다). 숫자 정수만 받는다. */
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error(`version.json 은 객체여야 합니다: ${JSON.stringify(record)}`);
+  }
+  const keys = Object.keys(record).sort();
+  if (keys.join(",") !== "gc,stamp") {
+    throw new Error(`version.json 의 키는 gc·stamp 둘뿐이어야 합니다: ${keys.join(", ") || "없음"}`);
+  }
+  const gc = record.gc;
+  if (typeof gc !== "number" || !Number.isInteger(gc)) {
+    throw new Error(`version.json 의 gc 는 정수 숫자여야 합니다: ${JSON.stringify(gc)} (문자열·소수·음수 불가)`);
+  }
+  if (gc < MIN_GC) throw new Error(`version.json 의 gc 는 ${MIN_GC} 이상이어야 합니다 — 배포본보다 낮추지 않습니다: ${gc}`);
+  if (gc > MAX_GC) throw new Error(`version.json 의 gc 가 자리수를 넘었습니다(<= ${MAX_GC}): ${gc}`);
+  const stamp = record.stamp;
+  if (typeof stamp !== "string" || !/^\d{8}$/.test(stamp)) {
+    throw new Error(`version.json 의 stamp 는 YYYYMMDD 8자리 문자열이어야 합니다: ${JSON.stringify(stamp)}`);
+  }
   const sw = gc + SW_OFFSET;
   const token = `${stamp}gc${gc}`;
   return { gc, stamp, sw, token, cache: `v${sw}` };
@@ -69,18 +118,23 @@ export function checkCacheVersion({ record, files }) {
       errors.push(`${name} 본문이 없습니다`);
       continue;
     }
-    const tokens = [...text.matchAll(TOKEN_RE)].map((match) => match[1]);
-    if (tokens.length !== places) {
-      errors.push(`${name} 의 ?v= 가 ${tokens.length}곳입니다 — ${places}곳이어야 합니다`);
+    const visible = visibleText(name, text);
+    const visibleTokens = [...visible.matchAll(TOKEN_RE)].map((match) => match[1]);
+    if (visibleTokens.length !== places) {
+      errors.push(`${name} 의 ?v= 가 ${visibleTokens.length}곳입니다 — ${places}곳이어야 합니다(주석 제외)`);
     }
-    for (const token of new Set(tokens)) {
+    for (const token of new Set(visibleTokens)) {
       if (token !== version.token) {
         errors.push(`${name}: ?v=${token} — 기대 ?v=${version.token} (node scripts/cache-version.mjs --write)`);
       }
     }
     for (const asset of VERSIONED_ASSETS[name]) {
-      if (!text.includes(`${asset}?v=${version.token}`)) {
-        errors.push(`${name}: ${asset} 가 ?v=${version.token} 로 캐시되지 않습니다`);
+      /* 자산마다 참조는 정확히 한 번, 그리고 그 참조 자리에서 토큰을 달아야 한다. */
+      const refs = assetRefCount(visible, asset);
+      if (refs !== 1) {
+        errors.push(`${name}: ${asset} 참조가 ${refs}곳입니다 — 1곳이어야 합니다`);
+      } else if (!assetRefPattern(name, asset, version.token).test(visible)) {
+        errors.push(`${name}: ${asset} 가 참조 자리(태그 속성·캐시 목록 원소)에서 ?v=${version.token} 를 달지 않았습니다 — 주석·다른 문자열의 같은 글자는 캐시를 갱신하지 못합니다`);
       }
     }
     /* `?v=` 밖에 남은 gc 번호(주석·손 사본)도 같은 값이어야 한다 — 반쯤 올린 상태를 잡는다. */
@@ -91,11 +145,17 @@ export function checkCacheVersion({ record, files }) {
     }
   }
   const sw = files && typeof files["sw.js"] === "string" ? files["sw.js"] : "";
-  const cache = sw.match(SW_CACHE_RE);
+  const swVisible = visibleText("sw.js", sw);
+  const cache = swVisible.match(SW_CACHE_RE);
+  /* 캐시 이름은 **한 곳**에서만 만든다 — 두 번째 이름(장식·죽은 상수)이 있으면 어느 것이 실제
+   * 캐시인지 검사기가 알 수 없고, 첫 번째만 맞춘 채 두 번째가 옛 번호로 남을 수 있다. */
+  const cacheNames = [...swVisible.matchAll(SW_CACHE_ANY_RE)].map((match) => match[0]);
   if (!cache) {
     errors.push(`sw.js: CACHE_PREFIX + "v…" 캐시 이름을 찾지 못했습니다`);
   } else if (cache[1] !== String(version.sw)) {
     errors.push(`sw.js: 캐시 이름 v${cache[1]} — 기대 v${version.sw} (gc+${SW_OFFSET})`);
+  } else if (cacheNames.length !== 1) {
+    errors.push(`sw.js: CACHE_PREFIX + "v…" 가 ${cacheNames.length}곳입니다 — 캐시 이름은 1곳이어야 합니다`);
   }
   return { ok: errors.length === 0, errors, version };
 }
@@ -123,7 +183,15 @@ export function todayStamp(now = new Date()) {
 /* 다음 기준 값 — `--bump`. gc 는 올리고 stamp 는 오늘로 맞춘다. */
 export function bumpRecord(record, { step = 1, now = new Date() } = {}) {
   const current = deriveVersion(record);
-  return { gc: current.gc + Math.max(1, Number(step) || 1), stamp: todayStamp(now) };
+  /* Round 80 — `--step 2.5`·`--step -1`·`--step abc` 는 조용히 1 이 되거나(예전: `|| 1`)
+   * 소수 gc 를 만들어 파생 단계에서 터졌다(스택 트레이스로 종료 2). 올리는 폭은 1 이상 정수만 받는다. */
+  const width = Number(step);
+  if (!Number.isInteger(width) || width < 1) {
+    throw new Error(`--step 은 1 이상 정수여야 합니다: ${JSON.stringify(step)}`);
+  }
+  const next = current.gc + width;
+  if (next > MAX_GC) throw new Error(`--step 이 너무 큽니다 — gc 는 ${MAX_GC} 를 넘을 수 없습니다: ${next}`);
+  return { gc: next, stamp: todayStamp(now) };
 }
 
 export async function readVersionFile(root = REPO_ROOT) {
@@ -195,8 +263,14 @@ async function main(argv) {
   }
   if (flag("--bump")) {
     const stepIndex = argv.indexOf("--step");
-    const step = stepIndex >= 0 ? Number(argv[stepIndex + 1]) : 1;
-    const next = bumpRecord(record, { step });
+    const step = stepIndex >= 0 ? argv[stepIndex + 1] : 1;
+    let next;
+    try {
+      next = bumpRecord(record, { step });
+    } catch (error) {
+      console.error(error.message);
+      return 2;
+    }
     const plan = rewriteCacheVersion({ record: next, files });
     if (flag("--dry-run")) {
       console.log(`다음 버전: gc${next.gc} / sw v${plan.version.sw} / ${plan.version.token} — 바뀔 파일 ${plan.changed.join(", ") || "없음"}`);
