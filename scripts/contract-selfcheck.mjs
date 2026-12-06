@@ -20,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { checkGenerated, parseModule, MODULE_REL } from "./gen-contract-module.mjs";
+import { createKeyNamePolicy, checkVectors, timeTableNames } from "./key-name-policy.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "..");
@@ -905,6 +906,32 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
   }
 
   info.app_automation_metric_limits = payload.auto_metric_max || null;
+
+  /* Round 77 — 키 이름 표기 검문(`key_name_policy`)도 계약이 정본이다. 화면 저장소의 JS 판정이
+     계약 `vectors` 와 같은 답을 내는지, 답 표가 계약 표의 이름을 빠짐없이 덮는지 본다. 백엔드·볼트
+     검사기의 테스트가 같은 표를 실행하므로, 한쪽만 고치면 여기서 멈춘다. */
+  try {
+    const namePolicy = createKeyNamePolicy(contract);
+    const vectorResult = checkVectors(contract, namePolicy);
+    info.key_name_policy = { vectors: vectorResult.total, mismatches: vectorResult.mismatches.length };
+    for (const mismatch of vectorResult.mismatches.slice(0, 6)) {
+      problems.push(`key_name_policy vector 불일치: ${JSON.stringify(mismatch)}`);
+    }
+    const covered = new Set((contract?.key_name_policy?.vectors || [])
+      .filter(vector => vector.reason === "" && vector.time_field === true)
+      .map(vector => vector.key));
+    const missing = [...timeTableNames(contract)].filter(name => !covered.has(name)).sort();
+    if (missing.length) problems.push(`key_name_policy.vectors 에 계약 표의 이름이 빠졌습니다: ${missing.join(", ")}`);
+    /* 사람이 읽는 실례는 코드가 아니라 계약이 정한다 — 정책 객체가 그 답을 내는지 한 번 더 본다. */
+    for (const [key, expected] of [["updated-at", namePolicy.reasons.separator],
+                                   ["updatedat", namePolicy.reasons.compacted],
+                                   ["updated_at", ""], ["updatedAt", ""], ["note", ""]]) {
+      const actual = namePolicy.disguiseReason(key);
+      if (actual !== expected) problems.push(`key_name_policy 판정이 다릅니다: ${key} → ${JSON.stringify(actual)}`);
+    }
+  } catch (error) {
+    problems.push(`key_name_policy 검사를 실행하지 못했습니다: ${error.message}`);
+  }
 
   return { ok: problems.length === 0, problems, contract: info };
 }
