@@ -3756,6 +3756,79 @@
   /* ===================== 11.5 업무 서버 연결 상태 ===================== */
 
   var brainStatus = { checked: false, ok: false, pinRequired: false, pinValid: true, msg: "연결 확인 중…" };
+  /* 배포 상태 — `/health` 의 `office_health_state`·`office_health_reason` (Round 62).
+     계약 `office_health` 가 정본이고, 화면은 **이 목록 안의 값만** 그린다. 모르는 상태·사유는
+     버린다(서버가 새 값을 내보내도 화면이 이상한 문구를 만들지 않게). 상태는 셋뿐이다:
+       ok           — 창 안 배포 표식이 있다(정상)
+       empty_window — 표식이 원래 0개(장애 아님, 설정 화면에만 표시)
+       degraded     — 서버가 표식 처리(수집·분할)에 실패했다(사용자에게 알린다)
+     사유는 사람 문장이 아니라 짧은 코드다 — 문장을 그리면 로그·진단 문구가 바뀔 때마다 화면이 흔들린다. */
+  var OFFICE_HEALTH_STATES = ["ok", "empty_window", "degraded"];
+  var OFFICE_HEALTH_REASONS = [
+    ["ok", "ok"],
+    ["empty_window", "no_active_markers"],
+    ["degraded", "collect_failed"],
+    ["degraded", "split_failed"]
+  ];
+  var officeHealth = { checked: false, state: "", reason: "" };
+  var officeHealthPending = false;
+
+  /* 서버 응답 → 아는 상태·사유만. 모양이 다르면 null(화면은 '확인 중'으로 남는다). */
+  function parseOfficeHealth(payload) {
+    if (!payload || typeof payload !== "object") return null;
+    var state = String(payload.office_health_state == null ? "" : payload.office_health_state).trim().toLowerCase();
+    if (OFFICE_HEALTH_STATES.indexOf(state) < 0) return null;
+    var reason = String(payload.office_health_reason == null ? "" : payload.office_health_reason).trim().toLowerCase();
+    var known = false;
+    for (var i = 0; i < OFFICE_HEALTH_REASONS.length; i++) {
+      if (OFFICE_HEALTH_REASONS[i][0] === state && OFFICE_HEALTH_REASONS[i][1] === reason) { known = true; break; }
+    }
+    /* 사유가 목록 밖이면 상태만 남긴다 — 모르는 코드를 화면에 옮기지 않는다. */
+    return { state: state, reason: known ? reason : "" };
+  }
+
+  function loadOfficeHealth(cb) {
+    /* 중복 호출 방지 — 부팅·설정 열기가 겹치면 늦게 실패한 요청이 성공 값을 '확인 중'으로 되돌렸다. */
+    if (officeHealthPending) { if (cb) cb(officeHealth); return; }
+    officeHealthPending = true;
+    var cfg = loadBrainCfg();
+    var target = cfg.apiUrl.replace(/\/+$/, "") + "/health";
+    fetchWithTimeout(target, { headers: {} }, BRAIN_TIMEOUT_MS)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        officeHealthPending = false;
+        var parsed = parseOfficeHealth(j);
+        officeHealth = parsed
+          ? { checked: true, state: parsed.state, reason: parsed.reason }
+          : { checked: true, state: "", reason: "" };
+        paintOfficeHealthText();
+        if (selectedScreen === "groupchat") gcPaint();
+        if (cb) cb(officeHealth);
+      })
+      .catch(function () {
+        officeHealthPending = false;
+        /* 이미 읽은 값이 있으면 지우지 않는다 — 늦게 실패한 요청이 화면을 되돌리지 않게.
+           (성공한 적이 없을 때만 '확인 중'으로 남긴다.) */
+        if (!officeHealth.checked) officeHealth = { checked: false, state: "", reason: "" };
+        paintOfficeHealthText();
+        if (cb) cb(officeHealth);
+      });
+  }
+
+  /* 설정 화면이 열려 있으면 한 줄만 갱신 — 화면 전체를 다시 그리지 않는다. */
+  function paintOfficeHealthText() {
+    var el = document.getElementById("b-cfg-health");
+    if (el) el.textContent = officeHealthText();
+  }
+
+  /* 설정 화면 한 줄 — 상태 이름과 (아는) 사유 코드만. 서버의 다른 필드는 읽지 않는다. */
+  function officeHealthText() {
+    if (!officeHealth.checked) return "배포 상태 확인 중…";
+    if (officeHealth.state === "degraded") return "배포 상태 이상 · 처리 실패(" + (officeHealth.reason || "사유 미상") + ")";
+    if (officeHealth.state === "empty_window") return "배포 표식 없음 · 장애 아님(표식이 원래 0개)";
+    if (officeHealth.state === "ok") return "배포 상태 정상";
+    return "배포 상태 확인 중…";
+  }
   var brainCfgOpen = false;
   function normalizeBrainApi(url) {
     var v = String(url == null ? "" : url).trim().replace(/\/+$/, "");
@@ -3856,6 +3929,8 @@
           msg: (j && j.ok) ? ((j.pin_required && !j.pin_valid) ? "로그인 세션 필요" : "업무 처리 서버 준비 완료") : "응답 이상"
         };
         if (sel && sel.type === "groupchat") gcPaint();
+        /* 연결이 확인되면 배포 상태도 한 번 읽는다 — 실패해도 연결 판정은 그대로 둔다(별도 경고). */
+        loadOfficeHealth();
         if (cb) cb(true, brainStatus);
       })
       .catch(function (err) {
@@ -3949,6 +4024,11 @@
   function brainStatusSummary() {
     if (!brainStatus.checked) return { dot: "idle", label: "업무 서버 연결 확인 중…" };
     if (!brainStatus.ok) return { dot: "idle", label: "업무 서버 대기 중 (첫 호출 시 자동 기상)" };
+    /* 표식 처리 실패는 화면이 조용히 넘기지 않는다(배포 확인이 목적). empty_window 는 장애가 아니라
+       연결 문구를 그대로 두고 설정 화면에서만 설명한다. */
+    if (officeHealth.checked && officeHealth.state === "degraded") {
+      return { dot: "idle", label: "업무 서버 상태 점검 필요 · 자비스에게 알려 주세요" };
+    }
     /* 필요한 것이 PIN 인지(설정에서 입력) 로그인 세션인지(다시 로그인) 구분해 안내한다 —
        구글 로그인만 쓰는 서버에 'PIN 입력'을 권하면 사용자는 없는 설정을 찾게 된다. */
     if (brainStatus.pinRequired && !brainStatus.pinValid) {
@@ -4729,7 +4809,7 @@
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
       '<span class="gc-workflow"><span>지시 접수</span><i>→</i><span>작업함 처리</span><i>→</i><span>이 방으로 답변</span></span></div>';
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div></div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div><p class="b-cfg-health" id="b-cfg-health">' + esc(officeHealthText()) + '</p></div>';
     html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 방 전환">';
     GC_TAB_ORDER.forEach(function (tab) {
       var meta = GC_ROOM_META[tab];
@@ -5140,6 +5220,9 @@
       brainCfgOpen = !brainCfgOpen;
       var box = document.getElementById("b-cfg-box");
       if (box) box.hidden = !brainCfgOpen;
+      /* 열 때 한 줄을 지금 값으로 맞추고, 아직 못 읽었으면 한 번 더 읽는다. */
+      paintOfficeHealthText();
+      if (brainCfgOpen && !officeHealth.checked) loadOfficeHealth();
     });
     var clearBtn = document.getElementById("b-clear-btn");
     if (clearBtn) clearBtn.addEventListener("click", function () {
@@ -5182,6 +5265,8 @@
         } else {
           pushToast("⚠ 서버 응답 대기 중 — 주소와 Render 상태를 확인해 주세요");
         }
+        var healthEl = document.getElementById("b-cfg-health");
+        if (healthEl) healthEl.textContent = officeHealthText();
       });
     });
     var resetCfgBtn = document.getElementById("b-cfg-reset");

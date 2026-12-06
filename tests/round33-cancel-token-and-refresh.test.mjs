@@ -4,9 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
-import { startStatusServer } from "./lib/status-server.mjs";
+import { startOfficeRun } from "./lib/office-run.mjs";
 
 /* Round 33 — 정확성·논리 9사이클 (취소거절토큰·상태전이).
    1) 워커의 취소 거절은 `[CANCEL_REFUSED]` 구조적 표식을 먼저 읽고, 옛 한국어 문구는 폴백으로만
@@ -173,10 +171,8 @@ const RESULT_ITEM = {
 };
 
 test("모바일 390×844 — 분석이 끝나면 새로고침 없이 결과가 나타난다", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const page = await context.newPage();
+  const run = await startOfficeRun();
+  const { page, url } = run;
   const errors = [];
   let tasks = [PENDING_TASK];
   let analyses = [];
@@ -184,7 +180,7 @@ test("모바일 390×844 — 분석이 끝나면 새로고침 없이 결과가 �
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
-    await mockOfficeRoutes(page, {
+    await run.mock({
       statusKey: TEST_PASS,
       newsAnalyses: () => ({ ok: true, updated_at: "2026-12-04 23:41:00", items: analyses }),
       tasks: () => tasks,
@@ -227,8 +223,6 @@ test("모바일 390×844 — 분석이 끝나면 새로고침 없이 결과가 �
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });

@@ -4,11 +4,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { expectText } from "./lib/stable-text.mjs";
-import { startStatusServer } from "./lib/status-server.mjs";
+import { startOfficeRun } from "./lib/office-run.mjs";
 
 /* Round 35 — 실전성·완성도 9사이클.
    1) 잠금 해제·네트워크 복구 때 뉴스 동기화(취소 접수·결과 확인)가 스스로 다시 걸리는지.
@@ -283,16 +281,14 @@ const PENDING_ROW = {
 };
 
 test("모바일 390×844 — running 행은 '중단 불가', 새로고침해도 유지", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const page = await context.newPage();
+  const run = await startOfficeRun();
+  const { page, url } = run;
   const errors = [];
   const tasks = [RUNNING_NO_REPLY, PENDING_ROW];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
-    await mockOfficeRoutes(page, {
+    await run.mock({
       statusKey: TEST_PASS,
       newsAnalyses: { ok: true, items: [], updated_at: "2026-12-05 03:10:00" },
       tasks: () => tasks,
@@ -326,9 +322,7 @@ test("모바일 390×844 — running 행은 '중단 불가', 새로고침해도 
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });
 
@@ -341,15 +335,13 @@ const NEWS_ROW = {
 };
 
 test("브라우저 — 취소 대기 중 세션이 끊기면 일정이 비고, 재로그인에서 다시 걸린다", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const page = await context.newPage();
+  const run = await startOfficeRun();
+  const { page, url } = run;
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
-    await mockOfficeRoutes(page, {
+    await run.mock({
       statusKey: TEST_PASS,
       newsAnalyses: { ok: true, items: [], updated_at: "2026-12-05 03:10:00" },
       tasks: [NEWS_ROW],
@@ -387,8 +379,6 @@ test("브라우저 — 취소 대기 중 세션이 끊기면 일정이 비고, �
     await expectText(page, '#news-period-list details[data-period="1m"]', /취소 요청됨/);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });

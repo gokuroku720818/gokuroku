@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
-import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
-import { startStatusServer } from "./lib/status-server.mjs";
+/* Round 62 — 서버·브라우저·계측 페이지를 `startOfficeRun()` 하나로. 페이지를 만드는 순간부터
+   라우트 장부가 켜져, 도우미보다 먼저 건 `page.route` 까지 같은 장부에 남는다. */
+import { startOfficeRun } from "./lib/office-run.mjs";
 
 /* Round 32 레드팀 — 작업함/뉴스 취소가 **옛 DOM(그린 시점 키)에서도** 같은 일을 하는가.
    버튼은 그린 시점의 행 키(`index~Id~CreatedAt`)를 들고 있다. 뒤로가기 캐시(bfcache)로
@@ -74,17 +74,15 @@ const BASE_TASKS = [
 ];
 
 test("모바일 390×844 — 옛 키를 든 취소 버튼도 Id 로 찾아 접수된다", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const page = await context.newPage();
+  const run = await startOfficeRun();
+  const { page, url } = run;
   const errors = [];
   const posted = [];
   let listCalls = 0;
   const control = { prepend: false };
   page.on("pageerror", error => errors.push(error.message));
   try {
-    await mockOfficeRoutes(page, {
+    await run.mock({
       statusKey: TEST_PASS,
       postId: 903,
       onPost: body => posted.push(body),
@@ -149,8 +147,6 @@ test("모바일 390×844 — 옛 키를 든 취소 버튼도 Id 로 찾아 접�
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });

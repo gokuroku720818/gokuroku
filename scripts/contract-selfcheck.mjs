@@ -94,16 +94,22 @@ export function readAppMetricMax(source) {
   return out;
 }
 
+/** `app.js` 의 `[["키","값"], …]` 쌍 배열 하나 — 이름을 주면 그 상수(Round 61~62). */
+export function readAppPairs(source, name = "AUTO_METRIC_LABELS") {
+  const escaped = String(name || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = String(source || "").match(new RegExp("var\\s+" + escaped + "\\s*=\\s*\\[([\\s\\S]*?)\\];"));
+  if (!match) return null;
+  const out = [];
+  const pairRe = /\[\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]/g;
+  let pair;
+  while ((pair = pairRe.exec(match[1])) !== null) out.push([pair[1].replace(/\\(["'\\])/g, "$1"), pair[2].replace(/\\(["'\\])/g, "$1")]);
+  return out.length ? out : null;
+}
+
 /** `app.js` 의 자동화 숫자 라벨 — `[["attempts","시도"], …]` (Round 61).
  *  화면 문구(단위 이름)도 계약 `automation_metrics.labels` 가 정본이다. 모양이 낯설면 null. */
 export function readAppMetricLabels(source) {
-  const match = String(source || "").match(/var\s+AUTO_METRIC_LABELS\s*=\s*\[([\s\S]*?)\];/);
-  if (!match) return null;
-  const out = [];
-  const pairRe = /\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]/g;
-  let pair;
-  while ((pair = pairRe.exec(match[1])) !== null) out.push([pair[1], pair[2].replace(/\\(["'\\])/g, "$1")]);
-  return out.length ? out : null;
+  return readAppPairs(source, "AUTO_METRIC_LABELS");
 }
 
 /** `app.js` 의 문자열 배열 상수 — `var 이름 = ["a", "b"];` (Round 61, `AUTO_METRIC_SUFFIX`). */
@@ -324,6 +330,126 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       problems.push(`app.js AUTO_METRIC_SUFFIX(${appSuffix.join(", ")}) 가 계약 suffix_keys(${suffixKeys.join(", ")}) 와 다릅니다`);
     }
   }
+  /* 시각 표기 규칙(instant) — 볼트 검사기·스냅샷·백엔드와 같은 표인가(Round 62).
+     계약의 느슨한 예시가 정규 예시로 보정되는지를 저장소 하나에서 확인한다(형제 없이도 성립). */
+  const instant = contract?.instant || {};
+  info.instant = instant;
+  const instantRules = {
+    hour_pattern: typeof instant.hour_pattern === "string" ? instant.hour_pattern : null,
+    minute_pattern: typeof instant.minute_pattern === "string" ? instant.minute_pattern : null,
+    hour_max: instant.hour_max,
+    hour_digits: instant.hour_digits,
+    pad_hour: instant.pad_hour,
+  };
+  for (const [key, value] of Object.entries(instantRules)) {
+    if (value == null) problems.push(`instant.${key} 가 없습니다`);
+  }
+  let hourRe = null;
+  let minuteRe = null;
+  try {
+    hourRe = instantRules.hour_pattern ? new RegExp("^" + instantRules.hour_pattern + "$") : null;
+    minuteRe = instantRules.minute_pattern ? new RegExp("^" + instantRules.minute_pattern + "$") : null;
+  } catch (error) {
+    problems.push(`instant 패턴이 정규식이 아닙니다: ${error.message}`);
+  }
+  if (hourRe) {
+    for (const good of ["0", "8", "12", "23"]) if (!hourRe.test(good)) problems.push(`instant.hour_pattern 이 정상 시를 거부합니다: ${good}`);
+    for (const wrong of ["123", "8:00", "", "08x", " 8"]) if (hourRe.test(wrong)) problems.push(`instant.hour_pattern 이 받으면 안 되는 모양을 받습니다: ${JSON.stringify(wrong)}`);
+  }
+  if (minuteRe) {
+    for (const good of ["00", "26", "59"]) if (!minuteRe.test(good)) problems.push(`instant.minute_pattern 이 정상 분을 거부합니다: ${good}`);
+    for (const wrong of ["60", "6", "5", ""]) if (minuteRe.test(wrong)) problems.push(`instant.minute_pattern 이 받으면 안 되는 값을 받습니다: ${JSON.stringify(wrong)}`);
+  }
+  if (instantRules.hour_max !== 23) problems.push(`instant.hour_max 는 23 이어야 합니다: ${JSON.stringify(instantRules.hour_max)}`);
+  if (instantRules.hour_digits !== 2) problems.push(`instant.hour_digits 는 2 여야 합니다: ${JSON.stringify(instantRules.hour_digits)}`);
+  if (instantRules.pad_hour !== true) problems.push(`instant.pad_hour 는 true 여야 합니다: ${JSON.stringify(instantRules.pad_hour)}`);
+  if (hourRe && minuteRe) {
+    const looseRe = new RegExp(
+      "^([0-9]{4}-[0-9]{2}-[0-9]{2})[ T](" + instantRules.hour_pattern + "):(" +
+        instantRules.minute_pattern + ")(?::([0-5][0-9]))?$"
+    );
+    const pad = (text) => {
+      const found = looseRe.exec(String(text == null ? "" : text));
+      if (!found) return "";
+      const hour = Number(found[2]);
+      if (!Number.isInteger(instantRules.hour_max) || hour > instantRules.hour_max) return "";
+      const width = instantRules.pad_hour === true ? instantRules.hour_digits : found[2].length;
+      return found[1] + " " + String(hour).padStart(width, "0") + ":" + found[3] + (found[4] ? ":" + found[4] : "");
+    };
+    const loose = instant.loose_example;
+    const canonical = instant.canonical_example;
+    info.instant_loose_example = loose;
+    info.instant_canonical_example = canonical;
+    if (typeof loose !== "string" || typeof canonical !== "string") {
+      problems.push("instant.loose_example·canonical_example 이 문자열이 아닙니다");
+    } else {
+      const padded = pad(loose);
+      if (!padded) problems.push(`instant.loose_example 을 시 규칙으로 읽지 못합니다: ${JSON.stringify(loose)}`);
+      else if (padded !== canonical) problems.push(`instant 보정 결과가 다릅니다: ${JSON.stringify(loose)} → ${JSON.stringify(padded)} (계약 ${JSON.stringify(canonical)})`);
+      if (!looseRe.test(canonical)) problems.push(`instant.canonical_example 이 시 규칙으로 읽히지 않습니다: ${JSON.stringify(canonical)}`);
+      for (const wrong of ["2026-12-06 24:26:00", "2026-12-06 8:60:00", "2026-12-06 8:26:00+09:00"]) {
+        if (pad(wrong)) problems.push(`instant 규칙이 받으면 안 되는 시각을 보정합니다: ${JSON.stringify(wrong)}`);
+      }
+    }
+  }
+
+  /* 배포 상태 어휘(office_health) — `/health` 필드·상태·사유 코드가 화면 상수와 한 벌인가(Round 62). */
+  const health = contract?.office_health || {};
+  const healthStates = Array.isArray(health.states) ? health.states : [];
+  const healthReasons = health.reasons && typeof health.reasons === "object" ? health.reasons : {};
+  info.office_health_states = healthStates;
+  info.office_health_reasons = healthReasons;
+  if (health.field !== "office_health_state") problems.push(`office_health.field 는 'office_health_state' 여야 합니다: ${JSON.stringify(health.field)}`);
+  if (health.reason_field !== "office_health_reason") problems.push(`office_health.reason_field 는 'office_health_reason' 여야 합니다: ${JSON.stringify(health.reason_field)}`);
+  const codeRe = /^[a-z][a-z0-9_]{0,31}$/;
+  if (!healthStates.length || new Set(healthStates).size !== healthStates.length) {
+    problems.push("office_health.states 가 비었거나 중복입니다");
+  }
+  for (const state of healthStates) {
+    if (typeof state !== "string" || !codeRe.test(state)) problems.push(`office_health.states 항목이 코드 모양이 아닙니다: ${JSON.stringify(state)}`);
+  }
+  if (!healthStates.includes("ok")) problems.push("office_health.states 에 'ok' 가 없습니다");
+  if (JSON.stringify(Object.keys(healthReasons).sort()) !== JSON.stringify([...healthStates].sort())) {
+    problems.push(`office_health.reasons 키가 states 와 다릅니다: ${Object.keys(healthReasons).join(", ")}`);
+  }
+  const seenCodes = new Map();
+  for (const [state, codes] of Object.entries(healthReasons)) {
+    if (!Array.isArray(codes) || !codes.length) {
+      problems.push(`office_health.reasons.${state} 가 비었거나 목록이 아닙니다`);
+      continue;
+    }
+    for (const code of codes) {
+      if (typeof code !== "string" || !codeRe.test(code)) problems.push(`office_health.reasons.${state} 항목이 코드 모양이 아닙니다: ${JSON.stringify(code)}`);
+      if (seenCodes.has(code)) problems.push(`office_health 사유 코드 ${JSON.stringify(code)} 가 두 상태에 있습니다: ${seenCodes.get(code)}·${state}`);
+      else seenCodes.set(code, state);
+    }
+  }
+  if (JSON.stringify(healthReasons.ok) !== JSON.stringify(["ok"])) {
+    problems.push(`office_health.reasons.ok 는 ['ok'] 여야 합니다: ${JSON.stringify(healthReasons.ok)}`);
+  }
+  const appHealthStates = appSource == null ? null : readAppStringArray(appSource, "OFFICE_HEALTH_STATES");
+  const appHealthReasons = appSource == null ? null : readAppPairs(appSource, "OFFICE_HEALTH_REASONS");
+  info.app_office_health_states = appHealthStates;
+  info.app_office_health_reasons = appHealthReasons;
+  if (appSource != null) {
+    if (!appHealthStates) {
+      problems.push("app.js 에서 OFFICE_HEALTH_STATES 를 찾지 못했습니다 — 화면 상태 목록을 계약과 대조할 수 없습니다");
+    } else if (JSON.stringify(appHealthStates) !== JSON.stringify(healthStates)) {
+      problems.push(`app.js OFFICE_HEALTH_STATES(${appHealthStates.join(", ")}) 가 계약 states(${healthStates.join(", ")}) 와 다릅니다`);
+    }
+    if (!appHealthReasons) {
+      problems.push("app.js 에서 OFFICE_HEALTH_REASONS 를 찾지 못했습니다 — 화면 사유 코드를 계약과 대조할 수 없습니다");
+    } else {
+      const wanted = [];
+      for (const state of healthStates) for (const code of healthReasons[state] || []) wanted.push([state, code]);
+      const got = appHealthReasons.slice().sort();
+      const want = wanted.slice().sort();
+      if (JSON.stringify(got) !== JSON.stringify(want)) {
+        problems.push(`app.js OFFICE_HEALTH_REASONS 가 계약 reasons 와 다릅니다: ${JSON.stringify(appHealthReasons)}`);
+      }
+    }
+  }
+
   const appMetrics = appSource == null ? null : readAppMetricMax(appSource);
   info.app_automation_metric_limits = appMetrics;
   if (metricKeys.length) {

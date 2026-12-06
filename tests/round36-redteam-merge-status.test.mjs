@@ -4,11 +4,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
 import { envelopeOf, memoryBlock } from "./lib/memory-harness.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
-import { startStatusServer } from "./lib/status-server.mjs";
+import { startOfficeRun } from "./lib/office-run.mjs";
 
 /* Round 36 — 레드팀 9사이클.
    1) 상태 문자열 변형(`진행중`·`Running`·`ＩＮ ＰＲＯＧＲＥＳＳ`)에서도 '중단 불가'가 유지되는지.
@@ -388,10 +387,8 @@ const NEWS_ROW = (status) => ({
 });
 
 test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅 뒤에도 이어져 결과까지 받는다", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const page = await context.newPage();
+  const run = await startOfficeRun();
+  const { page, context, url } = run;
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -435,9 +432,7 @@ test("모바일 — '결과 확인 중'이 새로고침·저장 세션 재부팅
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });
 
@@ -451,10 +446,10 @@ const PENDING_93 = {
 };
 
 test("모바일 — 두 탭이 각자 취소한 기억이 저장소에서 합쳐지고 새로고침 뒤에도 남는다", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const pageA = await context.newPage();
+  const run = await startOfficeRun();
+  const { context, url } = run;
+  /* Round 62 — 추가 탭도 `newPage()` 로 만들면 같은 라우트 장부를 쓴다. */
+  const pageA = run.page;
   const pageB = await context.newPage();
   const errors = [];
   for (const page of [pageA, pageB]) {
@@ -494,8 +489,6 @@ test("모바일 — 두 탭이 각자 취소한 기억이 저장소에서 합쳐
     assert.match(await pageB.textContent("#panel-body [data-task='93']"), /취소 요청/);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });
