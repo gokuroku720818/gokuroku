@@ -36,7 +36,7 @@
  */
 
 import {
-  OFFICE_API_ORIGIN, failureTarget, matcherForTarget, routeTrace, targetCovers, trackRoute
+  OFFICE_API_ORIGIN, failureTarget, matcherForTarget, routeChain, routeTrace, targetCovers, trackRoute
 } from "./route-registry.mjs";
 import { settleRoute } from "./page-gone.mjs";
 
@@ -264,18 +264,45 @@ export async function injectFailure(page, path, options = {}) {
     });
   };
 
+  /* 이 규칙이 앞으로 몇 번 더 답할 수 있는가 — 사슬(`chain`)이 "지금이면 어느 규칙이 답하나"를
+     숫자로 보여 준다(Round 64). 무한(`Infinity`)은 null 로 내보낸다(숫자가 아님). */
+  const remainingFor = (state) => {
+    if (!steps) {
+      if (state.count >= times) return 0;
+      return times === Infinity ? null : times - state.count;
+    }
+    let left = 0;
+    for (let index = state.index; index < steps.length; index += 1) {
+      const step = steps[index];
+      const used = index === state.index ? state.repeat : 0;
+      left += Math.max(0, step.times - used);
+    }
+    return left;
+  };
+
   const handlers = states.map((state) => handlerFor(state));
   for (let index = 0; index < matchers.length; index += 1) {
     /* 장부에 남기며 건다 — 테스트가 직접 건 규칙까지 같은 장부에서 겹침을 본다(Round 61). */
-    await trackRoute(page, matchers[index], handlers[index], { target: targets[index] });
+    const state = states[index];
+    await trackRoute(page, matchers[index], handlers[index], {
+      target: targets[index],
+      meta: { remaining: () => remainingFor(state) }
+    });
   }
   /* Round 63 — 이 주입이 실제로 답했는지·폴백했는지. `times` 를 다 쓰면 `route.fallback()` 으로
      공용 목이 답하므로, "실패 카운터는 0 인데 요청은 갔다"를 사슬로 확인할 수 있다. */
   const trace = () => routeTrace(page).filter((entry) => targets.some((target) => entry.spec === target.spec));
+  /* URL 하나의 사슬 — 페이지 규칙 → context 규칙 순서와 남은 횟수. 주입 규칙은 `injected: true` 로
+     표시해, 공용 목이 앞에 서 있는지까지 한 줄씩 보인다(Round 64). */
+  const chain = (url) => routeChain(page, url).map((entry) => ({
+    ...entry,
+    injected: targets.some((target) => entry.spec === target.spec)
+  }));
   return {
     /* 경로별 소진 — 반환 시점의 값이 아니라 **읽는 시점**의 값이다(프록시). */
     get count() { return states.reduce((sum, state) => sum + state.count, 0); },
     trace,
+    chain,
     get fallbacks() { return trace().reduce((sum, entry) => sum + entry.fallbacks, 0); },
     get answered() { return trace().reduce((sum, entry) => sum + entry.answered, 0); },
     get counts() {
