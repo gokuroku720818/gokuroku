@@ -87,10 +87,13 @@ function makeActivities() {
   const statusStart = app.indexOf("var PICKLE_ACT_STATUS = {");
   assert.ok(statusStart >= 0);
   const statusEnd = app.indexOf("};", statusStart);
+  /* Round 73 — 활동 시각도 화면 공통 파서(`stampMs`)가 읽는다. 계약 상수(오프셋 상한)를
+     같이 넣어야 브라우저 밖에서도 같은 답이 나온다. */
   const source =
     "var PICKLE_ACT_MAX = 20;\n" +
+    "var INSTANT_OFFSET_MAX_MINUTES = 840;\n" +
     app.slice(statusStart, statusEnd + 2) + "\n" +
-    [ "pickleActTimeMs", "pickleActivities" ].map(fnSource).join("\n") +
+    [ "stampMs", "pickleActTimeMs", "pickleActivities" ].map(fnSource).join("\n") +
     "\nreturn { pickleActivities: pickleActivities, status: PICKLE_ACT_STATUS };";
   return new Function(source)();
 }
