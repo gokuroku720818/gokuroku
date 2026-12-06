@@ -59,6 +59,18 @@ function newsCsv() {
   return lines.join("\n") + "\n";
 }
 
+/* `/health` 폴링은 겹친 요청을 대기열에 넣는다 — refresh 한 번이 옛 응답에 붙을 수 있어
+   값이 바뀔 때까지 다시 두드린다(고정 대기 대신 상태를 본다). */
+async function waitHealthAlarm(page, expected) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    if (await page.evaluate(() => window.__office.health().stateKeyAlarm) === expected) return;
+    await page.evaluate(() => window.__office.refreshHealth());
+    await page.waitForTimeout(200);
+  }
+  assert.fail(`stateKeyAlarm 이 ${expected} 로 바뀌지 않았습니다`);
+}
+
 async function openNews(browser, timezoneId) {
   const { server, url } = await startStatusServer(encryptStatusBody(statusFixture(), PASS));
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId, serviceWorkers: "block" });
@@ -174,15 +186,13 @@ test("/health 의 시각 키 경보가 헤더 배지를 '점검 필요'로 바�
       window.dispatchEvent(new Event("office-google-authenticated"));
     });
     await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
-    await page.evaluate(() => window.__office.refreshHealth());
-    await page.waitForFunction(() => window.__office.health().stateKeyAlarm === true);
+    await waitHealthAlarm(page, true);
     assert.equal(await page.locator("#badge-text").textContent(), "점검 필요");
     assert.match(await page.getAttribute("#badge", "title"), /시각 키 표 점검 필요/);
 
     /* 경보가 풀리면 배지는 현황 문구로 돌아간다 — '점검 필요'가 영원히 남지 않는다. */
     alarm = false;
-    await page.evaluate(() => window.__office.refreshHealth());
-    await page.waitForFunction(() => window.__office.health().stateKeyAlarm === false);
+    await waitHealthAlarm(page, false);
     await page.waitForFunction(() => document.getElementById("badge-text").textContent !== "점검 필요");
     assert.equal(await page.getAttribute("#badge", "title"), "");
   } finally {
