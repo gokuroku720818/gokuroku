@@ -752,6 +752,15 @@ html[data-view="dash"] .panel.brain-wide { flex: 0 0 min(620px, 72vh); }
   background: rgba(12, 20, 32, .85);
   border: 1px solid #2b3f57;
   display: flex; flex-direction: column; gap: 7px;
+  /* Round 68 — 극단 뷰포트(320px 폭·가로 844×390·글자 200%)에서는 URL 입력·버튼·상태 8줄이
+     방(피클 대화) 안의 남은 높이보다 커진다. 예전에는 상자가 줄지 않고 위로/아래로 넘쳐
+     위쪽 입력이나 아래 이력이 화면 밖에서 잘렸다. 상자는 자연 높이를 지키되(flex 0 0 auto)
+     방 안에서 상단 바·탭이 쓰는 높이(약 140px)를 뺀 만큼만 차지하고, 넘치는 내용은 상자
+     **안에서** 스크롤한다. 보통 크기(내용 258px)에서는 상한보다 작아 아무 변화가 없다. */
+  flex: 0 0 auto;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .b-cfg[hidden] { display: none; }
 html[data-theme="light"] .b-cfg { background: #f3f7fd; border-color: #cad7ea; }

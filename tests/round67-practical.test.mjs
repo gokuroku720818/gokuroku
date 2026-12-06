@@ -66,14 +66,14 @@ async function observe(run, setHealth, at, state = "ok", reason = "ok") {
 }
 
 // ── 1. 계약 v9 — 실패 어휘 단일화 ────────────────────────────────────
-test("캐시 버전은 gc140/sw240 이다", async () => {
-  const v = await assertCacheVersions(assert, { minGc: 140, minSw: 240, label: "round67" });
-  assert.equal(v.gc, 140);
-  assert.equal(v.swVersion, 240);
+test("캐시 버전은 gc141/sw241 이다", async () => {
+  const v = await assertCacheVersions(assert, { minGc: 141, minSw: 241, label: "round67" });
+  assert.equal(v.gc, 141);
+  assert.equal(v.swVersion, 241);
 });
 
 test("계약 v9 의 client_errors.kinds 가 화면 상수·문구 표·생성 모듈과 한 벌이다", async () => {
-  assert.equal(contract.version, 9);
+  assert.equal(contract.version, 10);
   const kinds = contract.office_health.client_errors.kinds;
   assert.deepEqual(kinds, ["shape", "network", "http"]);
   assert.equal(new Set(kinds).size, kinds.length);
@@ -194,7 +194,8 @@ test("이력 검문의 미래 허용치는 계약 future_seconds 하나다 — 3
     assert.ok(states.includes("ok"), "future_seconds 안(200초 뒤)의 관측을 버렸습니다");
     assert.ok(!states.includes("empty_window"), "future_seconds 밖(400초 뒤)의 관측을 남겼습니다");
     assert.equal(contract.office_health.server_at.future_seconds, 300);
-    assert.match(appSource, /var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*HEALTH_SERVER_AT_FUTURE_MS\s*;/);
+    assert.match(appSource, /var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*HEALTH_SERVER_AT_FUTURE_MS\s*>\s*0/);
+    assert.match(appSource, /HEALTH_HISTORY_SKEW_FALLBACK_MS/);
     assert.doesNotMatch(appSource, /var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*[0-9]/, "5분 사본이 남아 있습니다");
   } finally {
     await run.close();

@@ -154,46 +154,54 @@ export function healthClientErrorsPayload(clientErrors = {}) {
   return Array.isArray(clientErrors.kinds) ? clientErrors.kinds.slice() : [];
 }
 
-/** `app.js` 문구 표 `HEALTH_TEXT.error` 의 **키**만 읽는다 — 계약 어휘와 한 벌인지 대조하려고(Round 67).
- *  값(한국어 문구)은 화면의 몫이고, 키(shape·network·http)는 계약의 몫이다. 두 목록이 갈리면
- *  어느 실패는 문구가 있고 어느 실패는 없는 상태가 조용히 생긴다. */
-export function readHealthTextErrorKeys(source) {
+/** `app.js` 문구 표 `HEALTH_TEXT.error` 의 **값**을 읽는다 — 키는 계약 어휘와, 값은 화면 문구로
+ *  성립하는지 대조하려고(Round 68). 키(shape·network·http)는 계약의 몫이고 history·text 문구는
+ *  화면의 몫이지만, 비어 있거나 공백뿐인 문구·제어문자·태그 조각이면 설정 화면에 빈 줄이나 깨진
+ *  표시가 생긴다. 모양이 낯설면 null. */
+export function readHealthTextError(source) {
   const text = String(source || "");
   const table = text.match(/var\s+HEALTH_TEXT\s*=\s*\{/);
   if (!table) return null;
   const err = text.indexOf("error: {", table.index);
   if (err < 0) return null;
-  let index = text.indexOf("{", err);
+  const open = text.indexOf("{", err);
   let depth = 0;
-  let token = "";
-  const keys = [];
-  for (; index < text.length; index += 1) {
-    const ch = text[index];
-    if (ch === "{") {
-      depth += 1;
-      token = "";
-      continue;
-    }
-    if (ch === "}") {
+  let end = -1;
+  for (let index = open; index < text.length; index += 1) {
+    if (text[index] === "{") depth += 1;
+    else if (text[index] === "}") {
       depth -= 1;
-      if (depth === 0) break;
-      token = "";
-      continue;
+      if (depth === 0) { end = index; break; }
     }
-    if (depth !== 1) continue;
-    if (ch === ":") {
-      const key = token.trim();
-      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) keys.push(key);
-      token = "";
-      continue;
-    }
-    if (ch === "," || ch === "\n" || ch === " " || ch === "\t" || ch === "\r") {
-      token = "";
-      continue;
-    }
-    token += ch;
   }
-  return keys;
+  if (end < 0) return null;
+  /* 소스의 이스케이프를 실제 값으로 되돌린다 — `"\u0007"` 처럼 **적어 둔** 제어문자도
+     화면에서는 제어문자다. 이 처리가 없으면 검사가 눈으로만 통과한다. */
+  const unescapeText = (raw) => String(raw).replace(/\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(["'\\\/])|n|r|t)/g, (whole, u4, x2, quote) => {
+    if (u4) return String.fromCharCode(Number.parseInt(u4, 16));
+    if (x2) return String.fromCharCode(Number.parseInt(x2, 16));
+    if (quote) return quote;
+    return whole[1] === "n" ? "\n" : whole[1] === "r" ? "\r" : "\t";
+  });
+  const body = text.slice(open + 1, end);
+  const out = {};
+  const blockRe = /([A-Za-z_][A-Za-z0-9_]*)\s*:\s*\{([^{}]*)\}/g;
+  let block;
+  while ((block = blockRe.exec(body)) !== null) {
+    const fields = {};
+    for (const field of ["history", "text"]) {
+      const found = new RegExp(field + '\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"').exec(block[2]);
+      if (found) fields[field] = unescapeText(found[1]);
+    }
+    out[block[1]] = fields;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** 문구 표의 **키**만 — Round 67 테스트와 호환되는 이름. */
+export function readHealthTextErrorKeys(source) {
+  const table = readHealthTextError(source);
+  return table ? Object.keys(table) : null;
 }
 
 /** `app.js` 가 생성 모듈 상수를 실제로 읽는가 — 이름과 읽기 모양을 함께 본다(Round 63). */
@@ -597,8 +605,30 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       "2026-12-06T13:43:18z",
       "2026-12-06T13:43:18+09:00 ",
       "2026-12-06T13:43:18+0900",
+      /* Round 68 — 자릿수는 맞지만 달력·시계에 없는 값은 정규식 층에서도 거부한다.
+         2026-02-30·2026-04-31 은 일 범위(01~31)를 통과하므로 화면의 연/월/일 왕복
+         검문(`healthCalendarOk`)이 맡는다 — 그 검문이 붙어 있는지는 아래에서 본다. */
+      "2026-13-01T00:00:00+09:00",
+      "2026-00-10T00:00:00+09:00",
+      "2026-12-32T00:00:00+09:00",
+      "2026-12-00T00:00:00+09:00",
+      "2026-12-06T24:00:00+09:00",
+      "2026-12-06T13:60:00+09:00",
+      "2026-12-06T13:43:60+09:00",
     ]) {
       if (atRe.test(bad)) problems.push(`office_health.server_at.pattern 이 받으면 안 되는 모양을 받습니다: ${JSON.stringify(bad)}`);
+    }
+    /* Round 68 — 정규식은 2026-02-30(2월 30일)·2026-04-31(4월 31일)을 자릿수만으로
+       통과시킨다. `Date.parse` 가 3월 2일·5월 1일로 조용히 굴리므로, 화면이 연/월/일
+       왕복 일치를 확인하고 `healthServerAt` 이 그 결과를 실제로 쓰는지 정적으로 본다.
+       (동작 자체는 round68 단위 테스트가 함수를 떼어 실행해 고정한다.) */
+    if (!/function\s+healthCalendarOk\s*\(/.test(appSource)) {
+      problems.push("app.js 에 달력 왕복 검문(healthCalendarOk)이 없습니다 — 2026-02-30 이 3월 2일로 굴러갑니다");
+    } else if (!/if\s*\(\s*!healthCalendarOk\(text\)\s*\)\s*return 0;/.test(appSource)) {
+      problems.push("app.js healthServerAt 이 healthCalendarOk 검문을 쓰지 않습니다");
+    }
+    if (!/if\s*\(\s*!HEALTH_SERVER_AT_PAST_MS\s*\|\|\s*!HEALTH_SERVER_AT_FUTURE_MS\s*\)\s*return 0;/.test(appSource)) {
+      problems.push("app.js healthServerAt 에 계약 창 결손 가드가 없습니다 — 창이 0 이면 서버 시각 채택이 조용히 어긋납니다");
     }
   }
   /* Round 67 — 클라이언트 실패 어휘(`client_errors`)도 계약이 정본이다. 화면의
@@ -649,20 +679,60 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     if (/var\s+HEALTH_ERROR_KINDS\s*=\s*\[/.test(appSource)) {
       problems.push("app.js 에 클라이언트 실패 어휘의 손 사본이 남아 있습니다 — 계약 생성 값을 읽어야 합니다");
     }
-    const labelKeys = readHealthTextErrorKeys(appSource);
+    const labelTable = readHealthTextError(appSource);
+    const labelKeys = labelTable ? Object.keys(labelTable) : null;
     info.app_health_error_label_keys = labelKeys;
     if (!labelKeys) {
       problems.push("app.js 에서 HEALTH_TEXT.error 문구 표를 찾지 못했습니다");
-    } else if (JSON.stringify([...labelKeys].sort()) !== JSON.stringify([...errorKinds].sort())) {
-      problems.push(`app.js HEALTH_TEXT.error 키(${labelKeys.join(", ")}) 가 계약 client_errors.kinds(${errorKinds.join(", ")}) 와 다릅니다`);
+    } else {
+      if (JSON.stringify([...labelKeys].sort()) !== JSON.stringify([...errorKinds].sort())) {
+        problems.push(`app.js HEALTH_TEXT.error 키(${labelKeys.join(", ")}) 가 계약 client_errors.kinds(${errorKinds.join(", ")}) 와 다릅니다`);
+      }
+      /* Round 68 — 키만 맞고 값이 비었거나 깨진 문구면 설정 화면에 빈 줄이 생긴다. 값은
+         (1) 비어 있지 않고 앞뒤 공백이 없어야, (2) 제어문자·방향 제어·태그 조각이 없어야,
+         (3) 화면 한 줄에 들어갈 길이여야 한다. 같은 실패 문구가 두 종류에 붙으면 하나로
+         뭉개지므로 값도 종류마다 달라야 한다. */
+      const limits = { history: 30, text: 60 };
+      const unsafe = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff<>]/;
+      const seenValues = { history: new Map(), text: new Map() };
+      for (const kind of labelKeys) {
+        const entry = labelTable[kind] || {};
+        for (const field of ["history", "text"]) {
+          const value = entry[field];
+          const where = `HEALTH_TEXT.error.${kind}.${field}`;
+          if (typeof value !== "string" || !value) {
+            problems.push(`app.js ${where} 가 없거나 비어 있습니다: ${JSON.stringify(value)}`);
+            continue;
+          }
+          if (value !== value.trim()) {
+            problems.push(`app.js ${where} 에 앞뒤 공백이 있습니다: ${JSON.stringify(value)}`);
+          }
+          if (value.length > limits[field]) {
+            problems.push(`app.js ${where} 가 ${limits[field]}자를 넘습니다: ${JSON.stringify(value)}`);
+          }
+          if (unsafe.test(value)) {
+            problems.push(`app.js ${where} 에 제어문자·태그 조각이 있습니다: ${JSON.stringify(value)}`);
+          }
+          if (seenValues[field].has(value)) {
+            problems.push(`app.js ${where} 문구가 ${seenValues[field].get(value)} 와 같습니다 — 두 실패를 한 문장으로 뭉개지 마세요: ${JSON.stringify(value)}`);
+          } else {
+            seenValues[field].set(value, where);
+          }
+        }
+      }
     }
     /* 이력 검문의 미래 허용치는 계약 `future_seconds` 하나를 쓴다 — 화면에 5분 사본이 남으면
-       한쪽만 바뀌어 방금 채택한 서버 시각이 이력에서 잘린다(Round 67). */
-    if (!/var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*HEALTH_SERVER_AT_FUTURE_MS\s*;/.test(appSource)) {
-      problems.push("app.js HEALTH_HISTORY_SKEW_MS 가 계약 future_seconds(HEALTH_SERVER_AT_FUTURE_MS) 를 쓰지 않습니다");
+       한쪽만 바뀌어 방금 채택한 서버 시각이 이력에서 잘린다(Round 67). 다만 계약이 없거나
+       `future_seconds` 가 모자라면 0 이 되어 이력이 통째로 잘리므로, 그때만 안전한 기본값으로
+       물러난다(Round 68). 서버 시각 **채택**은 위의 창 가드가 따로 막는다. */
+    if (!/var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*HEALTH_SERVER_AT_FUTURE_MS\s*>\s*0\s*\?/.test(appSource)) {
+      problems.push("app.js HEALTH_HISTORY_SKEW_MS 가 계약 future_seconds 를 쓰지 않습니다");
     }
-    if (/var\s+HEALTH_HISTORY_SKEW_MS\s*=\s*[0-9]/.test(appSource)) {
-      problems.push("app.js HEALTH_HISTORY_SKEW_MS 에 숫자 사본이 남아 있습니다 — 계약 future_seconds 하나만 쓰세요");
+    if (!/\?\s*HEALTH_SERVER_AT_FUTURE_MS\s*:\s*HEALTH_HISTORY_SKEW_FALLBACK_MS/.test(appSource)) {
+      problems.push("app.js HEALTH_HISTORY_SKEW_MS 에 계약 결손 기본값(HEALTH_HISTORY_SKEW_FALLBACK_MS)이 없습니다");
+    }
+    if (!/var\s+HEALTH_HISTORY_SKEW_FALLBACK_MS\s*=\s*5\s*\*\s*60\s*\*\s*1000\s*;/.test(appSource)) {
+      problems.push("app.js HEALTH_HISTORY_SKEW_FALLBACK_MS 가 5분 상수가 아닙니다");
     }
   }
 

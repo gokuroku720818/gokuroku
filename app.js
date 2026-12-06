@@ -3885,7 +3885,15 @@
   /* 이력 검문의 미래 허용치도 **같은 계약 상수**(`future_seconds`)를 쓴다 — 방금 채택한 서버
      시각이 이력에서 다시 잘리지 않게(Round 67). 예전에는 5분을 따로 적어 두어, `future_seconds`
      를 바꾸면 두 값이 조용히 갈라지는 암묵 결합이 있었다. */
-  var HEALTH_HISTORY_SKEW_MS = HEALTH_SERVER_AT_FUTURE_MS;
+  /* 계약이 없거나 `future_seconds` 가 모자라면 위 값이 0 이 된다 — 그러면 방금 남긴 이력이
+     "지금보다 1ms 미래"라는 이유로 전부 잘려 이력이 비고, 서버 시각 채택도 조용히 꺼진다.
+     계약 결손은 서버 장애와 다른 사건이므로 화면 전체를 멈추지 않고, 이력 검문만 안전한
+     기본값(5분)으로 물러난다(Round 68). 서버 시각을 **채택**하는 쪽은 아래 `healthServerAt`
+     이 창이 둘 다 양수일 때만 허용한다 — 기본값으로 남의 시계를 믿지는 않는다. */
+  var HEALTH_HISTORY_SKEW_FALLBACK_MS = 5 * 60 * 1000;
+  var HEALTH_HISTORY_SKEW_MS = HEALTH_SERVER_AT_FUTURE_MS > 0
+    ? HEALTH_SERVER_AT_FUTURE_MS
+    : HEALTH_HISTORY_SKEW_FALLBACK_MS;
   var HEALTH_AT_TEXT_MAX = 40;
   /* 서버 시각의 **모양**도 계약이 정본이다(`server_at.pattern`, Round 67). `Date.parse` 는
      `2026-12-06 13:43:18`·`2026-12-06T13:43:18`(오프셋 없음)까지 받아 주므로, 시간대를 잃은
@@ -4142,16 +4150,38 @@
     }
   }
 
-  /* 서버 관측 시각 — `office_health_at` 이 계약의 엄격한 ISO 8601(타임존 오프셋 필수)이고 지금과
-     가까울 때만 채택한다(Round 65~67). 필드 이름·모양·창 모두 계약이 정본이다.
-     정규식을 통과하지 못한 값(공백 구분·오프셋 없음·소문자 z)·파싱 실패·범위 밖(서버 시계 오류·
-     테스트 목)은 0 → 호출부가 클라이언트 시각으로 물러난다. */
+  /* 달력 검문(Round 68) — 정규식이 자릿수를 통과시킨 값이 실제 달력에 있는지 본다. */
+  function healthCalendarOk(text) {
+    /* `Date.parse` 는 2026-02-30 을 3월 2일로, 2026-04-31 을 5월 1일로, 평년 2026-02-29 를
+       3월 1일로 **조용히 굴린다**(V8). 정규식은 자릿수만 보므로 월·일 범위(01~31)를 통과한
+       값이 다음 달로 넘어가면 서버 시각이 다른 순간을 가리키게 된다. 연/월/일을 UTC 로
+       왕복해 같은 값이 돌아오는지 보고, 시·분·초도 24시·60분·60초를 거부한다(Round 68). */
+    var m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})/.exec(String(text || ""));
+    if (!m) return false;
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    var h = Number(m[4]), mi = Number(m[5]), s = Number(m[6]);
+    if (mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || s > 59) return false;
+    var probe = new Date(0);
+    probe.setUTCFullYear(y, mo - 1, d);
+    probe.setUTCHours(0, 0, 0, 0);
+    return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d;
+  }
+
+  /* 서버 관측 시각 — `office_health_at` 이 계약의 엄격한 ISO 8601(타임존 오프셋 필수)이고
+     달력에 있는 날짜이며 지금과 가까울 때만 채택한다(Round 65~68). 필드 이름·모양·창 모두
+     계약이 정본이다. 정규식을 통과하지 못한 값(공백 구분·오프셋 없음·소문자 z)·달력에 없는
+     날짜(2026-02-30)·파싱 실패·범위 밖(서버 시계 오류·테스트 목)은 0 → 호출부가 클라이언트
+     시각으로 물러난다. */
   function healthServerAt(payload) {
     if (!payload || !HEALTH_SERVER_AT_FIELD || !HEALTH_AT_RE) return 0;
+    /* 계약 결손·창 오류 가드 — 과거·미래 창 중 하나라도 양수가 아니면 서버 시각을 채택하지
+       않고 클라이언트 시각으로 물러난다(0 은 "채택 안 함"의 명시적 값). */
+    if (!HEALTH_SERVER_AT_PAST_MS || !HEALTH_SERVER_AT_FUTURE_MS) return 0;
     var raw = payload[HEALTH_SERVER_AT_FIELD];
     if (typeof raw !== "string") return 0;
     var text = healthText(raw, HEALTH_AT_TEXT_MAX);
     if (!HEALTH_AT_RE.test(text)) return 0;
+    if (!healthCalendarOk(text)) return 0;
     var ms = Date.parse(text);
     if (!isFinite(ms)) return 0;
     var now = Date.now();
