@@ -3804,7 +3804,9 @@
     noContract: "계약 모듈 없음 · 배포 상태를 확인할 수 없습니다",
     historyEmpty: "상태 이력 없음",
     historyPrefix: "최근 상태: ",
-    historyJoin: " · ",
+    /* 한 줄에 하나씩 — 예전에는 ' · ' 로 이어 붙여 8줄이 한 문단으로 뭉개졌다. 좁은 화면에서
+       어디가 한 관측인지 읽기 어렵고, 긴 목록이 설정 상자를 밀어냈다(Round 67). */
+    historyJoin: "\n",
     reasonUnknown: "사유 미상",
     /* 설정 화면 한 줄 — 계약 상태 셋. */
     state: {
@@ -3848,12 +3850,11 @@
   var officeHealthHistoryLoaded = false;
   /* 이력 검문 상수 (Round 64) — `localStorage` 는 손님 코드가 닿는 자리다. 확장·주입 스크립트·
      옛 버전이 남긴 값이 그대로 설정 화면 문구가 되므로, 읽을 때 **시각·상태·사유**를 검문한다.
-       - 시각: 2024-01-01 이전이거나 지금보다 5분 넘게 미래인 관측은 버린다(위조·시계 오차).
+       - 시각: 2024-01-01 이전이거나 계약 `future_seconds` 보다 미래인 관측은 버린다(위조·시계 오차).
        - 상태: 계약의 상태 목록 밖은 버린다(모르는 값이 문구가 되지 않게).
        - 사유: 그 상태의 계약 사유 코드만 남긴다(자유 문장·`<img onerror>` 같은 문자열 차단).
        - 배열: 마지막 200개만 본다(오염된 거대 배열이 화면을 멈추지 않게). */
   var HEALTH_HISTORY_MIN_AT = Date.UTC(2024, 0, 1);
-  var HEALTH_HISTORY_SKEW_MS = 5 * 60 * 1000;
   var HEALTH_HISTORY_RAW_MAX = 200;
   var HEALTH_TEXT_MAX = 24;
   /* 여러 탭이 같은 상태 변화를 동시에 보면 토스트가 탭 수만큼 뜬다 — 최근 알림 하나를 적어 두고
@@ -3881,13 +3882,31 @@
   }
   var HEALTH_SERVER_AT_PAST_MS = healthServerAtLimit("past_seconds");
   var HEALTH_SERVER_AT_FUTURE_MS = healthServerAtLimit("future_seconds");
+  /* 이력 검문의 미래 허용치도 **같은 계약 상수**(`future_seconds`)를 쓴다 — 방금 채택한 서버
+     시각이 이력에서 다시 잘리지 않게(Round 67). 예전에는 5분을 따로 적어 두어, `future_seconds`
+     를 바꾸면 두 값이 조용히 갈라지는 암묵 결합이 있었다. */
+  var HEALTH_HISTORY_SKEW_MS = HEALTH_SERVER_AT_FUTURE_MS;
   var HEALTH_AT_TEXT_MAX = 40;
+  /* 서버 시각의 **모양**도 계약이 정본이다(`server_at.pattern`, Round 67). `Date.parse` 는
+     `2026-12-06 13:43:18`·`2026-12-06T13:43:18`(오프셋 없음)까지 받아 주므로, 시간대를 잃은
+     값이 KST 로 오해되거나 기기 시간대로 읽힐 수 있다. 오프셋(`+09:00`·`Z`)이 있는 값만 읽는다. */
+  var HEALTH_SERVER_AT_FIELD = (OFFICE_HEALTH_SERVER_AT && typeof OFFICE_HEALTH_SERVER_AT.field === "string")
+    ? OFFICE_HEALTH_SERVER_AT.field : "";
+  var HEALTH_AT_RE = null;
+  try {
+    HEALTH_AT_RE = (OFFICE_HEALTH_SERVER_AT && typeof OFFICE_HEALTH_SERVER_AT.pattern === "string" && OFFICE_HEALTH_SERVER_AT.pattern)
+      ? new RegExp(OFFICE_HEALTH_SERVER_AT.pattern) : null;
+  } catch (e) {
+    HEALTH_AT_RE = null;
+  }
   /* 응답을 기다리는 동안 들어온 새 요청의 콜백 — 요청이 끝난 뒤에 한꺼번에 부른다(Round 65).
      예전에는 `officeHealthPending` 이면 콜백을 **즉시** 불렀다. 그 콜백이 폴링 예약이면 아직
      진행 중인 요청 위에서 다음 타이머를 잡아, 관측 간격이 요청이 끝나기 전부터 세어져 앞당겨졌다. */
   var officeHealthWaiters = [];
-  /* 클라이언트 쪽 실패의 종류 — 이력·문구가 서로 다른 사건을 같은 말로 뭉개지 않게(Round 65). */
-  var HEALTH_ERROR_KINDS = ["shape", "network", "http"];
+  /* 클라이언트 쪽 실패의 종류 — 이력·문구가 서로 다른 사건을 같은 말로 뭉개지 않게(Round 65).
+     어휘의 정본은 계약 `office_health.client_errors` 다(Round 67) — 손 사본 대신 생성 모듈을
+     읽고, 문구 표(`HEALTH_TEXT.error`)의 키가 이 목록과 정확히 같은지는 계약 자가 검사가 본다. */
+  var HEALTH_ERROR_KINDS = contractList("office_health_client_errors");
 
   function healthAlertStates(name) {
     var list = OFFICE_HEALTH_ALERTS[name];
@@ -4123,11 +4142,16 @@
     }
   }
 
-  /* 서버 관측 시각 — `office_health_at` 이 ISO 8601(KST `+09:00`)이고 지금과 가까울 때만 채택한다.
-     파싱 실패·범위 밖(서버 시계 오류·테스트 목)은 0 → 호출부가 클라이언트 시각으로 물러난다. */
+  /* 서버 관측 시각 — `office_health_at` 이 계약의 엄격한 ISO 8601(타임존 오프셋 필수)이고 지금과
+     가까울 때만 채택한다(Round 65~67). 필드 이름·모양·창 모두 계약이 정본이다.
+     정규식을 통과하지 못한 값(공백 구분·오프셋 없음·소문자 z)·파싱 실패·범위 밖(서버 시계 오류·
+     테스트 목)은 0 → 호출부가 클라이언트 시각으로 물러난다. */
   function healthServerAt(payload) {
-    if (!payload || typeof payload.office_health_at !== "string") return 0;
-    var text = healthText(payload.office_health_at, HEALTH_AT_TEXT_MAX);
+    if (!payload || !HEALTH_SERVER_AT_FIELD || !HEALTH_AT_RE) return 0;
+    var raw = payload[HEALTH_SERVER_AT_FIELD];
+    if (typeof raw !== "string") return 0;
+    var text = healthText(raw, HEALTH_AT_TEXT_MAX);
+    if (!HEALTH_AT_RE.test(text)) return 0;
     var ms = Date.parse(text);
     if (!isFinite(ms)) return 0;
     var now = Date.now();

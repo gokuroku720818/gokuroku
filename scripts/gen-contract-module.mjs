@@ -57,6 +57,8 @@ export function contractPayload(contract, contractSha = "") {
   const reasons = health.reasons && typeof health.reasons === "object" ? health.reasons : {};
   const alerts = health.alerts && typeof health.alerts === "object" ? health.alerts : {};
   const serverAt = health.server_at && typeof health.server_at === "object" ? health.server_at : {};
+  const clientErrors = health.client_errors && typeof health.client_errors === "object" ? health.client_errors : {};
+  const errorKinds = Array.isArray(clientErrors.kinds) ? clientErrors.kinds : [];
   const reasonPairs = [];
   for (const state of states) for (const code of reasons[state] || []) reasonPairs.push([state, code]);
   return {
@@ -78,13 +80,19 @@ export function contractPayload(contract, contractSha = "") {
          정상 이력(마지막 정상 상태)이 통째로 밀려난다. */
       error_history_max: Number(alerts.error_history_max) || 0
     },
-    /* Round 66 — 서버 관측 시각 채택 범위. 화면은 이 값만 읽고 숫자를 손으로 적지 않는다. */
+    /* Round 66 — 서버 관측 시각 채택 범위. 화면은 이 값만 읽고 숫자를 손으로 적지 않는다.
+       Round 67 — 모양(`pattern`)까지 계약이 정본이다. 오프셋 없는 시각을 `Date.parse` 의
+       관대한 해석에 맡기지 않고 이 정규식으로 먼저 거른다. */
     office_health_server_at: {
       field: String(serverAt.field || ""),
       format: String(serverAt.format || ""),
+      pattern: String(serverAt.pattern || ""),
       past_seconds: Number(serverAt.past_seconds) || 0,
       future_seconds: Number(serverAt.future_seconds) || 0
-    }
+    },
+    /* Round 67 — 화면이 스스로 본 실패의 어휘(shape·network·http). 화면은 이 목록만 읽고,
+       문구 표(`HEALTH_TEXT.error`)의 키가 이 목록과 **정확히** 같은지를 자가 검사가 본다. */
+    office_health_client_errors: errorKinds.slice()
   };
 }
 

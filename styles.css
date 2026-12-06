@@ -764,6 +764,20 @@ html[data-theme="light"] .b-cfg { background: #f3f7fd; border-color: #cad7ea; }
 }
 html[data-theme="light"] .b-cfg input { background: #ffffff; }
 .b-cfg-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+/* 설정 화면의 배포 상태·이력 (Round 67) — 이력은 한 줄에 한 관측(`HEALTH_TEXT.historyJoin` 의 줄바꿈).
+   예전에는 ' · ' 로 이어 붙여 8항목이 한 문단이 되었고, 좁은 화면에서 어디까지가 한 관측인지
+   읽기 어려웠다. 좁은 폭에서도 가로로 넘치지 않게 어절 단위로 접고, 긴 영문·숫자는 아무 데서나
+   끊어 상자 밖으로 나가지 않게 한다. */
+.b-cfg-health {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#b-cfg-health-history { display: block; }
 .b-mini-btn {
   padding: 5px 9px;
   border-radius: 7px;
