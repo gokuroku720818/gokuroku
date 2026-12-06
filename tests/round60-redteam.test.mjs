@@ -10,7 +10,8 @@ import {
 } from "./lib/failure.mjs";
 import { waitForArrival } from "./lib/server-arrival.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
-import { readAppMetricMax, selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { checkGenerated } from "../scripts/gen-contract-module.mjs";
 
 /* Round 60 — 4단계 [레드팀] 15사이클.
 
@@ -37,7 +38,9 @@ test("자동화 숫자 상한은 계약 automation_metrics 한 벌이고 화면 
   assert.equal(metrics.limits.attempts, 1000);
   assert.equal(metrics.limits.budget_skips, 1000);
   assert.equal(metrics.limits.elapsed_seconds, 86400);
-  assert.deepEqual(readAppMetricMax(app), metrics.limits, "app.js AUTO_METRIC_MAX 가 계약과 다릅니다");
+  const generated = checkGenerated(REPO_ROOT);
+  assert.equal(generated.ok, true, generated.problems.join("\n"));
+  assert.deepEqual(generated.payload.auto_metric_max, metrics.limits, "생성 모듈의 자동화 숫자 상한이 계약과 다릅니다");
   const result = selfCheck({ repo: REPO_ROOT });
   assert.deepEqual(result.problems, []);
   assert.equal(result.contract.automation_metric_limits.attempts, 1000);
@@ -51,12 +54,11 @@ test("계약의 숫자 상한을 손으로 고치면 자가 검증이 잡는다"
   assert.ok(result.problems.some((problem) => problem.includes("fingerprint.value")), result.problems.join("\n"));
 });
 
-test("화면 상수만 계약과 다르게 고치면 자가 검증이 잡는다", () => {
-  const drifted = app.replace("attempts: 1000", "attempts: 999");
-  assert.notEqual(drifted, app);
+test("화면에 상수 손 사본을 다시 넣으면 자가 검증이 잡는다", () => {
+  const drifted = app + "\nvar AUTO_METRIC_MAX = { attempts: 999, budget_skips: 1000, elapsed_seconds: 86400 };\n";
   const result = selfCheck({ repo: REPO_ROOT, appSource: drifted });
   assert.equal(result.ok, false);
-  assert.ok(result.problems.some((problem) => problem.includes("AUTO_METRIC_MAX.attempts")), result.problems.join("\n"));
+  assert.ok(result.problems.some((problem) => problem.includes("손 사본")), result.problems.join("\n"));
 });
 
 // ── 2. 경로 규칙 겹침 ─────────────────────────────────────────────────
@@ -169,6 +171,10 @@ test("화면 숫자 헬퍼는 경계값을 지키고 소수 시도는 내림한�
   assert.match(helper, /n > AUTO_METRIC_MAX\[key\]/, "상한을 넘으면 버린다");
   assert.match(helper, /Math\.floor\(n\)/, "횟수는 정수로 내림한다");
   assert.match(helper, /isFinite\(n\)/, "NaN·Infinity 를 거른다");
-  /* 계약의 키·상한이 화면 라벨 표와 같은 순서·이름인지 — 라벨이 빠지면 숫자가 조용히 사라진다. */
-  assert.match(app, /\[\"attempts\", "시도"\], \["budget_skips", "건너뜀"\], \["elapsed_seconds", "초"\]\]/);
+  /* 계약의 키·상한이 생성 모듈의 라벨 표와 같은 순서·이름인지 — 라벨이 빠지면 숫자가 조용히 사라진다. */
+  const generated = checkGenerated(REPO_ROOT);
+  assert.equal(generated.ok, true, generated.problems.join("\n"));
+  assert.deepEqual(generated.payload.auto_metric_labels, [
+    ["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]
+  ]);
 });

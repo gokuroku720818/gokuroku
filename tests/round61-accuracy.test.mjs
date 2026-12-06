@@ -11,7 +11,8 @@ import {
 } from "./lib/failure.mjs";
 import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
-import { readAppMetricLabels, readAppStringArray, selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { selfCheck, CONTRACT_REL, REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
+import { checkGenerated } from "../scripts/gen-contract-module.mjs";
 
 /* Round 61 — 1단계 [정확성·논리] 16사이클.
 
@@ -167,22 +168,23 @@ test("계약 v5 는 숫자 라벨 표와 라벨 위치를 갖고, 화면 상수�
   assert.ok(contract.version >= 5, "라벨 표는 v5 에서 들어왔다: " + contract.version);
   assert.deepEqual(metrics.labels, { attempts: "시도", budget_skips: "건너뜀", elapsed_seconds: "초" });
   assert.deepEqual(metrics.suffix_keys, ["elapsed_seconds"]);
-  assert.deepEqual(readAppMetricLabels(app), [
+  const generated = checkGenerated(REPO_ROOT);
+  assert.equal(generated.ok, true, generated.problems.join("\n"));
+  assert.deepEqual(generated.payload.auto_metric_labels, [
     ["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]
   ]);
-  assert.deepEqual(readAppStringArray(app, "AUTO_METRIC_SUFFIX"), ["elapsed_seconds"]);
+  assert.deepEqual(generated.payload.auto_metric_suffix, ["elapsed_seconds"]);
   const result = selfCheck({ repo: REPO_ROOT });
   assert.deepEqual(result.problems, []);
   assert.deepEqual(result.contract.automation_metric_labels, metrics.labels);
   assert.deepEqual(result.contract.automation_metric_suffix_keys, metrics.suffix_keys);
 });
 
-test("화면 라벨만 바꾸면 자가 검증이 잡는다 — 상한만 맞추고 문구가 갈라지는 것을 막는다", () => {
-  const drifted = app.replace('["attempts", "시도"]', '["attempts", "회차"]');
-  assert.notEqual(drifted, app);
+test("화면에 라벨 손 사본을 다시 넣으면 자가 검증이 잡는다 — 상한만 맞추고 문구가 갈라지는 것을 막는다", () => {
+  const drifted = app + "\nvar AUTO_METRIC_LABELS = [[\"attempts\", \"회차\"]];\n";
   const result = selfCheck({ repo: REPO_ROOT, appSource: drifted });
   assert.equal(result.ok, false);
-  assert.ok(result.problems.some((problem) => problem.includes("AUTO_METRIC_LABELS.attempts")), result.problems.join("\n"));
+  assert.ok(result.problems.some((problem) => problem.includes("손 사본")), result.problems.join("\n"));
 });
 
 test("계약 라벨을 비우거나 모르는 키를 넣으면 자가 검증이 잡는다", () => {

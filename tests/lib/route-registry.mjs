@@ -1,4 +1,4 @@
-/* 라우트 등록 장부 — "이 페이지에 지금 어떤 규칙이 걸려 있나"를 한 곳에 모은다 (Round 61).
+/* 라우트 등록 장부 — "이 페이지에 지금 어떤 규칙이 걸려 있나"를 한 곳에 모은다 (Round 61, 확장 Round 63).
 
    Round 60 은 `injectFailure` 안에만 장부(`ACTIVE_RULES`)를 두었다. 그래서 **테스트가 직접 건**
    `page.route(...)` 는 장부에 없었고, 그 위에 실패 규칙을 얹으면 Playwright 의 "나중 규칙이 먼저"
@@ -9,13 +9,24 @@
      await injectFailure(page, "/api/office/events", { status: 500 });
        // 겹침을 몰라 통과 → 실패가 좁은 규칙에서 나는지 주입 규칙에서 나는지 알 수 없다
 
-   이제 도우미가 페이지(또는 context)의 `route`/`unroute` 를 **한 번만** 감싸, 실제로 등록된
-   문자열 글롭을 규칙 모양(`failureTarget`)으로 바꿔 장부에 남긴다. 장부는 페이지마다 따로 있고
-   (WeakMap), `unroute` 로 지운 규칙은 장부에서도 지운다.
+   이제 도우미가 페이지·context 의 `route`/`unroute` 를 **한 번만** 감싸, 실제로 등록된
+   문자열 글롭을 규칙 모양(`failureTarget`)으로 바꿔 장부에 남긴다. 장부는 scope 마다 있고
+   (WeakMap), `unroute` 로 지운 규칙은 장부에서도 지운다. `newOfficePage` 는 context 장부를
+   page 와 공유해, 페이지를 만들자마자 건 `page.route` 까지 한 장부에 남긴다(Round 62).
+
+   Round 63 — 두 가지를 더 본다.
+   - **층(layer)**: 페이지 규칙이 context 규칙보다 먼저 답한다. 그래서 겹침 판정은 같은 층
+     안에서만 한다 — context 규칙이 페이지 규칙을 덮는 일은 없으므로, 층을 섞어 던지면
+     멀쩡한 테스트를 막는다. 각 장부 항목은 `layer`("page"·"context"·"browser"·"other")를 갖는다.
+   - **`route.fallback()` 사슬**: 실패 주입은 `times` 를 다 쓰면 `route.fallback()` 으로 공용 목에
+     넘긴다. 그때 "이 규칙이 답했나"는 등록만 보고 알 수 없고 **요청이 온 뒤**에야 안다. 장부는
+     handler 에 프록시 라우트를 넘겨 `fallback()` 호출을 세고(`fallbacks`), `answered = calls -
+     fallbacks` 로 남긴다. `routeTrace(scope)` 가 그 값을 돌려준다.
 
    판정하지 않는 것 — 정규식·함수 패턴, URL 이 아닌 상대 글롭(`**\/*.png` 등 파일 패턴). 그런 규칙은
-   "무엇을 받는지" 계산할 수 없으므로 장부에 올리지 않는다(추측으로 막지 않는다). 대신 도우미보다
-   **먼저** 걸린 규칙은 도우미가 보기 전이라 장부에 없다 — e2e 는 `mockOfficeRoutes` 를 먼저 부른다.
+   "무엇을 받는지" 계산할 수 없으므로 장부에 올리지 않는다(추측으로 막지 않는다). 이런 규칙도
+   handler 는 감싸 `fallbacks` 를 세지만, 겹침 판정·`routeTrace` 의 대상은 아니다. 도우미보다
+   **먼저** 건 문자열 규칙은 `newOfficePage` 가 페이지를 만드는 순간 장부를 켜기 때문에 남는다.
 */
 
 import { failureTarget, targetCovers } from "./route-targets.mjs";
@@ -63,14 +74,25 @@ function originalsFor(scope) {
   return ORIGINALS.get(scope) || null;
 }
 
+/** 이 scope 가 어느 층인가 — Playwright 는 페이지 규칙을 context 규칙보다 먼저 본다(Round 63). */
+export function scopeLayer(scope) {
+  if (!scope) return "other";
+  if (typeof scope.goto === "function" && typeof scope.newPage !== "function") return "page";
+  if (typeof scope.newPage === "function") return "context";
+  if (typeof scope.newContext === "function") return "browser";
+  return "other";
+}
+
 function samePattern(a, b) {
   return a === b || (typeof a === "string" && typeof b === "string" && a === b);
 }
 
 /* 새 규칙이 기존 규칙을 가리는가 — 나중 규칙이 먼저 답하므로, 새 규칙이 더 넓으면 기존 좁은
-   규칙은 영원히 답하지 못한다. 그 상황을 등록 시점에 던져 "카운터는 0 인데 실패는 났다"를 막는다. */
-function assertNotShadowed(state, target) {
+   규칙은 영원히 답하지 못한다. 그 상황을 등록 시점에 던져 "카운터는 0 인데 실패는 났다"를 막는다.
+   같은 층 안에서만 본다 — 페이지 규칙은 context 규칙을 이기지만, 그것은 의도된 층 구조다(Round 63). */
+function assertNotShadowed(state, target, layer) {
   for (const entry of state.rules) {
+    if (entry.layer !== layer) continue;
     if (targetCovers(entry.target, target)) continue; // 새 규칙이 같거나 좁다 — 정상
     if (targetCovers(target, entry.target)) {
       throw new TypeError(
@@ -81,35 +103,81 @@ function assertNotShadowed(state, target) {
   }
 }
 
+/* handler 에 넘길 라우트 — `fallback()` 호출만 세고 나머지는 원래 라우트 그대로 위임한다.
+   Proxy 가 어려운 환경(구형 엔진)이면 원래 라우트를 그대로 준다(계수만 포기). */
+function tracedRoute(route, entry) {
+  try {
+    return new Proxy(route, {
+      get(target, prop) {
+        if (prop === "fallback") {
+          return function (...args) {
+            entry.fallbacks += 1;
+            return target.fallback(...args);
+          };
+        }
+        const value = target[prop];
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+    });
+  } catch {
+    return route;
+  }
+}
+
+/* 등록 하나 = 장부 항목 하나. handler 는 원본을 남기고, 감싼 함수를 Playwright 에 건다. */
+function makeEntry({ target, pattern, handler, layer }) {
+  if (typeof handler !== "function") {
+    return { target, pattern, handler, layer, calls: 0, fallbacks: 0, wrapped: handler };
+  }
+  const entry = { target, pattern, handler, layer, calls: 0, fallbacks: 0, wrapped: null };
+  entry.wrapped = function wrappedRoute(route, request) {
+    entry.calls += 1;
+    return handler.call(this, tracedRoute(route, entry), request);
+  };
+  return entry;
+}
+
+/* `unroute(pattern, handler)` — 등록 때 감싼 함수를 찾아 넘긴다. 원본 핸들러로 불러도 지워진다. */
+function wrappedForUnroute(state, pattern, handler) {
+  if (handler === undefined) return handler;
+  for (const entry of state.rules) {
+    if (!samePattern(entry.pattern, pattern)) continue;
+    if (entry.handler === handler || entry.wrapped === handler) return entry.wrapped;
+  }
+  return handler;
+}
+
 /**
  * 페이지·context 의 `route`/`unroute` 를 감싸 실제 등록을 장부에 남긴다. 여러 번 불러도 한 번만 감싼다.
  *
  * Round 62 — `{ state }` 를 주면 같은 장부를 쓴다. 페이지와 context 는 규칙이 서로 다른 층에 걸리지만
  * (페이지 규칙이 context 규칙을 이긴다), 어느 층이 어느 층을 가리는지는 **같은 장부**라야 계산된다.
  * `newOfficePage` 는 페이지를 만들자마자 context 장부를 페이지에 넘겨, 도우미보다 **먼저** 건
- * `page.route` 까지 한 장부에 남긴다.
+ * `page.route` 까지 한 장부에 남긴다. 각 항목의 `layer` 가 층을 구분한다(Round 63).
  */
 export function instrumentRoutes(scope, { state: shared } = {}) {
   if (!scope || typeof scope.route !== "function") return scope;
   if (PATCHED.has(scope)) return scope;
   const state = shared || stateFor(scope);
   if (shared) REGISTRY.set(scope, shared);
+  const layer = scopeLayer(scope);
   const originalRoute = scope.route.bind(scope);
   const originalUnroute = typeof scope.unroute === "function" ? scope.unroute.bind(scope) : null;
   state.installed = true;
   ORIGINALS.set(scope, { route: originalRoute, unroute: originalUnroute });
   scope.route = async function trackedRoute(pattern, handler) {
     const target = patternTarget(pattern);
-    if (target) assertNotShadowed(state, target);
-    const result = await originalRoute(pattern, handler);
-    if (target) state.rules.push({ target, pattern, handler });
+    const entry = makeEntry({ target, pattern, handler, layer });
+    if (target) assertNotShadowed(state, target, layer);
+    const result = await originalRoute(pattern, entry.wrapped);
+    if (target) state.rules.push(entry);
     return result;
   };
   if (originalUnroute) {
     scope.unroute = async function trackedUnroute(pattern, handler) {
-      const result = await originalUnroute(pattern, handler);
+      const result = await originalUnroute(pattern, wrappedForUnroute(state, pattern, handler));
       state.rules = state.rules.filter(
-        (entry) => !(samePattern(entry.pattern, pattern) && (handler === undefined || entry.handler === handler))
+        (entry) => !(samePattern(entry.pattern, pattern) && (handler === undefined || entry.handler === handler || entry.wrapped === handler))
       );
       return result;
     };
@@ -125,9 +193,11 @@ export async function trackRoute(scope, pattern, handler, { target } = {}) {
   const originals = originalsFor(scope);
   if (!originals) throw new TypeError("trackRoute: 라우트를 감싼 원본을 찾지 못했습니다");
   const resolved = target || patternTarget(pattern);
-  if (resolved) assertNotShadowed(state, resolved);
-  const result = await originals.route(pattern, handler);
-  if (resolved) state.rules.push({ target: resolved, pattern, handler });
+  const layer = scopeLayer(scope);
+  const entry = makeEntry({ target: resolved, pattern, handler, layer });
+  if (resolved) assertNotShadowed(state, resolved, layer);
+  const result = await originals.route(pattern, entry.wrapped);
+  if (resolved) state.rules.push(entry);
   return result;
 }
 
@@ -139,4 +209,16 @@ export function routeState(scope) {
 /** 지금 장부에 있는 규칙 모양 — 테스트·진단용. */
 export function activeRouteTargets(scope) {
   return stateFor(scope).rules.map((entry) => entry.target);
+}
+
+/** 등록된 규칙의 실행 흔적 — `{spec, layer, calls, fallbacks, answered}` (Round 63).
+ *  `fallbacks` 가 있으면 그 요청은 이 규칙이 답하지 않고 다음(먼저 건) 규칙·층으로 넘어갔다. */
+export function routeTrace(scope) {
+  return stateFor(scope).rules.map((entry) => ({
+    spec: entry.target.spec,
+    layer: entry.layer,
+    calls: entry.calls,
+    fallbacks: entry.fallbacks,
+    answered: entry.calls - entry.fallbacks,
+  }));
 }

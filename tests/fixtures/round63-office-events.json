@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "configured": false,
+  "updated_at": "2026-12-06 08:26:00",
+  "source": "Events!A1:Z200",
+  "items": [
+    {
+      "id": "1",
+      "owner": "우현",
+      "event": "[광주 서구] 「함께우뚝서구」 12월호 이달의 착한퀴즈",
+      "deadline": "2026-12-13",
+      "draw_date": "2027-01",
+      "status": "발표대기",
+      "link": "https://form.naver.com/response/IRwBOmAjnDd",
+      "note": "2026-12-03 응모완료 · 디지털 온누리상품권 1만 원(10명) · 정답 발산뻥뻥다리",
+      "updated_at": "2026-12-06 08:26:00"
+    },
+    {
+      "id": "2",
+      "owner": "우현",
+      "event": "[경기도청] 경기도뉴스포털 이용실태 및 만족도 조사",
+      "deadline": "2026-12-04",
+      "draw_date": "2026-12-18",
+      "status": "발표대기",
+      "link": "https://survey.gg.go.kr/app/onvy/qestnnm.do?onvySn=548",
+      "note": "2026-12-03 응모완료 · 네이버페이 5천 원(400명)",
+      "updated_at": "2026-12-04 08:29:10"
+    },
+    {
+      "id": "3",
+      "owner": "우현",
+      "event": "[광주 광산구] 일회용품 줄이기 환경 퀴즈 이벤트",
+      "deadline": "2026-12-09",
+      "draw_date": "2026-12-11",
+      "status": "발표대기",
+      "link": "https://form.naver.com/response/9rbrHEK6CTF",
+      "note": "2026-12-03 응모완료 · 모바일 온누리상품권 5천 원(100명)",
+      "updated_at": "2026-12-04 08:29:10"
+    }
+  ],
+  "counts": {
+    "응모완료": 0,
+    "발표대기": 3,
+    "당첨": 0,
+    "미당첨": 0
+  },
+  "owners": {
+    "우현": 3
+  }
+}

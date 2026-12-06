@@ -7,6 +7,8 @@ import { encryptStatusBody, mockOfficeRoutes, httpReply } from "./lib/office-moc
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 import { assertCacheVersions } from "./lib/cache-version.mjs";
+import { checkGenerated } from "../scripts/gen-contract-module.mjs";
+import { REPO_ROOT } from "../scripts/contract-selfcheck.mjs";
 
 /* Round 59 — ⚙️ 정기 자동화 카드의 회차 숫자(시도·건너뜀·초).
 
@@ -46,10 +48,9 @@ test("자동화 카드는 회차 숫자를 그릴 자리와 이스케이프를 �
   const helper = bodyOf(app, "function autoMetricsText");
   assert.match(helper, /typeof n !== "number"/, "숫자 타입을 확인한다(Number(null)===0 방지)");
   assert.match(helper, /isFinite\(n\)/, "NaN·Infinity 를 거른다");
-  /* 라벨은 헬퍼 밖 상수(`AUTO_METRIC_LABELS`)에 한 번만 적는다 — 본문에는 키만 있다. */
-  assert.match(app, /\["attempts", "시도"\]/, "시도 라벨");
-  assert.match(app, /\["budget_skips", "건너뜀"\]/, "건너뜀 라벨");
-  assert.match(app, /\["elapsed_seconds", "초"\]/, "초 라벨");
+  /* 라벨은 헬퍼 밖 생성 모듈(`contract-generated.js`)에 한 번만 있다 — 본문에는 키만 있다(Round 63). */
+  const labels = checkGenerated(REPO_ROOT).payload.auto_metric_labels;
+  assert.deepEqual(labels, [["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]]);
 });
 
 test("런타임 변경에 맞춰 캐시 버전이 올라갔다", async () => {
