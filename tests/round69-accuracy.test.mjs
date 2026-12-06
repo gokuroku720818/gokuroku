@@ -172,7 +172,7 @@ test("계약 v11 의 server_at 패턴은 오프셋을 ±14:00 으로 좁혔다",
   assert.ok(moduleText.includes('"instant_offset_max_minutes":' + contract.instant.offset_max_minutes), "생성 모듈 오프셋 상한이 계약과 다릅니다");
 });
 
-test("stampMs 는 오프셋 상한 ±14:00 을 넘는 시각을 0 으로 버린다", () => {
+test("stampMs 는 오프셋 상한 ±14:00 을 넘는 시각을 null 로 버린다", () => {
   assert.equal(OFFSET_MAX, 840);
   const base = Date.UTC(2026, 11, 4, 4, 26, 48);
   assert.equal(api.stampMs("2026-12-04T04:26:48Z"), base);
@@ -188,13 +188,13 @@ test("stampMs 는 오프셋 상한 ±14:00 을 넘는 시각을 0 으로 버린�
     "2026-12-04T18:26:48.500+15:00",
     "2026-12-04T23:26:48+15:00 "
   ]) {
-    assert.equal(api.stampMs(bad), 0, `표준 밖 오프셋을 시각으로 읽었습니다: ${JSON.stringify(bad)}`);
+    assert.equal(api.stampMs(bad), null, `표준 밖 오프셋을 시각으로 읽었습니다: ${JSON.stringify(bad)}`);
   }
   /* 작업함 CreatedAt 도 같은 축을 쓴다. */
   assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04T18:26:48+14:00" }), base);
-  assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04T19:26:48+15:00" }), 0);
+  assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04T19:26:48+15:00" }), null);
   /* 기존 계약 — 달력에 없는 날짜·오프셋 없는 시트 표기는 그대로다. */
-  assert.equal(api.stampMs("2026-02-31 09:00:00"), 0);
+  assert.equal(api.stampMs("2026-02-31 09:00:00"), null);
   assert.equal(api.stampMs("2026-12-04 13:26:48"), base);
 });
 

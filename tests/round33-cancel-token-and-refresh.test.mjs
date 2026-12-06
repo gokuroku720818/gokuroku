@@ -143,7 +143,8 @@ test("분석 완료를 감지하면 결과 파일을 스스로 다시 읽는다"
   assert.match(acc, /새 결과 확인 중/, "이전 결과가 있는 기간도 새 결과를 기다린다고 알려야 합니다");
 
   const load = bodyOf(app, "function loadNewsAnalyses(");
-  assert.match(load, /stampMs\(row\.created_at\) >= since - 5 \* 60 \* 1000/, "옛 결과를 새 결과로 오인하면 안 됩니다");
+  /* Round 72 — 읽을 수 없는 시각(null)은 "요청 뒤에 생긴 결과"라고 증명하지 못한다. */
+  assert.match(load, /createdMs !== null && createdMs >= since - 5 \* 60 \* 1000/, "옛 결과를 새 결과로 오인하면 안 됩니다");
 });
 
 test("에셋·캐시 버전을 함께 올렸다", () => {

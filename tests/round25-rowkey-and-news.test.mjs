@@ -36,7 +36,7 @@ function extractFn(name) {
   throw new Error(`${name} 함수 본문이 닫히지 않았습니다`);
 }
 
-const names = ["stampMs", "taskStampMs", "taskRowKey", "newsLatestRow"];
+const names = ["stampMs", "stampSortMs", "taskStampMs", "taskRowKey", "newsLatestRow"];
 const api = new Function(
   "var INSTANT_OFFSET_MAX_MINUTES = 840;\n" +
   names.map(extractFn).join("\n") +
@@ -86,8 +86,9 @@ test("stampMs 는 오프셋 표기를 같은 순간으로 읽는다", () => {
     .map(s => api.stampMs(s));
   assert.equal(new Set(same).size, 1, JSON.stringify(same));
   assert.equal(same[0], Date.UTC(2026, 11, 4, 4, 26, 48));
-  assert.equal(api.stampMs(null), 0);
-  assert.equal(api.stampMs("2026-02-31 09:00:00"), 0);
+  /* Round 72 — 읽을 수 없는 값은 null, 실제 epoch 0 은 0 이다(계약 `instant.sentinel`). */
+  assert.equal(api.stampMs(null), null);
+  assert.equal(api.stampMs("2026-02-31 09:00:00"), null);
   assert.equal(api.taskStampMs({ CreatedAt: "2026-12-04T04:26:48Z" }), same[0]);
 });
 
