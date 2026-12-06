@@ -45,14 +45,22 @@ export function patternTarget(pattern, options = {}) {
 
 const REGISTRY = new WeakMap();
 const PATCHED = new WeakSet();
+/* 원래 `route`/`unroute` 는 **scope 마다** 다르다 — 장부(state)는 공유해도 이 둘은 공유하면 안 된다.
+   Round 62 에서 페이지·context 가 장부를 공유하게 했을 때, 공유 state 에 마지막으로 감싼 scope 의
+   originalRoute 를 덮어써 context 목이 페이지에 걸리는 사고가 났다(두 탭 테스트가 잠김). */
+const ORIGINALS = new WeakMap();
 
 function stateFor(scope) {
   let state = REGISTRY.get(scope);
   if (!state) {
-    state = { rules: [], installed: false, originalRoute: null, originalUnroute: null };
+    state = { rules: [], installed: false };
     REGISTRY.set(scope, state);
   }
   return state;
+}
+
+function originalsFor(scope) {
+  return ORIGINALS.get(scope) || null;
 }
 
 function samePattern(a, b) {
@@ -73,16 +81,23 @@ function assertNotShadowed(state, target) {
   }
 }
 
-/** 페이지·context 의 `route`/`unroute` 를 감싸 실제 등록을 장부에 남긴다. 여러 번 불러도 한 번만 감싼다. */
-export function instrumentRoutes(scope) {
+/**
+ * 페이지·context 의 `route`/`unroute` 를 감싸 실제 등록을 장부에 남긴다. 여러 번 불러도 한 번만 감싼다.
+ *
+ * Round 62 — `{ state }` 를 주면 같은 장부를 쓴다. 페이지와 context 는 규칙이 서로 다른 층에 걸리지만
+ * (페이지 규칙이 context 규칙을 이긴다), 어느 층이 어느 층을 가리는지는 **같은 장부**라야 계산된다.
+ * `newOfficePage` 는 페이지를 만들자마자 context 장부를 페이지에 넘겨, 도우미보다 **먼저** 건
+ * `page.route` 까지 한 장부에 남긴다.
+ */
+export function instrumentRoutes(scope, { state: shared } = {}) {
   if (!scope || typeof scope.route !== "function") return scope;
   if (PATCHED.has(scope)) return scope;
-  const state = stateFor(scope);
+  const state = shared || stateFor(scope);
+  if (shared) REGISTRY.set(scope, shared);
   const originalRoute = scope.route.bind(scope);
   const originalUnroute = typeof scope.unroute === "function" ? scope.unroute.bind(scope) : null;
   state.installed = true;
-  state.originalRoute = originalRoute;
-  state.originalUnroute = originalUnroute;
+  ORIGINALS.set(scope, { route: originalRoute, unroute: originalUnroute });
   scope.route = async function trackedRoute(pattern, handler) {
     const target = patternTarget(pattern);
     if (target) assertNotShadowed(state, target);
@@ -107,11 +122,18 @@ export function instrumentRoutes(scope) {
 export async function trackRoute(scope, pattern, handler, { target } = {}) {
   instrumentRoutes(scope);
   const state = stateFor(scope);
+  const originals = originalsFor(scope);
+  if (!originals) throw new TypeError("trackRoute: 라우트를 감싼 원본을 찾지 못했습니다");
   const resolved = target || patternTarget(pattern);
   if (resolved) assertNotShadowed(state, resolved);
-  const result = await state.originalRoute(pattern, handler);
+  const result = await originals.route(pattern, handler);
   if (resolved) state.rules.push({ target: resolved, pattern, handler });
   return result;
+}
+
+/** 이 scope 가 쓰는 장부 — 페이지에 공유할 때 꺼낸다(Round 62). */
+export function routeState(scope) {
+  return stateFor(scope);
 }
 
 /** 지금 장부에 있는 규칙 모양 — 테스트·진단용. */

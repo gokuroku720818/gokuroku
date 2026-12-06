@@ -4,9 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-import { mockOfficeRoutes } from "./lib/office-mocks.mjs";
-import { startStatusServer } from "./lib/status-server.mjs";
+import { startOfficeRun } from "./lib/office-run.mjs";
 
 /* Round 34 — 단순화·효율 9사이클.
    1) 뉴스 화면 동기화 타이머 3벌(취소 단계표·결과 단계표·30초 interval)을 **일정표 하나 +
@@ -240,17 +238,15 @@ const PENDING_TARGET = {
 };
 
 test("모바일 390×844 — 거절된 작업 카드는 '중단 불가', 대기 작업은 취소 버튼", async () => {
-  const { server, url } = await startStatusServer();
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
-  const page = await context.newPage();
+  const run = await startOfficeRun();
+  const { page, url } = run;
   const errors = [];
   const tasks = [REFUSED_TARGET, CANCEL_ROW, PENDING_TARGET];
 
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
-    await mockOfficeRoutes(page, {
+    await run.mock({
       statusKey: TEST_PASS,
       newsAnalyses: { ok: true, items: [], updated_at: "2026-12-05 03:10:00" },
       tasks: () => tasks,
@@ -283,8 +279,6 @@ test("모바일 390×844 — 거절된 작업 카드는 '중단 불가', 대기 
     assert.ok(overflow <= 1, "가로 스크롤이 생겼습니다: " + overflow);
     assert.deepEqual(errors, []);
   } finally {
-    await context.close();
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    await run.close();
   }
 });

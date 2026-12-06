@@ -30,8 +30,9 @@ const contract = JSON.parse(await readFile(join(REPO_ROOT, CONTRACT_REL), "utf8"
 // ── 0. 캐시 버전 ─────────────────────────────────────────────────────
 test("화면·서비스워커 캐시 버전이 gc134/sw234 이상이고 서로 같다", async () => {
   const v = await assertCacheVersions(assert, { minGc: 134, minSw: 234, label: "round61" });
-  assert.equal(v.asset, "20261206gc134");
-  assert.equal(v.swCache, "v234");
+  /* Round 62 — 정확한 값 대신 하한만 본다(다음 라운드가 버전을 올려도 이 검사는 살아 있다). */
+  assert.ok(v.gc >= 134, v.asset);
+  assert.ok(v.swVersion >= 234, v.swCache);
 });
 
 // ── 1. 라우트 장부 — 페이지 전체 ─────────────────────────────────────
@@ -163,7 +164,7 @@ test("injectFailures 로 여러 경로를 걸어도 장부는 경로마다 따�
 // ── 3. 라벨 표 계약화 ────────────────────────────────────────────────
 test("계약 v5 는 숫자 라벨 표와 라벨 위치를 갖고, 화면 상수와 같다", () => {
   const metrics = contract.automation_metrics;
-  assert.equal(contract.version, 5);
+  assert.ok(contract.version >= 5, "라벨 표는 v5 에서 들어왔다: " + contract.version);
   assert.deepEqual(metrics.labels, { attempts: "시도", budget_skips: "건너뜀", elapsed_seconds: "초" });
   assert.deepEqual(metrics.suffix_keys, ["elapsed_seconds"]);
   assert.deepEqual(readAppMetricLabels(app), [

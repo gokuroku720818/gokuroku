@@ -29,8 +29,14 @@ function extractFn(name) {
   throw new Error(`${name} 함수 본문이 닫히지 않았습니다`);
 }
 
-function summary(brainStatus) {
-  return new Function("brainStatus", extractFn("brainStatusSummary") + "\nreturn brainStatusSummary();")(brainStatus);
+/* Round 62 — 연결 문구는 배포 상태(`/health` 의 office_health_state)도 함께 본다.
+   테스트 하네스는 그 값을 두 번째 인자로 넘긴다(없으면 '읽기 전'과 같은 뜻). */
+const NO_HEALTH = { checked: false, state: "", reason: "" };
+function summary(brainStatus, officeHealth = NO_HEALTH) {
+  return new Function(
+    "brainStatus", "officeHealth",
+    extractFn("brainStatusSummary") + "\nreturn brainStatusSummary();"
+  )(brainStatus, officeHealth);
 }
 
 test("세션이 필요한 서버에는 '다시 로그인'만 안내한다 (Round 42 — PIN UI 폐기)", () => {
@@ -40,6 +46,18 @@ test("세션이 필요한 서버에는 '다시 로그인'만 안내한다 (Round
 
   assert.match(summary({ checked: true, ok: true, pinRequired: true, pinValid: true }).label, /연결됨/);
   assert.match(summary({ checked: false, ok: false, pinRequired: false, pinValid: true }).label, /확인 중/);
+  /* 표식 처리 실패(degraded)는 연결됨으로 덮지 않는다 — 배포 확인이 목적이다. */
+  const degraded = summary(
+    { checked: true, ok: true, pinRequired: false, pinValid: true },
+    { checked: true, state: "degraded", reason: "collect_failed" }
+  );
+  assert.match(degraded.label, /점검 필요/);
+  /* 표식이 원래 0개(empty_window)는 장애가 아니라 연결 문구를 그대로 둔다. */
+  const empty = summary(
+    { checked: true, ok: true, pinRequired: false, pinValid: true },
+    { checked: true, state: "empty_window", reason: "no_active_markers" }
+  );
+  assert.match(empty.label, /연결됨/);
 });
 
 test("status 응답의 `pin_configured` 를 화면이 다시 해석하지 않는다", () => {

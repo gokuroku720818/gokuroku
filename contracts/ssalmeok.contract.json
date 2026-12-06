@@ -1,6 +1,6 @@
 {
   "name": "ssalmeok",
-  "version": 5,
+  "version": 6,
   "updated": "2026-12-06",
   "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49).",
   "summary_keys": [
@@ -105,6 +105,38 @@
       "elapsed_seconds"
     ]
   },
+  "instant": {
+    "hour_pattern": "[0-9]{1,2}",
+    "minute_pattern": "[0-5][0-9]",
+    "hour_max": 23,
+    "hour_digits": 2,
+    "pad_hour": true,
+    "loose_example": "2026-12-06 8:26:00",
+    "canonical_example": "2026-12-06 08:26:00",
+    "note": "사람이 시트에 적은 시각의 한 자리 시(2026-12-06 8:26:00)는 두 자리(08:26:00)로 맞춘다. 볼트 검사기(check_state_files.py)·스냅샷(snapshot.py)·백엔드(office_api.py)가 이 표 하나를 읽는다 — 시 0~23, 분·초 00~59, 초·소수·오프셋은 생략할 수 있다. 세 곳이 서로 다른 답(통과·버림·보정)을 내던 것을 한 규칙으로 모은다(Round 62)."
+  },
+  "office_health": {
+    "field": "office_health_state",
+    "reason_field": "office_health_reason",
+    "states": [
+      "ok",
+      "empty_window",
+      "degraded"
+    ],
+    "reasons": {
+      "ok": [
+        "ok"
+      ],
+      "empty_window": [
+        "no_active_markers"
+      ],
+      "degraded": [
+        "collect_failed",
+        "split_failed"
+      ]
+    },
+    "note": "`/health` 의 배포 상태 필드. 화면은 이 목록 밖의 값을 그리지 않고, `degraded` 일 때만 사용자에게 알린다. `reason` 은 사람이 읽는 문장이 아니라 짧은 코드다 — 로그·진단 문구가 바뀌어도 화면·테스트가 흔들리지 않게 코드와 문장을 나눈다(Round 62)."
+  },
   "fingerprint": {
     "algo": "sha256",
     "scope": "core",
@@ -122,10 +154,12 @@
       "draw_date",
       "deadline",
       "coupang_partners",
-      "automation_metrics"
+      "automation_metrics",
+      "instant",
+      "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "d5d03a953603bdaed85e8df4f26333d084ade5f17ee001b72782d92fc63727e2"
+    "value": "893ea3215f496ccd28cbbd5ca2141fb6efa55f478ebd6ddcbcec71c7fde7a1a3"
   },
   "coupang_partners": {
     "field": "coupang_partners",
