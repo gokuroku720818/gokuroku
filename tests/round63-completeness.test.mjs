@@ -56,7 +56,7 @@ test("contract-generated.js 는 계약에서 만든 바이트 그대로다", () 
 });
 
 test("계약 v8 의 알림 정책 — degraded 만 알리고 empty_window 는 조용하다", () => {
-  assert.equal(contract.version, 9);
+  assert.equal(contract.version, 10);
   const alerts = contract.office_health.alerts;
   assert.deepEqual(alerts.notify_states, ["degraded"]);
   assert.deepEqual(alerts.recover_states, ["ok"]);
