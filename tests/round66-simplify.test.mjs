@@ -72,10 +72,10 @@ const appSource = await readFile(join(REPO_ROOT, "app.js"), "utf8");
 const contract = JSON.parse(await readFile(join(REPO_ROOT, "contracts", "ssalmeok.contract.json"), "utf8"));
 
 // ── 1. 문구 표 단일화 ────────────────────────────────────────────────
-test("캐시 버전은 gc141/sw241 이다", async () => {
-  const v = await assertCacheVersions(assert, { minGc: 141, minSw: 241, label: "round66" });
-  assert.equal(v.gc, 141);
-  assert.equal(v.swVersion, 241);
+test("캐시 버전은 gc142/sw242 이다", async () => {
+  const v = await assertCacheVersions(assert, { minGc: 142, minSw: 242, label: "round66" });
+  assert.equal(v.gc, 142);
+  assert.equal(v.swVersion, 242);
 });
 
 test("배포 상태 문구는 app.js 의 한 표에서만 나온다", () => {
@@ -174,7 +174,7 @@ test("정상 5칸·실패 3칸을 따로 남긴다 — 실패가 이어져도 �
 // ── 3. 서버 시각 범위는 계약이 정본 ──────────────────────────────────
 test("계약 v8 의 server_at 이 생성 모듈·화면에 그대로 이어지고 숫자 사본이 없다", async () => {
   const policy = contract.office_health.server_at;
-  assert.equal(contract.version, 10);
+  assert.equal(contract.version, 11);
   assert.equal(policy.field, "office_health_at");
   assert.equal(policy.format, "iso8601");
   assert.equal(policy.past_seconds, 3600);

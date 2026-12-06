@@ -25,6 +25,14 @@
     Number(SSAL_CONTRACT.version) > 0 && typeof SSAL_CONTRACT.contract_sha256 === "string" &&
     SSAL_CONTRACT.contract_sha256.length === 64);
   var CONTRACT_NOTICE_TEXT = "계약 모듈(contract-generated.js)을 읽지 못했습니다 — 자동화 숫자·배포 상태를 표시할 수 없습니다. 새로고침해 주세요";
+  /* 순간 표기 오프셋의 상한(분, 절댓값) — 계약 `instant.offset_max_minutes` 가 정본이다(Round 69).
+     840 = ±14:00 이고, 14시면 분이 00 이어야 한다(+14:01·+15:00·-14:30 은 거부). 작업함 CreatedAt·
+     뉴스 정렬·서버 관측 시각 파서가 같은 값을 읽는다. 계약이 없을 때는 표준 최대값(840)으로
+     물러난다 — 이력 검문의 5분 fallback 과 같은 이유다(계약 결손이 시각 정렬을 통째로 끄지 않게). */
+  var INSTANT_OFFSET_MAX_MINUTES = (function () {
+    var value = Number(SSAL_CONTRACT.instant_offset_max_minutes);
+    return isFinite(value) && value > 0 && value <= 1440 ? Math.floor(value) : 840;
+  })();
 
   /* ===================== 0. 기본 유틸 ===================== */
 
@@ -3963,6 +3971,15 @@
     return text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g, "").trim();
   }
 
+  /* 계약 어휘가 실제로 실렸는가 (Round 69) — 계약 모듈 전체가 404·잘린 배포면 상태·실패 어휘가
+     빈 배열이 된다. 그때 어휘 대신 **코드 모양**만 보고 이력을 남긴다. 어휘 부재만으로 이력을
+     버리면 계약 결손 한 번에 지난 관측이 조용히 사라지고, 사용자는 "원래 이력이 없었다"와
+     구분할 수 없다. */
+  function healthVocabReady() {
+    return OFFICE_HEALTH_STATES.length > 0 && HEALTH_ERROR_KINDS.length > 0;
+  }
+  var HEALTH_CODE_RE = /^[a-z][a-z0-9_]{0,31}$/;
+
   function healthReasonKnown(state, reason) {
     if (!reason) return false;
     for (var i = 0; i < OFFICE_HEALTH_REASONS.length; i++) {
@@ -3983,13 +4000,26 @@
     var state = typeof entry.state === "string" ? entry.state.slice(0, HEALTH_TEXT_MAX) : "";
     var reason = healthText(entry.reason, HEALTH_TEXT_MAX);
     var error = typeof entry.error === "string" ? healthText(entry.error, HEALTH_TEXT_MAX) : "";
-    if (OFFICE_HEALTH_STATES.indexOf(state) < 0) {
-      state = "";
-      if (HEALTH_ERROR_KINDS.indexOf(error) < 0) return null;
-      reason = "";
+    if (healthVocabReady()) {
+      if (OFFICE_HEALTH_STATES.indexOf(state) < 0) {
+        state = "";
+        if (HEALTH_ERROR_KINDS.indexOf(error) < 0) return null;
+        reason = "";
+      } else {
+        if (reason && !healthReasonKnown(state, reason)) reason = "";
+        error = "";
+      }
     } else {
-      if (reason && !healthReasonKnown(state, reason)) reason = "";
-      error = "";
+      /* 계약 어휘 부재 — 닫힌 목록 대신 코드 모양(`ok`·`http` 같은 짧은 코드)만 본다.
+         문장·태그 조각이 이력의 문구가 되지 않게 하는 검문은 그대로다(Round 69). */
+      if (state && !HEALTH_CODE_RE.test(state)) state = "";
+      if (state) {
+        reason = HEALTH_CODE_RE.test(reason) ? reason : "";
+        error = "";
+      } else {
+        if (!HEALTH_CODE_RE.test(error)) return null;
+        reason = "";
+      }
     }
     return { at: at, state: state, reason: reason, error: error };
   }
@@ -4594,9 +4624,11 @@
   function stampMs(value) {
     /* 시각 문자열 → epoch(ms). 오프셋(Z · +09:00 · -0500)이 있으면 그대로 읽고, 없으면 시트
        관례대로 KST 로 본다. 달력에 없는 날짜(2026-02-31)는 0 — Date.UTC 가 3월 3일로 굴려
-       '최근 결과물' 맨 앞에 앉히면 안 된다. */
+       '최근 결과물' 맨 앞에 앉히면 안 된다. 오프셋 상한도 계약 `instant.offset_max_minutes`
+       (±14:00, 14시면 분 00)를 넘으면 0 이다 — `+14:30`·`+15:00` 같은 값은 표준에 없고,
+       `Date.parse` 는 이를 받아 정렬을 틀리게 만든다(Round 69). */
     var s = String(value == null ? "" : value).trim();
-    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?(Z|[+-]\d{2}:?\d{2})?$/);
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$/);
     if (m) {
       var y = +m[1], mo = +m[2], da = +m[3], hh = +(m[4] || 0), mi = +(m[5] || 0), ss = +(m[6] || 0);
       if (mo < 1 || mo > 12 || da < 1 || hh > 23 || mi > 59 || ss > 59) return 0;
@@ -4607,10 +4639,18 @@
       else if (m[7]) {
         var digits = m[7].slice(1).replace(":", "");
         var oh = +digits.slice(0, 2), om = +digits.slice(2);
-        if (oh > 23 || om > 59) return 0;
-        offsetMinutes = (m[7].charAt(0) === "-" ? -1 : 1) * (oh * 60 + om);
+        var total = oh * 60 + om;
+        if (om > 59 || total > INSTANT_OFFSET_MAX_MINUTES) return 0;
+        offsetMinutes = (m[7].charAt(0) === "-" ? -1 : 1) * total;
       }
       return Date.UTC(y, mo - 1, da, hh, mi, ss) - offsetMinutes * 60000;
+    }
+    /* ISO 모양이 아니어도 끝에 오프셋이 붙어 있으면 상한을 본다 — `Date.parse` 는 ±23:59 까지
+       받으므로, 그 길로 표준 밖 오프셋이 통과하지 않게(Round 69). */
+    var tail = /([+-])(\d{2}):?(\d{2})$/.exec(s);
+    if (tail) {
+      var tailTotal = Number(tail[2]) * 60 + Number(tail[3]);
+      if (Number(tail[3]) > 59 || tailTotal > INSTANT_OFFSET_MAX_MINUTES) return 0;
     }
     var d = Date.parse(s);
     return isNaN(d) ? 0 : d;
@@ -7018,6 +7058,14 @@
   }
   function evDueDate(value) {
     var s = evDateClean(value);
+    /* Round 69 — 오프셋 상한은 백엔드(`_parse_iso_instant`)와 같은 계약 값을 본다. 마감이
+       `2026-12-13T23:30:00+15:00` 처럼 표준 밖 오프셋을 달고 오면 날짜만 남겨 받으면 안 된다 —
+       백엔드는 그 값을 빈 값으로 내보내므로, 화면만 마감을 그리면 같은 파일을 둘이 다르게 읽는다. */
+    var offset = /([+-])(\d{2}):?(\d{2})$/.exec(s);
+    if (offset) {
+      var offsetTotal = Number(offset[2]) * 60 + Number(offset[3]);
+      if (Number(offset[3]) > 59 || offsetTotal > INSTANT_OFFSET_MAX_MINUTES) return "";
+    }
     var m = s.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?=[ T]|$)/);
     if (!m) return "";
     var y = Number(m[1]);

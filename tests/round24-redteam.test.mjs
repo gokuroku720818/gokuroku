@@ -62,6 +62,8 @@ const consts = [
   `var OBSIDIAN_ROOM = ${constOf("OBSIDIAN_ROOM")};`,
   arrayOf("RELAY_STEPS"),
   arrayOf("LEGACY_RELAY_STEPS"),
+  /* Round 69 — 계약 `instant.offset_max_minutes`(840 = ±14:00). 화면 상수는 생성 모듈을 읽는다. */
+  "var INSTANT_OFFSET_MAX_MINUTES = 840;",
   arrayOf("TASK_REPLY_FIELDS"),
   arrayOf("TASK_RESULT_FIELDS"),
   /* Round 39 — 표와 제거 정규식은 생성 블록 하나에 있다. */

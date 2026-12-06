@@ -38,6 +38,7 @@ function extractFn(name) {
 
 const names = ["stampMs", "taskStampMs", "taskRowKey", "newsLatestRow"];
 const api = new Function(
+  "var INSTANT_OFFSET_MAX_MINUTES = 840;\n" +
   names.map(extractFn).join("\n") +
     "\nreturn {" + names.map(n => `${n}: ${n}`).join(", ") + "};"
 )();

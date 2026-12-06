@@ -435,6 +435,13 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
      계약의 느슨한 예시가 정규 예시로 보정되는지를 저장소 하나에서 확인한다(형제 없이도 성립). */
   const instant = contract?.instant || {};
   info.instant = instant;
+  /* Round 69 — 순간 표기의 오프셋 상한은 실제 표준 최대 ±14:00(840분)이다. 이 값보다 넓히면
+     `+15:00` 이 통과해 작업함·뉴스 시각이 표준 밖으로 흔들린다. */
+  const offsetMax = instant.offset_max_minutes;
+  info.instant_offset_max_minutes = offsetMax;
+  if (!Number.isInteger(offsetMax) || offsetMax !== 840) {
+    problems.push(`instant.offset_max_minutes 는 840(±14:00) 이어야 합니다: ${JSON.stringify(offsetMax)}`);
+  }
   const instantRules = {
     hour_pattern: typeof instant.hour_pattern === "string" ? instant.hour_pattern : null,
     minute_pattern: typeof instant.minute_pattern === "string" ? instant.minute_pattern : null,
@@ -585,8 +592,7 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     atRe = typeof serverAt.pattern === "string" && serverAt.pattern ? new RegExp(serverAt.pattern) : null;
   } catch (error) {
     problems.push(`office_health.server_at.pattern 이 정규식이 아닙니다: ${error.message}`);
-  }
-  if (!atRe) {
+  }  if (!atRe) {
     problems.push("office_health.server_at.pattern 이 없습니다 — 오프셋 없는 시각을 거부할 수 없습니다");
   } else {
     const good = Array.isArray(serverAt.examples) ? serverAt.examples : [];
@@ -615,8 +621,21 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       "2026-12-06T24:00:00+09:00",
       "2026-12-06T13:60:00+09:00",
       "2026-12-06T13:43:60+09:00",
+      /* Round 69 — 오프셋은 실제 표준 최대 ±14:00 이다. 14시면 분이 00 이어야 하고,
+         14시를 넘는 오프셋(+14:30·+14:59·+15:00·-14:01)은 받지 않는다. */
+      "2026-12-06T13:43:18+14:01",
+      "2026-12-06T13:43:18+14:30",
+      "2026-12-06T13:43:18+14:59",
+      "2026-12-06T13:43:18+15:00",
+      "2026-12-06T13:43:18-14:01",
+      "2026-12-06T13:43:18-15:00",
     ]) {
       if (atRe.test(bad)) problems.push(`office_health.server_at.pattern 이 받으면 안 되는 모양을 받습니다: ${JSON.stringify(bad)}`);
+    }
+    /* Round 69 — 경계값은 반대로 **받아야** 한다. 표준 최대(+14:00)를 거부하면 서버가
+       실을 수 있는 정당한 값을 잃는다. */
+    for (const edge of ["2026-12-06T13:43:18+14:00", "2026-12-06T13:43:18-14:00", "2026-12-06T13:43:18+13:59"]) {
+      if (!atRe.test(edge)) problems.push(`office_health.server_at.pattern 이 경계 오프셋을 거부합니다: ${JSON.stringify(edge)}`);
     }
     /* Round 68 — 정규식은 2026-02-30(2월 30일)·2026-04-31(4월 31일)을 자릿수만으로
        통과시킨다. `Date.parse` 가 3월 2일·5월 1일로 조용히 굴리므로, 화면이 연/월/일
@@ -644,6 +663,19 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       problems.push(`office_health.client_errors.kinds 항목이 코드 모양이 아닙니다: ${JSON.stringify(kind)}`);
     }
   }
+  /* Round 69 — 문구 표 `HEALTH_TEXT.error` 값의 길이 상한도 계약이 정본이다. 자가 검사 안에
+     30/60 을 적어 두면 세 저장소의 검사기·화면이 서로 다른 상한을 쓰게 된다. */
+  const textLimits = health.text_limits && typeof health.text_limits === "object" ? health.text_limits : {};
+  info.office_health_text_limits = textLimits;
+  for (const field of ["history", "text"]) {
+    const limit = textLimits[field];
+    if (!Number.isInteger(limit) || limit < 1 || limit > 120) {
+      problems.push(`office_health.text_limits.${field} 는 1~120 정수여야 합니다: ${JSON.stringify(limit)}`);
+    }
+  }
+  if (Number.isInteger(textLimits.history) && Number.isInteger(textLimits.text) && textLimits.history > textLimits.text) {
+    problems.push("office_health.text_limits.history 가 text 보다 깁니다 — 한 줄 이력이 설정 문구보다 길 수 없습니다");
+  }
   info.app_office_health_states = payload.office_health_states || null;
   info.app_office_health_reasons = payload.office_health_reasons || null;
   if (generated.ok && payload) {
@@ -664,6 +696,16 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
     if (JSON.stringify(payload.office_health_client_errors) !== JSON.stringify(healthClientErrorsPayload(clientErrors))) {
       problems.push(`생성 모듈 office_health_client_errors 가 계약 client_errors.kinds 와 다릅니다: ${JSON.stringify(payload.office_health_client_errors)}`);
     }
+    /* Round 69 — 문구 길이 상한과 순간 오프셋 상한도 생성 모듈이 싣는 값이다. */
+    if (JSON.stringify(payload.office_health_text_limits) !== JSON.stringify({
+      history: Number(textLimits.history) || 0,
+      text: Number(textLimits.text) || 0,
+    })) {
+      problems.push(`생성 모듈 office_health_text_limits 가 계약과 다릅니다: ${JSON.stringify(payload.office_health_text_limits)}`);
+    }
+    if (payload.instant_offset_max_minutes !== (Number(instant.offset_max_minutes) || 0)) {
+      problems.push(`생성 모듈 instant_offset_max_minutes 가 계약과 다릅니다: ${JSON.stringify(payload.instant_offset_max_minutes)}`);
+    }
   }
   if (appSource != null) {
     requireGeneratedUse(appSource, problems, [
@@ -672,7 +714,15 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       ["OFFICE_HEALTH_ALERTS", /var\s+OFFICE_HEALTH_ALERTS\s*=\s*\(SSAL_CONTRACT\.office_health_alerts/],
       ["OFFICE_HEALTH_SERVER_AT", /var\s+OFFICE_HEALTH_SERVER_AT\s*=\s*\(SSAL_CONTRACT\.office_health_server_at/],
       ["HEALTH_ERROR_KINDS", /var\s+HEALTH_ERROR_KINDS\s*=\s*contractList\(\s*"office_health_client_errors"\s*\)/],
+      ["INSTANT_OFFSET_MAX_MINUTES", /var\s+INSTANT_OFFSET_MAX_MINUTES\s*=[\s\S]{0,240}SSAL_CONTRACT\.instant_offset_max_minutes/],
     ]);
+    /* Round 69 — 시각 정렬·작업함 CreatedAt(`stampMs`)과 뉴스 마감(`evDueDate`)이 같은 상한을 본다. */
+    if (!/total\s*>\s*INSTANT_OFFSET_MAX_MINUTES/.test(appSource)) {
+      problems.push("app.js stampMs 가 계약 오프셋 상한(INSTANT_OFFSET_MAX_MINUTES)을 쓰지 않습니다");
+    }
+    if (!/offsetTotal\s*>\s*INSTANT_OFFSET_MAX_MINUTES/.test(appSource)) {
+      problems.push("app.js evDueDate 가 계약 오프셋 상한(INSTANT_OFFSET_MAX_MINUTES)을 쓰지 않습니다");
+    }
     if (/var\s+OFFICE_HEALTH_(?:STATES|REASONS)\s*=\s*(?:\{|\[)/.test(appSource)) {
       problems.push("app.js 에 배포 상태 어휘의 손 사본이 남아 있습니다 — 생성 모듈(contract-generated.js)만 읽어야 합니다");
     }
@@ -692,7 +742,11 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
          (1) 비어 있지 않고 앞뒤 공백이 없어야, (2) 제어문자·방향 제어·태그 조각이 없어야,
          (3) 화면 한 줄에 들어갈 길이여야 한다. 같은 실패 문구가 두 종류에 붙으면 하나로
          뭉개지므로 값도 종류마다 달라야 한다. */
-      const limits = { history: 30, text: 60 };
+      const limits = {};
+      for (const field of ["history", "text"]) {
+        const limit = textLimits[field];
+        limits[field] = Number.isInteger(limit) && limit > 0 ? limit : null;
+      }
       const unsafe = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff<>]/;
       const seenValues = { history: new Map(), text: new Map() };
       for (const kind of labelKeys) {
@@ -707,7 +761,7 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
           if (value !== value.trim()) {
             problems.push(`app.js ${where} 에 앞뒤 공백이 있습니다: ${JSON.stringify(value)}`);
           }
-          if (value.length > limits[field]) {
+          if (limits[field] != null && value.length > limits[field]) {
             problems.push(`app.js ${where} 가 ${limits[field]}자를 넘습니다: ${JSON.stringify(value)}`);
           }
           if (unsafe.test(value)) {

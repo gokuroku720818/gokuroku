@@ -1,12 +1,12 @@
 /* 피클 비서실 · Pickle Office — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v241";
+var CACHE = CACHE_PREFIX + "v242";
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261206gc141",
-  "./app.js?v=20261206gc141",
-  "./contract-generated.js?v=20261206gc141",
+  "./styles.css?v=20261206gc142",
+  "./app.js?v=20261206gc142",
+  "./contract-generated.js?v=20261206gc142",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
