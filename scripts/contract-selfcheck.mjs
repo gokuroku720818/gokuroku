@@ -322,6 +322,10 @@ export function selfCheck({ repo = REPO_ROOT, contract, appSource } = {}) {
       const label = metricLabels[key];
       if (typeof label !== "string" || !label || label !== label.trim() || label.length > 8) {
         problems.push(`automation_metrics.labels.${key} 가 1~8자 문자열이 아닙니다: ${JSON.stringify(label)}`);
+      } else if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff<>]/.test(label)) {
+        /* 화면 문구가 되는 값 — 제어문자·방향 제어·태그 조각이 섞이면 표시가 흔들리거나 인라인 시
+           스크립트 경계를 흔든다. 생성기가 이스케이프하지만, 계약 자체를 검문한다(Round 64). */
+        problems.push(`automation_metrics.labels.${key} 에 제어문자·태그 조각이 있습니다: ${JSON.stringify(label)}`);
       }
     }
   }

@@ -29,7 +29,7 @@
    **먼저** 건 문자열 규칙은 `newOfficePage` 가 페이지를 만드는 순간 장부를 켜기 때문에 남는다.
 */
 
-import { failureTarget, targetCovers } from "./route-targets.mjs";
+import { failureTarget, matcherForTarget, targetCovers } from "./route-targets.mjs";
 
 export { failureTarget, matcherForTarget, targetCovers } from "./route-targets.mjs";
 
@@ -103,17 +103,31 @@ function assertNotShadowed(state, target, layer) {
   }
 }
 
-/* handler 에 넘길 라우트 — `fallback()` 호출만 세고 나머지는 원래 라우트 그대로 위임한다.
-   Proxy 가 어려운 환경(구형 엔진)이면 원래 라우트를 그대로 준다(계수만 포기). */
-function tracedRoute(route, entry) {
+/* handler 에 넘길 라우트 — `fallback()`·`fulfill()`·`abort()` 를 세고 나머지는 원래 라우트 그대로
+   위임한다. Proxy 가 어려운 환경(구형 엔진)이면 원래 라우트를 그대로 준다(계수만 포기).
+
+   Round 64 — 예전에는 `answered = calls - fallbacks` 로 셌다. 그 식은 **아직 답하지 않은** 요청
+   (지연 응답·동시 요청)을 "답했다"로 세므로, 동시에 들어온 두 요청에서 폴백 계수가 경합하면
+   장부가 사실과 다른 답을 준다. 이제 답한 순간(fulfill·abort·continue_)과 넘긴 순간(fallback)을
+   따로 세고, 둘 다 아닌 요청은 `inFlight` 로 남긴다. */
+function tracedRoute(route, entry, settle) {
+  const answer = (prop) => function (...args) {
+    entry.answered += 1;
+    if (settle) settle();
+    return route[prop](...args);
+  };
   try {
     return new Proxy(route, {
       get(target, prop) {
         if (prop === "fallback") {
           return function (...args) {
             entry.fallbacks += 1;
+            if (settle) settle();
             return target.fallback(...args);
           };
+        }
+        if ((prop === "fulfill" || prop === "abort" || prop === "continue_") && typeof target[prop] === "function") {
+          return answer(prop);
         }
         const value = target[prop];
         return typeof value === "function" ? value.bind(target) : value;
@@ -124,17 +138,56 @@ function tracedRoute(route, entry) {
   }
 }
 
-/* 등록 하나 = 장부 항목 하나. handler 는 원본을 남기고, 감싼 함수를 Playwright 에 건다. */
-function makeEntry({ target, pattern, handler, layer }) {
-  if (typeof handler !== "function") {
-    return { target, pattern, handler, layer, calls: 0, fallbacks: 0, wrapped: handler };
-  }
-  const entry = { target, pattern, handler, layer, calls: 0, fallbacks: 0, wrapped: null };
+/* 등록 하나 = 장부 항목 하나. handler 는 원본을 남기고, 감싼 함수를 Playwright 에 건다.
+   `meta.remaining()` 이 있으면 그 규칙이 몇 번 더 답할 수 있는지(`주입 실패의 남은 횟수`)를 장부가 읽는다. */
+function makeEntry({ target, pattern, handler, layer, meta }) {
+  const entry = {
+    target, pattern, handler, layer, meta: meta || null,
+    calls: 0, answered: 0, fallbacks: 0, inFlight: 0, firstAt: 0, lastAt: 0,
+    wrapped: typeof handler === "function" ? null : handler
+  };
+  if (typeof handler !== "function") return entry;
   entry.wrapped = function wrappedRoute(route, request) {
     entry.calls += 1;
-    return handler.call(this, tracedRoute(route, entry), request);
+    entry.inFlight += 1;
+    entry.lastAt = Date.now();
+    if (!entry.firstAt) entry.firstAt = entry.lastAt;
+    /* 한 요청은 한 번만 '정리'된다 — fulfill 뒤 fallback 처럼 둘 다 부르는 핸들러도 inFlight 가 음수가 되지 않게. */
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      entry.inFlight = Math.max(0, entry.inFlight - 1);
+    };
+    let result;
+    try {
+      result = handler.call(this, tracedRoute(route, entry, settle), request);
+    } catch (error) {
+      settle();
+      throw error;
+    }
+    if (result && typeof result.then === "function") {
+      return result.then(
+        (value) => { settle(); return value; },
+        (error) => { settle(); throw error; }
+      );
+    }
+    settle();
+    return result;
   };
   return entry;
+}
+
+function remainingOf(entry) {
+  try {
+    if (entry.meta && typeof entry.meta.remaining === "function") {
+      const value = Number(entry.meta.remaining());
+      return Number.isFinite(value) ? value : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /* `unroute(pattern, handler)` — 등록 때 감싼 함수를 찾아 넘긴다. 원본 핸들러로 불러도 지워진다. */
@@ -187,14 +240,14 @@ export function instrumentRoutes(scope, { state: shared } = {}) {
 }
 
 /** 장부에 남기며 라우트를 건다. `target` 을 주면 패턴(함수·정규식) 대신 그 모양으로 판정한다. */
-export async function trackRoute(scope, pattern, handler, { target } = {}) {
+export async function trackRoute(scope, pattern, handler, { target, meta } = {}) {
   instrumentRoutes(scope);
   const state = stateFor(scope);
   const originals = originalsFor(scope);
   if (!originals) throw new TypeError("trackRoute: 라우트를 감싼 원본을 찾지 못했습니다");
   const resolved = target || patternTarget(pattern);
   const layer = scopeLayer(scope);
-  const entry = makeEntry({ target: resolved, pattern, handler, layer });
+  const entry = makeEntry({ target: resolved, pattern, handler, layer, meta });
   if (resolved) assertNotShadowed(state, resolved, layer);
   const result = await originals.route(pattern, entry.wrapped);
   if (resolved) state.rules.push(entry);
@@ -211,14 +264,85 @@ export function activeRouteTargets(scope) {
   return stateFor(scope).rules.map((entry) => entry.target);
 }
 
-/** 등록된 규칙의 실행 흔적 — `{spec, layer, calls, fallbacks, answered}` (Round 63).
- *  `fallbacks` 가 있으면 그 요청은 이 규칙이 답하지 않고 다음(먼저 건) 규칙·층으로 넘어갔다. */
+/** 등록된 규칙의 실행 흔적 — `{spec, layer, calls, answered, fallbacks, inFlight, remaining}` (Round 63~64).
+ *  `fallbacks` 가 있으면 그 요청은 이 규칙이 답하지 않고 다음(먼저 건) 규칙·층으로 넘어갔다.
+ *  `inFlight` 는 아직 답도 폴백도 하지 않은 요청 수다 — 동시 요청의 계수 경합을 이 값으로 본다. */
 export function routeTrace(scope) {
   return stateFor(scope).rules.map((entry) => ({
     spec: entry.target.spec,
     layer: entry.layer,
     calls: entry.calls,
+    answered: entry.answered,
     fallbacks: entry.fallbacks,
-    answered: entry.calls - entry.fallbacks,
+    inFlight: entry.inFlight,
+    remaining: remainingOf(entry),
+    firstAt: entry.firstAt,
+    lastAt: entry.lastAt,
   }));
+}
+
+/* 층 순서 — Playwright 는 페이지 규칙을 context 규칙보다 먼저 보고, 같은 층에서는 **나중에 건**
+   규칙을 먼저 본다. `routeChain` 이 그 순서를 장부에서 재구성한다. */
+const LAYER_RANK = { page: 0, context: 1, browser: 2, other: 3 };
+
+function targetMatches(target, url) {
+  try {
+    return matcherForTarget(target)(url);
+  } catch {
+    return false;
+  }
+}
+
+/** URL 하나가 만나게 될 규칙 사슬 — `[{order, spec, layer, calls, answered, fallbacks, inFlight, remaining}]`.
+ *
+ *  Round 64 — 장부가 "무엇이 걸려 있나"만 답했고, "이 요청이 어느 규칙부터 만나는가"는 사람이
+ *  등록 순서를 세어 추정해야 했다. 폴백 사슬이 길어지면(페이지 규칙 → context 규칙) 어느 규칙이
+ *  답했는지 사후에만 알 수 있었으므로, URL 을 주면 그 사슬을 **순서대로** 돌려준다.
+ *  판정할 수 없는 규칙(정규식·함수·파일 글롭)은 사슬에 올리지 않는다(추측하지 않는다). */
+export function routeChain(scope, url) {
+  const text = String(url == null ? "" : url);
+  let parsed = null;
+  try { parsed = new URL(text); } catch { return []; }
+  const candidates = [];
+  stateFor(scope).rules.forEach((entry, index) => {
+    if (!entry.target) return;
+    if (!targetMatches(entry.target, parsed)) return;
+    candidates.push({ entry, index });
+  });
+  candidates.sort((a, b) => {
+    const layerA = Object.prototype.hasOwnProperty.call(LAYER_RANK, a.entry.layer) ? LAYER_RANK[a.entry.layer] : 9;
+    const layerB = Object.prototype.hasOwnProperty.call(LAYER_RANK, b.entry.layer) ? LAYER_RANK[b.entry.layer] : 9;
+    if (layerA !== layerB) return layerA - layerB;
+    return b.index - a.index;
+  });
+  return candidates.map(({ entry }, order) => ({
+    order,
+    spec: entry.target.spec,
+    layer: entry.layer,
+    calls: entry.calls,
+    answered: entry.answered,
+    fallbacks: entry.fallbacks,
+    inFlight: entry.inFlight,
+    remaining: remainingOf(entry),
+  }));
+}
+
+/** scope 전체의 합계 — 동시 요청이 장부에 남긴 경합을 한 줄로 본다(Round 64). */
+export function routeSummary(scope) {
+  const trace = routeTrace(scope);
+  const total = (key) => trace.reduce((sum, entry) => sum + (Number(entry[key]) || 0), 0);
+  const calls = total("calls");
+  const answered = total("answered");
+  const fallbacks = total("fallbacks");
+  const inFlight = total("inFlight");
+  return {
+    rules: trace.length,
+    calls,
+    answered,
+    fallbacks,
+    inFlight,
+    /* 답도 폴백도 안 한 요청이 있다 = 아직 진행 중. 옛 식(calls-fallbacks)은 이 요청을 답으로 셌다. */
+    pending: inFlight,
+    resolved: answered + fallbacks,
+  };
 }

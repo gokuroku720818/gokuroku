@@ -18,6 +18,13 @@
     var value = SSAL_CONTRACT[name];
     return Array.isArray(value) ? value : [];
   }
+  /* 계약 모듈이 실제로 실렸는가 (Round 64). 없으면 숫자 상한·배포 상태 어휘가 비어 화면은
+     조용히 아무것도 그리지 않는다 — 그 침묵을 "값이 0"으로 오해하지 않도록, 화면 어딘가에
+     **계약 모듈을 읽지 못했다**는 안내를 남긴다(대시보드 카드 + 설정 한 줄 + 세션 첫 토스트). */
+  var CONTRACT_READY = !!(SSAL_CONTRACT && typeof SSAL_CONTRACT === "object" &&
+    Number(SSAL_CONTRACT.version) > 0 && typeof SSAL_CONTRACT.contract_sha256 === "string" &&
+    SSAL_CONTRACT.contract_sha256.length === 64);
+  var CONTRACT_NOTICE_TEXT = "계약 모듈(contract-generated.js)을 읽지 못했습니다 — 자동화 숫자·배포 상태를 표시할 수 없습니다. 새로고침해 주세요";
 
   /* ===================== 0. 기본 유틸 ===================== */
 
@@ -3783,15 +3790,37 @@
      이력은 몇 개까지 남기는가. 계약 `office_health.alerts` 가 정본이다(Round 63). */
   var OFFICE_HEALTH_ALERTS = (SSAL_CONTRACT.office_health_alerts && typeof SSAL_CONTRACT.office_health_alerts === "object")
     ? SSAL_CONTRACT.office_health_alerts : {};
-  var officeHealth = { checked: false, state: "", reason: "" };
+  var officeHealth = { checked: false, state: "", reason: "", error: "" };
   var officeHealthPending = false;
+  /* 늦게 도착한 옛 응답이 새 응답을 덮지 않게 — 요청 순번(Round 64). */
+  var officeHealthSeq = 0;
+  var officeHealthApplied = 0;
   /* 상태 이력 — 같은 상태가 이어지는 동안에는 쌓지 않고, 상태나 사유가 바뀐 관측만 남긴다.
      `empty_window` 도 이력에는 남긴다(장애는 아니지만 "그때 표식이 0개였다"는 사실은 이력이다). */
   var OFFICE_HEALTH_HISTORY_KEY = "jabis-office-health-history-v1";
   var officeHealthHistory = [];
   var officeHealthHistoryLoaded = false;
-  /* 상태 변화 알림은 부팅 1회 확인으로는 알 수 없다 — 화면이 보일 때만 10분에 한 번 더 본다. */
-  var HEALTH_POLL_MS = 10 * 60 * 1000;
+  /* 이력 검문 상수 (Round 64) — `localStorage` 는 손님 코드가 닿는 자리다. 확장·주입 스크립트·
+     옛 버전이 남긴 값이 그대로 설정 화면 문구가 되므로, 읽을 때 **시각·상태·사유**를 검문한다.
+       - 시각: 2024-01-01 이전이거나 지금보다 5분 넘게 미래인 관측은 버린다(위조·시계 오차).
+       - 상태: 계약의 상태 목록 밖은 버린다(모르는 값이 문구가 되지 않게).
+       - 사유: 그 상태의 계약 사유 코드만 남긴다(자유 문장·`<img onerror>` 같은 문자열 차단).
+       - 배열: 마지막 200개만 본다(오염된 거대 배열이 화면을 멈추지 않게). */
+  var HEALTH_HISTORY_MIN_AT = Date.UTC(2024, 0, 1);
+  var HEALTH_HISTORY_SKEW_MS = 5 * 60 * 1000;
+  var HEALTH_HISTORY_RAW_MAX = 200;
+  var HEALTH_TEXT_MAX = 24;
+  /* 여러 탭이 같은 상태 변화를 동시에 보면 토스트가 탭 수만큼 뜬다 — 최근 알림 하나를 적어 두고
+     같은 사건이 60초 안에 또 오면 띄우지 않는다(Round 64). */
+  var HEALTH_NOTIFY_KEY = "jabis-office-health-notify-v1";
+  var HEALTH_NOTIFY_DEDUPE_MS = 60 * 1000;
+  /* 상태 변화 알림은 부팅 1회 확인으로는 알 수 없다 — 화면이 보일 때만 주기적으로 더 본다.
+     Round 64 — 고정 10분 대신 **실패하면 두 배씩 늘리고 60분에서 멈춘다**(지수 백오프). 무료
+     서버를 깨우지 않으려는 시도가 실패를 반복할 때 10분마다 계속 두드리지 않게. */
+  var HEALTH_POLL_BASE_MS = 10 * 60 * 1000;
+  var HEALTH_POLL_MAX_MS = 60 * 60 * 1000;
+  var HEALTH_POLL_JITTER = 0.1;
+  var healthPoll = { failures: 0, delay: HEALTH_POLL_BASE_MS, lastAt: 0, nextAt: 0, timer: null };
 
   function healthAlertStates(name) {
     var list = OFFICE_HEALTH_ALERTS[name];
@@ -3807,26 +3836,119 @@
     return Math.floor(max);
   }
 
+  /* 저장소에서 읽은 문자열 하나 — 제어문자·방향 제어·줄바꿈을 지우고 길이를 자른다. 화면 문구가
+     되는 값이라 눈에 안 보이는 문자로 문장을 흔들지 못하게 한다(Round 64). */
+  function healthText(value, max) {
+    var text = String(value == null ? "" : value).slice(0, max);
+    return text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g, "").trim();
+  }
+
+  function healthReasonKnown(state, reason) {
+    if (!reason) return false;
+    for (var i = 0; i < OFFICE_HEALTH_REASONS.length; i++) {
+      if (OFFICE_HEALTH_REASONS[i][0] === state && OFFICE_HEALTH_REASONS[i][1] === reason) return true;
+    }
+    return false;
+  }
+
+  /* 이력 한 항목 검문 — 통과하지 못하면 null. */
+  function cleanHealthHistoryEntry(entry, now) {
+    if (!entry || typeof entry !== "object") return null;
+    if (typeof entry.at !== "number" || !isFinite(entry.at)) return null;
+    var at = Math.round(entry.at);
+    if (at < HEALTH_HISTORY_MIN_AT || at > now + HEALTH_HISTORY_SKEW_MS) return null;
+    var state = typeof entry.state === "string" ? entry.state.slice(0, HEALTH_TEXT_MAX) : "";
+    if (OFFICE_HEALTH_STATES.indexOf(state) < 0) return null;
+    var reason = healthText(entry.reason, HEALTH_TEXT_MAX);
+    if (reason && !healthReasonKnown(state, reason)) reason = "";
+    return { at: at, state: state, reason: reason };
+  }
+
+  function cleanHealthHistory(parsed, now) {
+    if (!Array.isArray(parsed)) return [];
+    var list = parsed.length > HEALTH_HISTORY_RAW_MAX ? parsed.slice(-HEALTH_HISTORY_RAW_MAX) : parsed;
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var entry = cleanHealthHistoryEntry(list[i], now);
+      if (!entry) continue;
+      var key = entry.at + "|" + entry.state + "|" + entry.reason;
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push(entry);
+    }
+    /* 저장 순서를 믿지 않고 시각으로 정렬한다 — 위조된 배열이 화면에서 "최근"을 바꾸지 못하게. */
+    out.sort(function (a, b) { return a.at - b.at; });
+    return out.slice(-healthHistoryMax());
+  }
+
+  function readStoredHealthHistory() {
+    var raw = null;
+    try { raw = localStorage.getItem(OFFICE_HEALTH_HISTORY_KEY); } catch (e) { return []; }
+    if (!raw) return [];
+    var parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) { return []; }
+    return cleanHealthHistory(parsed, Date.now());
+  }
+
   function loadOfficeHealthHistory() {
     officeHealthHistoryLoaded = true;
-    var raw = null;
-    try { raw = localStorage.getItem(OFFICE_HEALTH_HISTORY_KEY); } catch (e) { raw = null; }
-    if (!raw) return;
-    var parsed = null;
-    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
-    if (!Array.isArray(parsed)) return;
-    officeHealthHistory = parsed.filter(function (entry) {
-      return entry && typeof entry === "object" &&
-        typeof entry.at === "number" && isFinite(entry.at) &&
-        typeof entry.state === "string" && OFFICE_HEALTH_STATES.indexOf(entry.state) !== -1 &&
-        (entry.reason === undefined || typeof entry.reason === "string");
-    }).map(function (entry) {
-      return { at: entry.at, state: entry.state, reason: String(entry.reason || "").slice(0, 32) };
-    }).slice(-healthHistoryMax());
+    officeHealthHistory = readStoredHealthHistory();
   }
 
   function saveOfficeHealthHistory() {
     try { localStorage.setItem(OFFICE_HEALTH_HISTORY_KEY, JSON.stringify(officeHealthHistory)); } catch (e) {}
+  }
+
+  /* 두 이력을 시각·상태·사유로 합친다 — 다른 탭이 같은 순간에 쓴 항목을 덮지 않게(Round 64). */
+  function mergeHealthHistory(current, extra) {
+    var all = [];
+    var seen = {};
+    var push = function (entry) {
+      if (!entry) return;
+      var key = entry.at + "|" + entry.state + "|" + entry.reason;
+      if (seen[key]) return;
+      seen[key] = true;
+      all.push(entry);
+    };
+    var i;
+    for (i = 0; i < (current || []).length; i++) push(current[i]);
+    for (i = 0; i < (extra || []).length; i++) push(extra[i]);
+    all.sort(function (a, b) { return a.at - b.at; });
+    return all.slice(-healthHistoryMax());
+  }
+
+  function recordOfficeHealth(entry) {
+    var base = officeHealthHistoryLoaded ? officeHealthHistory : readStoredHealthHistory();
+    officeHealthHistory = mergeHealthHistory(base, [entry]);
+    officeHealthHistoryLoaded = true;
+    saveOfficeHealthHistory();
+  }
+
+  /* 이 알림을 내가 띄울 차례인가 — 같은 사건(종류·상태·사유)이 60초 안에 이미 떴으면 다른 탭이
+     띄운 것으로 보고 건너뛴다. 이 표식도 저장소 값이라 읽을 때 모양을 검문한다. */
+  function claimHealthNotice(kind, state, reason) {
+    var now = Date.now();
+    var key = kind + "|" + state + "|" + reason;
+    var last = null;
+    try { last = JSON.parse(localStorage.getItem(HEALTH_NOTIFY_KEY) || "null"); } catch (e) { last = null; }
+    if (last && typeof last === "object" && last.key === key && typeof last.at === "number" &&
+        isFinite(last.at) && last.at <= now && now - last.at < HEALTH_NOTIFY_DEDUPE_MS) {
+      return false;
+    }
+    try { localStorage.setItem(HEALTH_NOTIFY_KEY, JSON.stringify({ key: key, at: now })); } catch (e) {}
+    return true;
+  }
+
+  /* 다른 탭이 이력을 바꿨다 — 토스트 없이 이력만 다시 읽어 설정 화면을 맞춘다. */
+  function watchOfficeHealthStorage() {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    window.addEventListener("storage", function (event) {
+      if (!event || event.key !== OFFICE_HEALTH_HISTORY_KEY) return;
+      officeHealthHistory = readStoredHealthHistory();
+      officeHealthHistoryLoaded = true;
+      paintOfficeHealthText();
+    });
   }
 
   /* 이력 한 줄 — 상태 이름과 (아는) 사유 코드만. `empty_window` 는 장애가 아니라고 적는다. */
@@ -3862,17 +3984,15 @@
     var before = previous && previous.checked ? previous.state : "";
     var changed = !before || before !== next.state || String(previous && previous.reason || "") !== String(next.reason || "");
     if (!changed) return;
-    officeHealthHistory.push({ at: Date.now(), state: next.state, reason: next.reason || "" });
-    if (officeHealthHistory.length > healthHistoryMax()) {
-      officeHealthHistory = officeHealthHistory.slice(-healthHistoryMax());
-    }
-    saveOfficeHealthHistory();
+    recordOfficeHealth({ at: Date.now(), state: next.state, reason: next.reason || "" });
     if (healthAlertStates("quiet_states").indexOf(next.state) !== -1) return;
     var notify = healthAlertStates("notify_states");
     var recover = healthAlertStates("recover_states");
     if (notify.indexOf(next.state) !== -1 && before !== next.state) {
+      if (!claimHealthNotice("degraded", next.state, next.reason || "")) return;
       pushToast("⚠ 업무 서버 상태 점검 필요 · " + officeHealthHistoryLabel({ state: next.state, reason: next.reason }), "office_health_degraded");
     } else if (recover.indexOf(next.state) !== -1 && notify.indexOf(before) !== -1 && before !== next.state) {
+      if (!claimHealthNotice("recovered", next.state, next.reason || "")) return;
       pushToast("✅ 업무 서버 상태 정상으로 돌아왔습니다", "office_health_recovered");
     }
   }
@@ -3880,9 +4000,15 @@
   /* 서버 응답 → 아는 상태·사유만. 모양이 다르면 null(화면은 '확인 중'으로 남는다). */
   function parseOfficeHealth(payload) {
     if (!payload || typeof payload !== "object") return null;
-    var state = String(payload.office_health_state == null ? "" : payload.office_health_state).trim().toLowerCase();
+    /* 문자열 타입만 받는다 — 객체·배열을 `String()` 으로 접으면 `[object Object]` 가 상태 후보가 된다.
+       길이를 먼저 자르고(거대 문자열), 제어문자·방향 제어를 지운다(Round 64). 이 함수는 따로
+       떼어 시험하는 테스트가 있어(round62) 밖의 헬퍼에 기대지 않고 스스로 다듬는다. */
+    var clean = function (value) {
+      return String(value).slice(0, 24).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g, "").trim().toLowerCase();
+    };
+    var state = typeof payload.office_health_state === "string" ? clean(payload.office_health_state) : "";
     if (OFFICE_HEALTH_STATES.indexOf(state) < 0) return null;
-    var reason = String(payload.office_health_reason == null ? "" : payload.office_health_reason).trim().toLowerCase();
+    var reason = typeof payload.office_health_reason === "string" ? clean(payload.office_health_reason) : "";
     var known = false;
     for (var i = 0; i < OFFICE_HEALTH_REASONS.length; i++) {
       if (OFFICE_HEALTH_REASONS[i][0] === state && OFFICE_HEALTH_REASONS[i][1] === reason) { known = true; break; }
@@ -3895,27 +4021,49 @@
     /* 중복 호출 방지 — 부팅·설정 열기가 겹치면 늦게 실패한 요청이 성공 값을 '확인 중'으로 되돌렸다. */
     if (officeHealthPending) { if (cb) cb(officeHealth); return; }
     officeHealthPending = true;
+    var seq = ++officeHealthSeq;
     var cfg = loadBrainCfg();
     var target = cfg.apiUrl.replace(/\/+$/, "") + "/health";
     fetchWithTimeout(target, { headers: {} }, BRAIN_TIMEOUT_MS)
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) {
+        /* 5xx·4xx 도 '확인 실패'다 — 예전에는 null 로 접혀 성공 경로(모양 오류)로 흘렀고, 폴링은
+           실패로 세지 못했다(백오프가 영원히 10분). Round 64 에서 실패로 분류한다. */
+        if (!r.ok) {
+          var httpError = new Error("HTTP " + r.status);
+          httpError.healthKind = "http";
+          throw httpError;
+        }
+        return r.json();
+      })
       .then(function (j) {
         officeHealthPending = false;
+        /* 늦게 도착한 옛 요청의 답은 버린다 — 새 답을 옛 답이 덮지 않게(Round 64). */
+        if (seq < officeHealthApplied) { if (cb) cb(officeHealth); return; }
+        officeHealthApplied = seq;
+        healthPoll.failures = 0;
         var parsed = parseOfficeHealth(j);
         var previous = officeHealth;
         officeHealth = parsed
-          ? { checked: true, state: parsed.state, reason: parsed.reason }
-          : { checked: true, state: "", reason: "" };
+          ? { checked: true, state: parsed.state, reason: parsed.reason, error: "" }
+          : { checked: true, state: "", reason: "", error: "shape" };
         noteOfficeHealth(previous, officeHealth);
         paintOfficeHealthText();
-        if (selectedScreen === "groupchat") gcPaint();
+        /* Round 64 — `selectedScreen` 은 이 파일에 없는 이름이었다(ReferenceError). 그 예외가 아래 catch 로
+           흘러 성공한 응답이 '실패'로 기록되고 콜백도 불리지 않았다 — 폴링 예약·백오프가 성공을 실패로
+           세지 않게 실제 선택 변수(`sel`)를 본다. */
+        if (sel && sel.type === "groupchat") gcPaint();
         if (cb) cb(officeHealth);
       })
-      .catch(function () {
+      .catch(function (err) {
         officeHealthPending = false;
+        if (seq < officeHealthApplied) { if (cb) cb(officeHealth); return; }
+        officeHealthApplied = seq;
+        healthPoll.failures += 1;
+        var kind = err && err.healthKind === "http" ? "http" : "network";
         /* 이미 읽은 값이 있으면 지우지 않는다 — 늦게 실패한 요청이 화면을 되돌리지 않게.
            (성공한 적이 없을 때만 '확인 중'으로 남긴다.) */
-        if (!officeHealth.checked) officeHealth = { checked: false, state: "", reason: "" };
+        if (!officeHealth.checked) officeHealth = { checked: false, state: "", reason: "", error: kind };
+        else if (!officeHealth.state) officeHealth.error = kind;
         paintOfficeHealthText();
         if (cb) cb(officeHealth);
       });
@@ -3929,25 +4077,89 @@
     if (historyEl) historyEl.textContent = officeHealthHistoryText();
   }
 
+  /* 다음 폴링 간격 — 실패 n회면 10·20·40·60분(상한). 성공하면 0으로 돌아가 10분. */
+  function healthPollDelayFor(failures) {
+    var delay = HEALTH_POLL_BASE_MS;
+    var count = Number(failures);
+    if (!isFinite(count) || count < 0) count = 0;
+    count = Math.min(Math.floor(count), 8);
+    for (var i = 0; i < count; i++) {
+      if (delay >= HEALTH_POLL_MAX_MS) break;
+      delay = delay * 2;
+    }
+    return Math.min(delay, HEALTH_POLL_MAX_MS);
+  }
+
+  /* 같은 순간에 여러 탭·기기가 두드리지 않게 ±10% 흔든다(무료 서버의 동시 기상). */
+  function healthPollJitter(delay) {
+    var ratio = 1 + (Math.random() * 2 - 1) * HEALTH_POLL_JITTER;
+    return Math.max(1000, Math.round(delay * ratio));
+  }
+
+  /* `delay` 는 **정책값**(10·20·40·60분)이고, 실제 타이머는 ±10% 흔든 값으로 건다.
+     진단(`healthPoll()`)은 정책값을 돌려줘 테스트·사람이 백오프 단계를 그대로 읽는다. */
+  function scheduleHealthPoll(delay) {
+    healthPoll.delay = delay;
+    var wait = healthPollJitter(delay);
+    healthPoll.nextAt = Date.now() + wait;
+    if (healthPoll.timer) { clearTimeout(healthPoll.timer); healthPoll.timer = null; }
+    if (typeof setTimeout !== "function") return;
+    healthPoll.timer = setTimeout(function () {
+      healthPoll.timer = null;
+      tickHealthPoll();
+    }, wait);
+  }
+
+  function healthPollDue() {
+    try {
+      if (typeof document !== "undefined" && document.visibilityState && document.visibilityState !== "visible") return false;
+      if (!isUnlocked()) return false;
+    } catch (e) { return false; }
+    return true;
+  }
+
   /* 바뀐 순간을 알리려면 부팅 1회로는 부족하다 — 화면이 보이고 잠금이 풀린 동안만 주기적으로
-     다시 읽는다. 백그라운드 탭은 서버를 깨우지 않는다(무료 서버·배터리). */
-  if (typeof setInterval === "function") {
-    setInterval(function () {
-      try {
-        if (document.visibilityState !== "visible") return;
-        if (!isUnlocked()) return;
-        loadOfficeHealth();
-      } catch (e) {}
-    }, HEALTH_POLL_MS);
+     다시 읽는다. 백그라운드 탭은 서버를 깨우지 않는다(무료 서버·배터리). 실패가 이어지면
+     간격을 늘려 서버·회선이 죽은 동안 두드리지 않는다(Round 64). */
+  function tickHealthPoll() {
+    if (!healthPollDue()) {
+      scheduleHealthPoll(healthPollDelayFor(healthPoll.failures));
+      return;
+    }
+    healthPoll.lastAt = Date.now();
+    loadOfficeHealth(function () {
+      scheduleHealthPoll(healthPollDelayFor(healthPoll.failures));
+    });
+  }
+
+  function startHealthPolling() {
+    /* 이력은 부팅 때 한 번 읽는다 — 설정 화면을 열기 전에도 "최근 상태"와 중복 알림 표식의
+       기준이 준비되어야 한다(Round 64). */
+    if (!officeHealthHistoryLoaded) loadOfficeHealthHistory();
+    scheduleHealthPoll(HEALTH_POLL_BASE_MS);
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      /* 탭으로 돌아왔을 때 — 마지막 확인이 10분 넘게 지났으면 기다리지 않고 한 번 본다. */
+      document.addEventListener("visibilitychange", function () {
+        try {
+          if (document.visibilityState !== "visible" || !isUnlocked()) return;
+          if (Date.now() - healthPoll.lastAt < HEALTH_POLL_BASE_MS) return;
+        } catch (e) { return; }
+        tickHealthPoll();
+      });
+    }
+    watchOfficeHealthStorage();
   }
 
   /* 설정 화면 한 줄 — 상태 이름과 (아는) 사유 코드만. 서버의 다른 필드는 읽지 않는다. */
   function officeHealthText() {
+    if (!CONTRACT_READY) return "계약 모듈 없음 · 배포 상태를 확인할 수 없습니다";
     if (!officeHealth.checked) return "배포 상태 확인 중…";
     if (officeHealth.state === "degraded") return "배포 상태 이상 · 처리 실패(" + (officeHealth.reason || "사유 미상") + ")";
     if (officeHealth.state === "empty_window") return "배포 표식 없음 · 장애 아님(표식이 원래 0개)";
     if (officeHealth.state === "ok") return "배포 상태 정상";
-    return "배포 상태 확인 중…";
+    if (officeHealth.error === "network") return "배포 상태 확인 실패 · 서버 응답 없음";
+    if (officeHealth.error === "http") return "배포 상태 확인 실패 · 서버가 오류로 답했습니다";
+    return "배포 상태 확인 불가 · 알 수 없는 응답 코드";
   }
   var brainCfgOpen = false;
   function normalizeBrainApi(url) {
@@ -7437,6 +7649,12 @@
   }
 
   function paintRoutines(rows) {
+    /* 계약 모듈이 없으면 회차 숫자·배포 상태가 조용히 빈다 — 카드 안에 이유를 적는다(Round 64). */
+    var contractNote = document.getElementById("dash-contract-note");
+    if (contractNote) {
+      contractNote.hidden = CONTRACT_READY;
+      contractNote.textContent = CONTRACT_READY ? "" : CONTRACT_NOTICE_TEXT;
+    }
     var box = document.getElementById("dash-routine-list");
     if (!box) return;
     var live = autos.loaded && autos.rows.length ? autos.rows : null;
@@ -8648,10 +8866,24 @@
     });
   }
 
+  /* 계약 모듈이 없는 배포(옛 캐시·잘린 배포)는 한 번만 크게 알린다 — 숫자·배포 상태가 비어
+     있는 이유를 사용자가 추측하지 않게(Round 64). 세션마다 1회. */
+  function announceContractMissing() {
+    if (CONTRACT_READY) return;
+    var key = "jabis-office-contract-notice-v1";
+    try {
+      if (sessionStorage.getItem(key) === "1") return;
+      sessionStorage.setItem(key, "1");
+    } catch (e) {}
+    pushToast("⚠ " + CONTRACT_NOTICE_TEXT, "office_contract_missing");
+  }
+
   setupServiceWorker();
   applyLayout();
   watchChrome();
   paintDashboard();
+  startHealthPolling();
+  announceContractMissing();
   /* ── 디버그 표면 (Round 36 표면 축소 → Round 37 게이트 정밀화) ─────────
      실사용 화면에는 읽기 전용 진단(ready·news·loadState)만 남긴다. 내부 제어(명령·패널 열기·
      캐릭터 상태 변경)는 `?e2e=1` 로 연 테스트에서만 연다 — 예전에는 `navigator.webdriver`
@@ -8708,6 +8940,7 @@
         checked: officeHealth.checked,
         state: officeHealth.state,
         reason: officeHealth.reason,
+        error: officeHealth.error,
         history: officeHealthHistory.length,
         contractVersion: Number(SSAL_CONTRACT.version) || 0
       });
@@ -8736,6 +8969,20 @@
       }));
     };
     dbgSurface.refreshHealth = function (cb) { loadOfficeHealth(cb); };
+    /* 폴링 계획 — 간격·실패 횟수·다음 시각(Round 64). 실패가 이어질 때 간격이 늘어나는지 본다. */
+    dbgSurface.healthPoll = function () {
+      return Object.freeze({
+        delay: healthPoll.delay,
+        failures: healthPoll.failures,
+        lastAt: healthPoll.lastAt,
+        nextAt: healthPoll.nextAt,
+        scheduled: !!healthPoll.timer,
+        maxDelay: HEALTH_POLL_MAX_MS
+      });
+    };
+    /* 폴링을 지금 한 번 돌린다 — 테스트가 10분을 기다리지 않고 백오프를 확인한다. */
+    dbgSurface.tickHealth = function () { tickHealthPoll(); };
+    dbgSurface.contractReady = function () { return CONTRACT_READY; };
   }
   window.__office = Object.freeze(dbgSurface);
 })();

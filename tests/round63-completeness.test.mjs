@@ -31,10 +31,10 @@ const fixtureText = await readFile(join(REPO_ROOT, "tests", "fixtures", "round63
 const fixture = JSON.parse(fixtureText);
 
 // ── 0. 배선·캐시 ─────────────────────────────────────────────────────
-test("캐시 버전이 gc136/sw236 이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
+test("캐시 버전이 gc136/sw236 이상이고 생성 모듈을 세 파일이 같은 버전으로 가리킨다", async () => {
   const v = await assertCacheVersions(assert, { minGc: 136, minSw: 236, label: "round63" });
-  assert.equal(v.gc, 136);
-  assert.equal(v.swVersion, 236);
+  assert.ok(v.gc >= 136, v.asset);
+  assert.ok(v.swVersion >= 236, v.swCache);
   assert.match(html, new RegExp(`contract-generated\\.js\\?v=${v.asset}`), "index.html 이 생성 모듈을 싣지 않습니다");
   assert.match(sw, new RegExp(`contract-generated\\.js\\?v=${v.asset}`), "sw.js 가 생성 모듈을 캐시하지 않습니다");
   assert.ok(
