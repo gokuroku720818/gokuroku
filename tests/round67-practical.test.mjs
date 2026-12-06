@@ -66,14 +66,14 @@ async function observe(run, setHealth, at, state = "ok", reason = "ok") {
 }
 
 // ── 1. 계약 v9 — 실패 어휘 단일화 ────────────────────────────────────
-test("캐시 버전은 gc141/sw241 이다", async () => {
-  const v = await assertCacheVersions(assert, { minGc: 141, minSw: 241, label: "round67" });
-  assert.equal(v.gc, 141);
-  assert.equal(v.swVersion, 241);
+test("캐시 버전은 gc142/sw242 이다", async () => {
+  const v = await assertCacheVersions(assert, { minGc: 142, minSw: 242, label: "round67" });
+  assert.equal(v.gc, 142);
+  assert.equal(v.swVersion, 242);
 });
 
 test("계약 v9 의 client_errors.kinds 가 화면 상수·문구 표·생성 모듈과 한 벌이다", async () => {
-  assert.equal(contract.version, 10);
+  assert.equal(contract.version, 11);
   const kinds = contract.office_health.client_errors.kinds;
   assert.deepEqual(kinds, ["shape", "network", "http"]);
   assert.equal(new Set(kinds).size, kinds.length);

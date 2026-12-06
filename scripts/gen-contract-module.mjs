@@ -59,6 +59,8 @@ export function contractPayload(contract, contractSha = "") {
   const serverAt = health.server_at && typeof health.server_at === "object" ? health.server_at : {};
   const clientErrors = health.client_errors && typeof health.client_errors === "object" ? health.client_errors : {};
   const errorKinds = Array.isArray(clientErrors.kinds) ? clientErrors.kinds : [];
+  const healthTextLimits = health.text_limits && typeof health.text_limits === "object" ? health.text_limits : {};
+  const instant = contract?.instant && typeof contract.instant === "object" ? contract.instant : {};
   const reasonPairs = [];
   for (const state of states) for (const code of reasons[state] || []) reasonPairs.push([state, code]);
   return {
@@ -92,7 +94,16 @@ export function contractPayload(contract, contractSha = "") {
     },
     /* Round 67 — 화면이 스스로 본 실패의 어휘(shape·network·http). 화면은 이 목록만 읽고,
        문구 표(`HEALTH_TEXT.error`)의 키가 이 목록과 **정확히** 같은지를 자가 검사가 본다. */
-    office_health_client_errors: errorKinds.slice()
+    office_health_client_errors: errorKinds.slice(),
+    /* Round 69 — `HEALTH_TEXT.error` 값의 길이 상한. 화면이 문구를 자를 때 쓰는 숫자를
+       손으로 적지 않고 계약에서 읽는다(자가 검사·테스트도 같은 값을 본다). */
+    office_health_text_limits: {
+      history: Number(healthTextLimits.history) || 0,
+      text: Number(healthTextLimits.text) || 0
+    },
+    /* Round 69 — 순간 표기 오프셋의 상한(분, 절댓값). 작업함 CreatedAt·뉴스 정렬·서버 관측
+       시각이 같은 값을 읽는다. 840 = ±14:00 이고, 14시면 분이 00 이어야 한다. */
+    instant_offset_max_minutes: Number(instant.offset_max_minutes) || 0
   };
 }
 

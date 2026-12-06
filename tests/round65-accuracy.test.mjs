@@ -57,10 +57,10 @@ function kstIso(ms) {
   return shifted.toISOString().replace("Z", "+09:00");
 }
 
-test("캐시 버전은 gc141/sw241 이다", async () => {
-  const v = await assertCacheVersions(assert, { minGc: 141, minSw: 241, label: "round65" });
-  assert.equal(v.gc, 141);
-  assert.equal(v.swVersion, 241);
+test("캐시 버전은 gc142/sw242 이다", async () => {
+  const v = await assertCacheVersions(assert, { minGc: 142, minSw: 242, label: "round65" });
+  assert.equal(v.gc, 142);
+  assert.equal(v.swVersion, 242);
 });
 
 // ── 1. 서버 관측 시각 ────────────────────────────────────────────────
