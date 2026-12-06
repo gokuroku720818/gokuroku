@@ -1,8 +1,8 @@
 {
   "name": "ssalmeok",
-  "version": 14,
-  "updated": "2026-12-06",
-  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다.",
+  "version": 15,
+  "updated": "2026-12-07",
+  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다. Round 74 — 시각 키 표(`state_time_keys`)를 계약으로 올렸다. 볼트 검사기(`check_state_files.py`의 `TIME_FIELD_KEYS`·`TIME_FIELD_SUFFIXES`), 백엔드(`office_api`), 스냅샷(`snapshot.py`)이 각자 적어 두던 목록을 이 한 표에서 읽는다 — 한 곳에만 키를 더하면 세 곳의 드리프트 감시가 같은 순간에 넓어진다.",
   "summary_keys": [
     "total_earned",
     "today_earned",
@@ -419,6 +419,44 @@
     },
     "golden_min_rows": 39
   },
+  "state_time_keys": {
+    "explicit": [
+      "at",
+      "ts",
+      "time",
+      "date",
+      "deadline",
+      "draw_date",
+      "created_at",
+      "updated_at",
+      "last_run_at",
+      "last_success_at",
+      "next_run_at",
+      "received_at",
+      "received_ms",
+      "saved_at",
+      "as_of",
+      "since",
+      "until",
+      "when",
+      "posted_at",
+      "sent_at",
+      "range_start",
+      "range_end"
+    ],
+    "suffixes": [
+      "_at",
+      "_ms",
+      "_ts",
+      "_time",
+      "_date",
+      "_deadline",
+      "_when",
+      "_since",
+      "_until"
+    ],
+    "note": "상태 파일에서 **시각 값**으로 다뤄야 하는 키 이름. `explicit` 는 이름 전체가, `suffixes` 는 키 끝이 맞으면 시각 필드다(밑줄을 포함한 접미사라 `update`·`candidate` 같은 일반 단어는 걸리지 않는다). 값의 모양까지 보는 안전망(규칙에 없는데 순간 모양인 키를 드러내는 `unrecognized`)은 볼트 검사기가 맡는다. Round 73 이 목록에 `range_start`·`range_end` 를 더했고, Round 74 가 그 목록을 계약으로 옮겼다."
+  },
   "office_health": {
     "field": "office_health_state",
     "reason_field": "office_health_reason",
@@ -501,10 +539,11 @@
       "coupang_partners",
       "automation_metrics",
       "instant",
+      "state_time_keys",
       "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "32b463dbf139e9346504bd976a899ab6f6f76f5b2c3eb88e3ee91277fa75b99f"
+    "value": "7a990455b149aadb3b2e0c666d75139939376a15e44b90936e53b06400d85f52"
   },
   "coupang_partners": {
     "field": "coupang_partners",

@@ -47,8 +47,18 @@ function buildApi(names, prelude = "") {
   )();
 }
 
-const api = buildApi(["stampMs", "ktMs", "pickleActTimeMs", "newsDateValue"], [
+/* Round 74 — 화면의 KST 축이 모듈 상수 하나(`KST_OFFSET_MINUTES`)로 모였다. 날짜 정규식·상수는
+   테스트에 다시 적지 않고 app.js 원문에서 그대로 가져온다(사본이 갈라지지 않게). */
+function extractVar(name) {
+  const match = appSource.match(new RegExp("^\\s*var " + name + " = .*;.*$", "m"));
+  assert.ok(match, `${name} 선언을 찾지 못했습니다`);
+  return match[0].trim();
+}
+
+const api = buildApi(["stampMs", "ktMs", "pickleActTimeMs", "newsDateValue", "kstDayMs", "kstDayOf"], [
   `var INSTANT_OFFSET_MAX_MINUTES = ${contract.instant.offset_max_minutes};`,
+  extractVar("KST_OFFSET_MS"),
+  extractVar("SHEET_DAY_RE"),
 ].join("\n"));
 
 const KST = "+09:00";
@@ -117,8 +127,9 @@ test("정렬 키의 '모름'은 0 이고 epoch 0 은 0 그대로다(카톡·활�
 
 // ── 3. 뉴스 시트 날짜 — 시트 표기는 살리고 계약 밖 표기는 버린다 ───────────
 test("뉴스 시트의 사람 표기는 그대로 읽고, Date.parse 만 받던 표기는 버린다", () => {
-  /* 시트에 실제로 적히는 세 표기 — 카드가 날짜(일 단위)로만 그리므로 그 날의 로컬 자정이다. */
-  const day = new Date(2026, 11, 6).getTime();
+  /* 시트에 실제로 적히는 세 표기 — 카드가 날짜(일 단위)로만 그리므로 그 날의 **KST 자정**이다.
+     (Round 74 — 기기 달력 자정에서 KST 축으로 바뀌었다: UTC 기기에서 하루가 9시간 어긋나지 않게.) */
+  const day = Date.UTC(2026, 11, 6) - 9 * 3600000;
   assert.equal(api.newsDateValue("2026.12.06"), day);
   assert.equal(api.newsDateValue("2026-12-06"), day);
   assert.equal(api.newsDateValue("2026년 12월 6일"), day);
@@ -138,6 +149,6 @@ test("뉴스 시트의 사람 표기는 그대로 읽고, Date.parse 만 받던 
 test("뉴스 시트의 엑셀 일련번호는 날짜로 남는다(레드팀 회귀)", () => {
   /* 예전 구현도 읽던 값이다 — Date.parse 를 걷어내며 함께 잃지 않았는지 본다. */
   const serial = Math.round((Date.UTC(2026, 11, 6) - Date.UTC(1899, 11, 30)) / 86400000);
-  assert.equal(api.newsDateValue(String(serial)), Date.UTC(2026, 11, 6));
+  assert.equal(api.newsDateValue(String(serial)), Date.UTC(2026, 11, 6) - 9 * 3600000);
   assert.equal(api.newsDateValue(1000), 0, "일련번호 범위 밖 숫자는 날짜가 아니다");
 });
