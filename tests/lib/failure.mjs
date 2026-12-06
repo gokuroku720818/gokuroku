@@ -47,16 +47,19 @@ export const ABORT_CODES = [
 /* 시퀀스 객체 단계에서 쓸 수 있는 키 — 오타(`stat`·`delay`)를 조용히 무시하지 않는다. */
 const STEP_KEYS = new Set(["status", "abort", "body", "contentType", "headers", "delayMs", "passThrough", "times"]);
 
-/* 경로 → match 함수. Playwright 의 glob 대신 URL 판정을 쓴다.
+/* 경로 → target(origin·pathname·prefix) → match 함수. Playwright 의 glob 대신 URL 판정을 쓴다.
    `/api/office/events*` 같은 글롭은 `/api/office/events-archive` 까지 삼킨다 — 실패가 엉뚱한
-   경로로 새는 것을 막으려고 경로를 **정확히** 비교하고, 접미사가 필요하면 옵션으로 밝힌다. */
-export function failureMatcher(path, { origin = OFFICE_API_ORIGIN, prefix = false } = {}) {
+   경로로 새는 것을 막으려고 경로를 **정확히** 비교하고, 접미사가 필요하면 옵션으로 밝힌다.
+
+   Round 60 — 경로 문자열을 match 함수로만 만들면 "이 규칙이 저 규칙을 가리는가"를 계산할 수 없다.
+   그래서 먼저 모양(`failureTarget`)으로 바꾸고, 겹침 판정은 그 모양끼리 한다. */
+export function failureTarget(path, { origin = OFFICE_API_ORIGIN, prefix = false } = {}) {
   const text = String(path || "").trim();
   if (!text) throw new TypeError("injectFailure: 경로가 필요합니다(예: \"/api/office/events\")");
   /* 정적 서버처럼 포트를 모르는 경로는 "**" 로 시작한다 — 경로 끝만 본다. */
   if (text.startsWith("**")) {
     const suffix = "/" + text.split("*").join("").replace(/^\/+/, "");
-    return (url) => url.pathname === suffix || url.pathname.endsWith(suffix);
+    return { kind: "suffix", origin: null, pathname: suffix, prefix: true, spec: text };
   }
   let target;
   if (/^https?:\/\//i.test(text)) {
@@ -67,10 +70,55 @@ export function failureMatcher(path, { origin = OFFICE_API_ORIGIN, prefix = fals
   const pathname = target.pathname.replace(/\*+$/, "");
   /* `https://script.google.com` 처럼 origin 만 준 경우는 그 origin 의 모든 경로가 대상이다. */
   const matchesPrefix = prefix || /\*+$/.test(text) || pathname === "/";
+  return { kind: "url", origin: target.origin, pathname, prefix: matchesPrefix, spec: text };
+}
+
+export function matcherForTarget(target) {
+  if (target.kind === "suffix") {
+    return (url) => url.pathname === target.pathname || url.pathname.endsWith(target.pathname);
+  }
   return (url) => {
     if (url.origin !== target.origin) return false;
-    return matchesPrefix ? url.pathname.startsWith(pathname) : url.pathname === pathname;
+    return target.prefix ? url.pathname.startsWith(target.pathname) : url.pathname === target.pathname;
   };
+}
+
+/** `a` 가 `b` 의 모든 URL 을 받는가 — 넓은 규칙이 좁은 규칙을 가리는지 판정한다. */
+export function targetCovers(a, b) {
+  if (a.kind === "suffix") return b.pathname.endsWith(a.pathname);
+  if (b.kind === "suffix") return false;
+  if (a.origin !== b.origin) return false;
+  return a.prefix ? b.pathname.startsWith(a.pathname) : b.pathname === a.pathname;
+}
+
+/* 페이지별로 살아 있는 주입 규칙 — 넓은 규칙을 나중에 걸면 Playwright 는 나중 규칙을 먼저
+   보므로 좁은 규칙이 조용히 가려진다(카운터는 0 인데 실패는 다른 규칙이 낸다). 등록할 때
+   그 상황을 잡으려고 규칙 모양을 페이지에 기억한다. */
+const ACTIVE_RULES = new WeakMap();
+
+function activeRules(page) {
+  let rules = ACTIVE_RULES.get(page);
+  if (!rules) {
+    rules = [];
+    ACTIVE_RULES.set(page, rules);
+  }
+  return rules;
+}
+
+function assertNotShadowed(page, target) {
+  for (const existing of activeRules(page)) {
+    if (targetCovers(existing, target)) continue; // 새 규칙이 같거나 좁다 — 나중 규칙이 이긴다
+    if (targetCovers(target, existing)) {
+      throw new TypeError(
+        `injectFailure: 넓은 규칙 ${JSON.stringify(target.spec)} 를 좁은 규칙 ${JSON.stringify(existing.spec)} 뒤에 걸면 ` +
+        "좁은 규칙이 조용히 가려집니다 — 넓은 규칙을 먼저 거세요"
+      );
+    }
+  }
+}
+
+export function failureMatcher(path, { origin = OFFICE_API_ORIGIN, prefix = false } = {}) {
+  return matcherForTarget(failureTarget(path, { origin, prefix }));
 }
 
 function normalizeBody(body, status) {
@@ -223,7 +271,8 @@ export async function injectFailure(page, path, options = {}) {
   }
   const base = { status, abort: abortCode, body, contentType, headers, delayMs, passThrough };
 
-  const matchers = paths.map((item) => failureMatcher(item, { origin, prefix }));
+  const matchers = paths.map((item) => matcherForTarget(failureTarget(item, { origin, prefix })));
+  const targets = paths.map((item) => failureTarget(item, { origin, prefix }));
   const states = paths.map(() => ({ count: 0, index: 0, repeat: 0 }));
 
   /* 이 경로가 쓸 다음 단계 — 없으면 null(공용 목이 받는다). */
@@ -275,6 +324,8 @@ export async function injectFailure(page, path, options = {}) {
 
   const handlers = states.map((state) => handlerFor(state));
   for (let index = 0; index < matchers.length; index += 1) {
+    assertNotShadowed(page, targets[index]);
+    activeRules(page).push(targets[index]);
     await page.route(matchers[index], handlers[index]);
   }
   return {
@@ -292,8 +343,11 @@ export async function injectFailure(page, path, options = {}) {
     },
     restore: async () => {
       if (typeof page.unroute !== "function") return;
+      const rules = activeRules(page);
       for (let index = 0; index < matchers.length; index += 1) {
         await page.unroute(matchers[index], handlers[index]);
+        const at = rules.indexOf(targets[index]);
+        if (at !== -1) rules.splice(at, 1);
       }
     }
   };

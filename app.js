@@ -6169,7 +6169,10 @@
 
   /* 자동화 회차 숫자 — 서버(스냅샷·백엔드)가 이미 숫자만 걸러 내려주지만 화면은 한 번 더 본다.
      상태 파일은 사람 손도 거치므로 `null`·`"3"`·NaN·음수·거대값이 올 수 있고, `Number(null)` 은
-     0 이라 타입 확인 없이 쓰면 "시도 0"으로 거짓말을 한다. 값이 하나도 없으면 빈 문자열이다. */
+     0 이라 타입 확인 없이 쓰면 "시도 0"으로 거짓말을 한다. 값이 하나도 없으면 빈 문자열이다.
+     상한의 정본은 `contracts/ssalmeok.contract.json` 의 `automation_metrics` — 백엔드·스냅샷·
+     볼트 검사기가 같은 값을 읽고, 이 화면 상수는 `scripts/contract-selfcheck.mjs` 가 계약과
+     대조한다(한쪽만 고치면 테스트가 잡는다). */
   var AUTO_METRIC_MAX = { attempts: 1000, budget_skips: 1000, elapsed_seconds: 86400 };
   var AUTO_METRIC_LABELS = [["attempts", "시도"], ["budget_skips", "건너뜀"], ["elapsed_seconds", "초"]];
   function autoMetricsText(m) {

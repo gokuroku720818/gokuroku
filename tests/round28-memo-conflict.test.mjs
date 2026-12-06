@@ -13,6 +13,7 @@ import test, { before, after } from "node:test";
 import { encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import assert from "node:assert/strict";
 import { expectText, expectTextGone } from "./lib/stable-text.mjs";
+import { waitUntil, settle } from "./lib/server-arrival.mjs";
 
 import { join } from "node:path";
 
@@ -370,6 +371,8 @@ test("저장·완료 연타에도 요청이 중복되지 않고 메모가 하나
       form.requestSubmit();
     });
     await page.waitForFunction(() => document.getElementById("dash-open-tasks").textContent.includes("연타 메모"));
+    /* 화면은 로컬 목록으로 먼저 그려진다 — POST 도착 전에 ops 를 읽으면 0건으로 보인다(Round 60). */
+    await waitUntil(() => server.state.ops.some(op => op.op === "add"), Boolean, "연타 메모 add 도착");
     const adds = server.state.ops.filter(op => op.op === "add");
     assert.equal(adds.length, 1, "연타로 add 요청이 중복됐습니다");
     assert.equal(server.state.items.filter(item => item.title === "연타 메모").length, 1);
@@ -409,6 +412,8 @@ test("동시 401 만료에도 기기의 추가·완료가 모두 보존된다", 
     await page.waitForFunction(() => /로그인이 만료/.test(document.getElementById("dash-memo-note").textContent));
     await page.click('[data-memo-done="m-1"]');
     await page.waitForFunction(() => !document.getElementById("dash-open-tasks").textContent.includes("장보기"));
+    /* 부정 단언은 반대 경합이 있다 — 곧바로 읽으면 늦게 나간 요청을 놓쳐 거짓 통과한다(Round 60). */
+    await settle(250);
     assert.equal(server.state.ops.length, 0, "401 응답은 저장으로 치지 않습니다");
 
     server.state.authWrite = false;
