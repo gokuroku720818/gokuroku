@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { launchBrowser } from "./lib/shared-browser.mjs";
 import { openOffice, REPO_ROOT } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 const TEST_PASS = "round48-pass";
 const MIN_GC = 125;
@@ -57,7 +58,7 @@ function heavyEvents() {
     id: String(n),
     owner: n % 2 ? "우현" : "오공",
     event: [LONG_KO, XSS_PAYLOADS[n % XSS_PAYLOADS.length], LONG_MIXED, LONG_TOKEN][n % 4],
-    deadline: n % 5 === 0 ? "2026-12-31" : "2027-01",
+    deadline: n % 5 === 0 ? kstDayText(30) : kstDayText(60),
     draw_date: ["미공지", "미정", "—", "2026-12-15", "곧 발표"][n % 5],
     status: ["당첨", "발표대기", "응모완료", "미당첨", "이상한값"][n % 5],
     link: n % 3 === 0 ? "https://example.com/" + LONG_TOKEN : n % 3 === 1 ? "javascript:window.__xss=1" : "",

@@ -142,6 +142,9 @@ const OFFICE_PATHS = {
 };
 
 const CORS = { "access-control-allow-origin": "*" };
+/* 테스트가 `page.route` 로 다른 출처(예: 뉴스 시트 CSV)를 대신 답할 때 쓰는 헤더 —
+   파일마다 리터럴을 적으면 CORS 규칙이 흩어진다(round58 검사). */
+export const CORS_HEADERS = CORS;
 
 /* 봉투 표시 — payload 객체가 우연히 가진 속성(`contentType`·`status`·`body`)과 절대 섞이지
    않게 심볼을 쓴다. `httpStatus`(정수)는 기존 테스트가 쓰는 명시적 신호라 그대로 인정한다. */

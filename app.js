@@ -616,6 +616,8 @@
   var elClock = $("clock");
   var elDate = $("clock-date");
   var elBadge = $("badge-text");
+  /* 헤더 배지의 마지막 정상 문구(현황 agent.state) — 시각 키 경보가 풀리면 이 문구로 돌아간다(Round 75). */
+  var officeBadgeState = "가동 중";
 
   function tickClock() {
     var k = kst();
@@ -3848,7 +3850,7 @@
     var template = HEALTH_TEXT.state[state];
     return template ? healthTextFill(template, reason) : HEALTH_TEXT.unknown;
   }
-  var officeHealth = { checked: false, state: "", reason: "", error: "" };
+  var officeHealth = { checked: false, state: "", reason: "", error: "", stateKeyAlarm: false };
   /* 마지막으로 **서버가 답한** 상태 — 모양 오류가 끼어도 복구 알림(degraded → ok)의 출발점을
      잃지 않게 한다(Round 65). 이력의 항목 구분에는 쓰지 않는다(그건 `error` 의 몫). */
   var officeHealthLastState = "";
@@ -4241,7 +4243,12 @@
       if (OFFICE_HEALTH_REASONS[i][0] === state && OFFICE_HEALTH_REASONS[i][1] === reason) { known = true; break; }
     }
     /* 사유가 목록 밖이면 상태만 남긴다 — 모르는 코드를 화면에 옮기지 않는다. */
-    return { state: state, reason: known ? reason : "" };
+    /* Round 75 — 백엔드가 상태 파일에서 **이름 규칙 밖 시각 키**를 보았는가(`state_key_drift.alarm`).
+       이 값은 배지(업무 서버 연결 문구)가 '표를 늘려야 한다'를 알리는 근거다 — 리포트를 열기 전에
+       사람이 본다. 객체·문자열을 불리언으로 접지 않는다(`"false"` 가 참이 되는 함정 방지). */
+    var drift = payload.state_key_drift;
+    var stateKeyAlarm = !!(drift && typeof drift === "object" && drift.alarm === true);
+    return { state: state, reason: known ? reason : "", stateKeyAlarm: stateKeyAlarm };
   }
 
   /* 요청이 끝난 뒤 대기 콜백을 한꺼번에 부른다. 콜백 하나가 던져도 나머지는 부른다. */
@@ -4290,8 +4297,9 @@
            모양 오류는 상태가 아니라 `error: "shape"` 로 남긴다 — '표식 없음(empty_window)'과
            다른 사건이고, 이력·설정 문구가 둘을 같은 말로 뭉개지 않는다. */
         officeHealth = parsed
-          ? { checked: true, state: parsed.state, reason: parsed.reason, error: "", at: observedAt }
-          : { checked: true, state: "", reason: "", error: "shape", at: observedAt };
+          ? { checked: true, state: parsed.state, reason: parsed.reason, error: "",
+              stateKeyAlarm: parsed.stateKeyAlarm, at: observedAt }
+          : { checked: true, state: "", reason: "", error: "shape", stateKeyAlarm: false, at: observedAt };
         noteOfficeHealth(previous, officeHealth);
         if (parsed) officeHealthLastState = parsed.state;
         paintOfficeHealthText();
@@ -4315,6 +4323,7 @@
           state: previous.state || "",
           reason: previous.reason || "",
           error: kind,
+          stateKeyAlarm: !!previous.stateKeyAlarm,
           at: Date.now()
         };
         noteOfficeHealth(previous, officeHealth);
@@ -4329,6 +4338,23 @@
     if (el) el.textContent = officeHealthText();
     var historyEl = document.getElementById("b-cfg-health-history");
     if (historyEl) historyEl.textContent = officeHealthHistoryText();
+    paintBadge();
+  }
+
+  /* 헤더 배지 — 평소에는 현황의 agent.state('가동 중'). 상태 파일의 시각 키 표에 구멍이 보이면
+     (`/health` 의 state_key_drift.alarm) '점검 필요'로 바뀐다. 리포트·설정 화면을 열지 않아도
+     표를 늘려야 한다는 사실이 화면 맨 위에 남는다(Round 75). */
+  function paintBadge(stateText) {
+    if (!elBadge) return;
+    if (stateText) officeBadgeState = stateText;
+    var badge = document.getElementById("badge");
+    if (officeHealth.checked && officeHealth.stateKeyAlarm) {
+      elBadge.textContent = "점검 필요";
+      if (badge) badge.title = "상태 파일의 시각 키 표 점검 필요 · 설정에서 자세히";
+      return;
+    }
+    elBadge.textContent = officeBadgeState || "가동 중";
+    if (badge) badge.title = "";
   }
 
   /* 다음 폴링 간격 — 실패 n회면 10·20·40·60분(상한). 성공하면 0으로 돌아가 10분. */
@@ -4614,6 +4640,11 @@
        연결 문구를 그대로 두고 설정 화면에서만 설명한다. */
     if (officeHealth.checked && officeHealth.state === "degraded") {
       return { dot: "idle", label: "업무 서버 상태 점검 필요 · 자비스에게 알려 주세요" };
+    }
+    /* Round 75 — 상태 파일에 이름 규칙 밖 시각 키가 보이면 표를 늘려야 한다. 서버 상태는 정상이어도
+       감시 범위가 빈 것이므로 배지를 조용히 두지 않는다. */
+    if (officeHealth.checked && officeHealth.stateKeyAlarm) {
+      return { dot: "idle", label: "시각 키 표 점검 필요 · 자비스에게 알려 주세요" };
     }
     /* 필요한 것이 PIN 인지(설정에서 입력) 로그인 세션인지(다시 로그인) 구분해 안내한다 —
        구글 로그인만 쓰는 서버에 'PIN 입력'을 권하면 사용자는 없는 설정을 찾게 된다. */
@@ -9029,7 +9060,7 @@
     if (!data) return;
     paintFreshness();
     var ag = data.agent || {};
-    if (ag.state) elBadge.textContent = ag.state;
+    if (ag.state) paintBadge(ag.state);
     paintDashboard();
     setupNewsBoard();
     if (sel) renderPanel();
@@ -9100,7 +9131,7 @@
       startTaskPolling();
       if (d) {
         var ag = d.agent || {};
-        elBadge.textContent = ag.state || "가동 중";
+        paintBadge(ag.state || "가동 중");
       }
 
     });
@@ -9300,6 +9331,7 @@
         error: officeHealth.error,
         at: officeHealth.at || 0,
         history: officeHealthHistory.length,
+        stateKeyAlarm: !!officeHealth.stateKeyAlarm,
         contractVersion: Number(SSAL_CONTRACT.version) || 0
       });
     }
@@ -9327,6 +9359,14 @@
       }));
     };
     dbgSurface.refreshHealth = function (cb) { loadOfficeHealth(cb); };
+    /* Round 75 — '최근 N일' 창(`newsRecent`)을 실제 브라우저 시간대에서 확인한다. 화면 카드 순서는
+       DOM 으로 보지만, 창 판정은 화면에 따로 그려지지 않는다 — 앱이 든 함수 그대로를 읽기 전용으로
+       돌려준다(쓰기·네트워크 없음, 테스트 표시에서만). */
+    dbgSurface.newsRecent = function (days) {
+      return Object.freeze(newsRecent(days).map(function (row) {
+        return Object.freeze({ title: row.title, date: row.date });
+      }));
+    };
     /* 폴링 계획 — 간격·실패 횟수·다음 시각(Round 64). 실패가 이어질 때 간격이 늘어나는지 본다. */
     dbgSurface.healthPoll = function () {
       return Object.freeze({

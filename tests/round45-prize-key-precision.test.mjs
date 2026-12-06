@@ -21,6 +21,7 @@ import { readText } from "./lib/stable-text.mjs";
 import { waitForArrival } from "./lib/server-arrival.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
 
+import { kstDayText } from "./lib/kst-day.mjs";
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
@@ -48,7 +49,7 @@ const SSALMEOK = {
 
 const PRIZE_NAME = "동해소주 리뷰 이벤트";
 const OTHER_NAME = "광주사랑 지역화폐 이벤트";
-const PRIZE_DUE = "2026-12-20";
+const PRIZE_DUE = kstDayText(14);
 const PRIZE_KEY = "prize:" + PRIZE_DUE + ":" + PRIZE_NAME;
 const EDIT_TITLE = "내가 고친 제목";
 const EVENTS = {
@@ -99,7 +100,7 @@ test("원본 키는 같은 경품의 다른 표기(앞뒤·중복 공백)를 같
   )();
   assert.equal(keyFn(PRIZE_DUE, "  " + PRIZE_NAME + "  "), PRIZE_KEY);
   assert.equal(keyFn(PRIZE_DUE, PRIZE_NAME.replace(" ", "   ")), PRIZE_KEY);
-  assert.notEqual(keyFn("2026-12-21", PRIZE_NAME), PRIZE_KEY, "마감일이 다르면 다른 키입니다");
+  assert.notEqual(keyFn(kstDayText(45), PRIZE_NAME), PRIZE_KEY, "마감일이 다르면 다른 키입니다");
 });
 
 test("작업함 행 판정 — 키가 있으면 제목이 달라도 막고, 키 없는 옛 행은 예전 규칙으로 막는다", () => {
