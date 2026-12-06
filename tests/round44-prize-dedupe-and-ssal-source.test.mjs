@@ -9,6 +9,7 @@ import { extractFn } from "./lib/memory-harness.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 /* Round 44 — 레드팀 11사이클: 경품 일정 중복 접수(서버 정본) · 쌀먹 실패 출처 구분.
    1) localStorage 기억이 없는 다른 기기·시크릿 창에서도, 작업함에 같은 마감의
@@ -44,7 +45,7 @@ const SSALMEOK = {
 };
 
 const PRIZE_NAME = "동해소주 리뷰 이벤트";
-const PRIZE_DUE = "2026-12-20";
+const PRIZE_DUE = kstDayText(14);
 const EVENTS = {
   ok: true, configured: true, updated_at: "2026-12-05T07:10:00+09:00",
   items: [

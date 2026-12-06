@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 /* Round 17 — 🎁 경품 이벤트 현황 (오공 · 우현 통합) 카드.
 
@@ -55,9 +56,9 @@ function makeEvents(initial) {
 }
 
 const ROWS = [
-  { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권" },
-  { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-04", draw_date: "2026-12-18", status: "응모완료", link: "https://survey.gg.go.kr/y", note: "네이버페이" },
-  { id: "3", owner: "오공", event: "경품 당첨된 건", deadline: "2026-12-01", draw_date: "2026-12-02", status: "당첨", link: "", note: "" },
+  { id: "1", owner: "우현", event: "환경 퀴즈", deadline: kstDayText(5), draw_date: "2026-12-11", status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권" },
+  { id: "2", owner: "오공", event: "만족도 조사", deadline: kstDayText(-3), draw_date: "2026-12-18", status: "응모완료", link: "https://survey.gg.go.kr/y", note: "네이버페이" },
+  { id: "3", owner: "오공", event: "경품 당첨된 건", deadline: kstDayText(-10), draw_date: "2026-12-02", status: "당첨", link: "", note: "" },
 ];
 
 test("카드 자리가 대시보드에 있고 목록 API 로만 읽는다", () => {
@@ -115,7 +116,8 @@ test("행은 상태 배지·마감·발표·메모·응모 링크를 보여 준�
   const htmlRow = ev.evRowHTML(ROWS[0]);
   assert.match(htmlRow, /ev-status[^>]*>발표대기/);
   assert.match(htmlRow, /환경 퀴즈/);
-  assert.match(htmlRow, /마감 12\/09/);
+  const dueMmDd = ROWS[0].deadline.slice(5, 7) + "/" + ROWS[0].deadline.slice(8, 10);
+  assert.match(htmlRow, new RegExp("마감 " + dueMmDd.replace("/", "\\/")));
   assert.match(htmlRow, /발표 12\/11/);
   assert.match(htmlRow, /온누리상품권/);
   assert.match(htmlRow, /href="https:\/\/form\.naver\.com\/x"/);
@@ -127,7 +129,7 @@ test("시트에서 온 제목·메모·링크는 이스케이프되고 javascrip
   const ev = makeEvents({ items: ROWS });
   const hostile = ev.evRowHTML({
     id: "9", owner: "오공", event: '<img src=x onerror="alert(1)">',
-    deadline: "2026-12-09", status: "응모완료", link: "javascript:alert(1)", note: "<script>bad()</script>",
+    deadline: kstDayText(5), status: "응모완료", link: "javascript:alert(1)", note: "<script>bad()</script>",
   });
   assert.doesNotMatch(hostile, /<img src=x/);
   assert.match(hostile, /&lt;img src=x/);

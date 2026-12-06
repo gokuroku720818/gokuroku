@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./lib/shared-browser.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 /* Round 41 — 🪙 쌀먹 대시보드 (비서실 연동).
    본폰 자비스(@ajiu1)가 볼트 state 브랜치 `06_Archive/_system/ssalmeok.json` 에 올린
@@ -149,9 +150,9 @@ const SSALMEOK = {
 const EVENTS = {
   ok: true, configured: true, updated_at: "2026-12-05T07:10:00+09:00",
   items: [
-    { id: "e1", owner: "오공", event: "동해소주 리뷰 이벤트", deadline: "2026-12-13 23:30", draw_date: "2026-12-20", status: "응모완료", link: "https://example.com/a", note: "" },
-    { id: "e2", owner: "우현", event: "크리스마스 경품", deadline: "2026-12-09", draw_date: "", status: "발표대기", link: "", note: "" },
-    { id: "e3", owner: "오공", event: "지난 이벤트", deadline: "2026-11-20", draw_date: "", status: "당첨", link: "", note: "" }
+    { id: "e1", owner: "오공", event: "동해소주 리뷰 이벤트", deadline: kstDayText(6) + " 23:30", draw_date: kstDayText(12), status: "응모완료", link: "https://example.com/a", note: "" },
+    { id: "e2", owner: "우현", event: "크리스마스 경품", deadline: kstDayText(2), draw_date: "", status: "발표대기", link: "", note: "" },
+    { id: "e3", owner: "오공", event: "지난 이벤트", deadline: kstDayText(-20), draw_date: "", status: "당첨", link: "", note: "" }
   ],
   counts: { 응모완료: 1, 발표대기: 1, 당첨: 1, 미당첨: 0 },
   owners: { 오공: 2, 우현: 1 }
@@ -227,7 +228,7 @@ for (const viewport of VIEWPORTS) {
       const prizes = await readText(page, "#dash-ssal-prizes", /동해소주 리뷰 이벤트/);
       assert.match(prizes, /동해소주 리뷰 이벤트/);
       assert.match(prizes, /크리스마스 경품/);
-      /* 지난 마감(11/20)은 '앞으로 올' 목록에 넣지 않는다. */
+      /* 지난 마감(상대 -20일)은 '앞으로 올' 목록에 넣지 않는다. */
       assert.doesNotMatch(prizes, /지난 이벤트/);
       assert.equal(await readText(page, "#dash-ssal-tag", "설문 2/3"), "설문 2/3");
       await expectText(page, "#dash-ssal-note", /기준 12\/05 08:37/);

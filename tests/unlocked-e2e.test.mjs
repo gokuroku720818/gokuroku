@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { launchBrowser } from "./lib/shared-browser.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 /* 카톡 목록 상한은 제품 코드(app.js)의 `KT_INBOX_LIMIT` 한 곳에서 파생한다 — 픽스처가 300 을
    다시 적으면 제품 상한을 고칠 때 목 서버만 옛 값으로 남는다(Round 53). */
@@ -401,8 +402,8 @@ test("🎁 경품 이벤트 카드 — 필터·상태 칩·⟳ 시트 동기화 
     updated_at: "2026-12-04 09:10",
     source: "Events!A1:Z200",
     items: [
-      { id: "1", owner: "우현", event: "환경 퀴즈", deadline: "2026-12-09", draw_date: "2026-12-11", status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권", updated_at: "" },
-      { id: "2", owner: "오공", event: "만족도 조사", deadline: "2026-12-04", draw_date: "2026-12-18", status: "응모완료", link: "https://survey.example/y", note: "", updated_at: "" },
+      { id: "1", owner: "우현", event: "환경 퀴즈", deadline: kstDayText(5), draw_date: kstDayText(9), status: "발표대기", link: "https://form.naver.com/x", note: "온누리상품권", updated_at: "" },
+      { id: "2", owner: "오공", event: "만족도 조사", deadline: kstDayText(-3), draw_date: kstDayText(11), status: "응모완료", link: "https://survey.example/y", note: "", updated_at: "" },
       { id: "3", owner: "오공", event: "과거 응모", deadline: "", draw_date: "2026-12-02", status: "당첨", link: "", note: "", updated_at: "" }
     ],
     counts: { "응모완료": 1, "발표대기": 1, "당첨": 1, "미당첨": 0 },

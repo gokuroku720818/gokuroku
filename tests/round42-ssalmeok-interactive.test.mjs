@@ -9,6 +9,7 @@ import { expectText } from "./lib/stable-text.mjs";
 import { waitForArrival } from "./lib/server-arrival.mjs";
 import { officeUrl } from "./lib/office-page.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 /* Round 42 — 🪙 쌀먹 대시보드 인터랙티브 강화.
    1. 추천코드 원클릭 📋 복사 (navigator.clipboard + 폴백, 완료 피드백)
@@ -52,11 +53,12 @@ const SSALMEOK = {
   counts: {}
 };
 
+const PRIZE_DUE = kstDayText(2);
 const EVENTS = {
   ok: true, configured: true, updated_at: "2026-12-05T07:10:00+09:00",
   items: [
-    { id: "e1", owner: "오공", event: "동해소주 리뷰 이벤트", deadline: "2026-12-13 23:30", draw_date: "", status: "응모완료", link: "", note: "" },
-    { id: "e2", owner: "우현", event: "크리스마스 경품", deadline: "2026-12-09", draw_date: "", status: "발표대기", link: "", note: "" }
+    { id: "e1", owner: "오공", event: "동해소주 리뷰 이벤트", deadline: kstDayText(8) + " 23:30", draw_date: "", status: "응모완료", link: "", note: "" },
+    { id: "e2", owner: "우현", event: "크리스마스 경품", deadline: PRIZE_DUE, draw_date: "", status: "발표대기", link: "", note: "" }
   ],
   counts: { 응모완료: 1, 발표대기: 1 }, owners: { 오공: 1, 우현: 1 }
 };
@@ -177,7 +179,7 @@ for (const viewport of [MOBILE, DESKTOP]) {
       await cal.click();
       await page.waitForSelector("#cal-modal:not([hidden]) #cal-summary");
       assert.match(await page.inputValue("#cal-summary"), /크리스마스 경품 마감/);
-      assert.equal(await page.inputValue("#cal-date"), "2026-12-09");
+      assert.equal(await page.inputValue("#cal-date"), PRIZE_DUE);
       await expectText(page, "#cal-chip", /경품/);
       await page.click("#cal-submit");
       await page.waitForFunction(() => document.getElementById("cal-modal").hidden === true);

@@ -10,6 +10,7 @@ import { officeUrl } from "./lib/office-page.mjs";
 import { readText, expectText } from "./lib/stable-text.mjs";
 import { waitForArrival } from "./lib/server-arrival.mjs";
 import { startStatusServer } from "./lib/status-server.mjs";
+import { kstDayText } from "./lib/kst-day.mjs";
 
 /* Round 43 — 오공육공 검수 반영 프런트 6건.
    5) brainApiAllowed: 운영 페이지에서 루프백 주소 금지(설정 저장·로드에도 같은 검증)
@@ -45,10 +46,11 @@ const SSALMEOK = {
   counts: {}
 };
 
+const PRIZE_DUE = kstDayText(14);
 const EVENTS = {
   ok: true, configured: true, updated_at: "2026-12-05T07:10:00+09:00",
   items: [
-    { id: "e1", owner: "오공", event: "동해소주 리뷰 이벤트", deadline: "2026-12-20", draw_date: "", status: "응모완료", link: "", note: "" }
+    { id: "e1", owner: "오공", event: "동해소주 리뷰 이벤트", deadline: PRIZE_DUE, draw_date: "", status: "응모완료", link: "", note: "" }
   ],
   counts: { 응모완료: 1 }, owners: { 오공: 1 }
 };
@@ -244,7 +246,7 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
     await page.waitForTimeout(300);
     assert.equal(posts.length, before, "비활성 버튼을 눌러도 다시 접수되면 안 됩니다");
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-office-prize-cal-v1") || "{}"));
-    assert.ok(Object.keys(stored).some(key => key.startsWith("prize:2026-12-20:")), "접수 기억이 남지 않았습니다");
+    assert.ok(Object.keys(stored).some(key => key.startsWith("prize:" + PRIZE_DUE + ":")), "접수 기억이 남지 않았습니다");
   } finally {
     await context.close();
     await browser.close();
