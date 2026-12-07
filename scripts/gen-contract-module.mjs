@@ -60,6 +60,10 @@ export function contractPayload(contract, contractSha = "") {
   const clientErrors = health.client_errors && typeof health.client_errors === "object" ? health.client_errors : {};
   const errorKinds = Array.isArray(clientErrors.kinds) ? clientErrors.kinds : [];
   const healthTextLimits = health.text_limits && typeof health.text_limits === "object" ? health.text_limits : {};
+  /* Round 83 — 기동 워밍 사유 → 조치 코드 표. 화면은 이 표의 코드만 그리고, 모르는 코드는 버린다. */
+  const warm = health.state_key_warm && typeof health.state_key_warm === "object" ? health.state_key_warm : {};
+  const warmActions = warm.actions && typeof warm.actions === "object" ? warm.actions : {};
+  const warmActionCodes = Array.isArray(warm.action_codes) ? warm.action_codes : [];
   const instant = contract?.instant && typeof contract.instant === "object" ? contract.instant : {};
   const reasonPairs = [];
   for (const state of states) for (const code of reasons[state] || []) reasonPairs.push([state, code]);
@@ -101,6 +105,14 @@ export function contractPayload(contract, contractSha = "") {
       history: Number(healthTextLimits.history) || 0,
       text: Number(healthTextLimits.text) || 0
     },
+    /* Round 83 — `/health` 의 `state_key_warm` 사유 → 조치 코드(계약 v19). 화면은 이 표로만
+       안내를 그리고, 표에 없는 사유·코드는 버린다. `partial_action` 은 일부 파일만 읽히고 일부가
+       실패한 경우의 조치다. */
+    office_health_warm_actions: Object.fromEntries(
+      Object.entries(warmActions).map(([reason, action]) => [String(reason), String(action)])
+    ),
+    office_health_warm_action_codes: warmActionCodes.map(String),
+    office_health_warm_partial_action: String(warm.partial_action || ""),
     /* Round 69 — 순간 표기 오프셋의 상한(분, 절댓값). 작업함 CreatedAt·뉴스 정렬·서버 관측
        시각이 같은 값을 읽는다. 840 = ±14:00 이고, 14시면 분이 00 이어야 한다. */
     instant_offset_max_minutes: Number(instant.offset_max_minutes) || 0

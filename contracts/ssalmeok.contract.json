@@ -1,8 +1,8 @@
 {
   "name": "ssalmeok",
-  "version": 18,
+  "version": 19,
   "updated": "2026-12-07",
-  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다. Round 74 — 시각 키 표(`state_time_keys`)를 계약으로 올렸다. 볼트 검사기(`check_state_files.py`의 `TIME_FIELD_KEYS`·`TIME_FIELD_SUFFIXES`), 백엔드(`office_api`), 스냅샷(`snapshot.py`)이 각자 적어 두던 목록을 이 한 표에서 읽는다 — 한 곳에만 키를 더하면 세 곳의 드리프트 감시가 같은 순간에 넓어진다. Round 75 — 시각 키 표를 **두 층**으로 나눴다. `levels.file` 은 파일 최상위에서 `updated_at` 이 없을 때 **갱신 시각 후보**가 되는 키(예: `saved_at`·`as_of`·`generated_at`)이고, `levels.row` 는 행·이력 안에서 그 항목의 시각인 키(`history.at`·`items.created_at`)다. `not_update` 는 마감·예정처럼 **앞으로의 약속**을 뜻해 갱신 시각으로 절대 쓰지 않는 키다 — 백엔드 `_state_updated_at` 이 `deadline`·`next_run_at` 을 오채택하던 길을 닫는다. 키 이름은 camelCase(`updatedAt`)도 밑줄 표기로 정규화해 같은 규칙으로 읽는다. Round 78 — 키 이름 표기 검문의 **문자 분류**를 `char_checks` 한 표로 모았다(보이지 않는 문자 → 공백 문자(NBSP·전각 공백·탭) → 그 밖의 비-ASCII). ASCII 공백은 구분자로 접고, 비-ASCII 공백도 정규화에서 밑줄로 접되 `공백 흔들림` 이유로 경보한다 — 세 표면이 같은 분류를 같은 순서로 본다. Round 77 — 키 이름 표기 검문(`key_name_policy`)을 계약으로 올렸다. 볼트 검사기(`check_state_files.py`)·백엔드(`office_ssalmeok.py`)가 각자 코드에 적어 두던 '보이지 않는 문자·비-ASCII 문자' 판정과 ASCII 동형 표기(`updated-at`·`updatedat`·`updated__at`) 판정을 이 한 표에서 파생하고, `vectors` 가 세 표면의 답을 고정한다. 판정은 두 단계다 — 이름을 정규화해도 **값을 버리지 않되**, 흉내 낸 이름은 갱신 시각 후보로 채택하지 않는다.",
+  "note": "쌀먹 대시보드 정본(06_Archive/_system/ssalmeok.json)의 계약. 이 파일은 ai-debate-room(백엔드 /api/office/ssalmeok)·obsidian-knowledge(tools/check_state_files.py)·gokuroku(화면 app.js) 세 곳에 **같은 바이트**로 들어 있다. 한쪽을 고치면 세 사본을 같은 내용으로 바꾸고 각 저장소의 CONTRACT_SHA256(파일 지문)·CONTRACT_CORE_SHA256(규칙 지문)을 같이 올린다. fingerprint 는 이 파일 스스로를 검사하는 값이다 — 형제 체크아웃이 없는 CI 에서도 각 저장소가 계약의 규칙을 독립 검증한다(Round 49). Round 69 — 타임존 오프셋 상한을 실제 표준 최대 ±14:00(14시면 분 00)으로 좁히고(계약 `server_at.pattern`·`instant.offset_max_minutes`), 작업함 CreatedAt·뉴스 마감 파서도 같은 상한을 읽는다. `HEALTH_TEXT.error` 문구 길이 상한(`office_health.text_limits`)도 계약이 정본이다. Round 71 — 골든 표(`instant.golden_cases`)에 소수 3자리(`.123`·`.000`)·콜론 없는 `+0000`·`-00:00`·연 경계(`1970`·`9999`·`10000`) 행을 더하고, 각 행에 **화면 마감 날짜 기대값**(`due`)을 붙였다. 화면(`evDueDate`)·검사기(`_valid_date`)·백엔드(`_safe_date_text(kind='month')`)가 같은 표를 읽어 '한국 날짜'까지 같은 답을 낸다. Round 74 — 시각 키 표(`state_time_keys`)를 계약으로 올렸다. 볼트 검사기(`check_state_files.py`의 `TIME_FIELD_KEYS`·`TIME_FIELD_SUFFIXES`), 백엔드(`office_api`), 스냅샷(`snapshot.py`)이 각자 적어 두던 목록을 이 한 표에서 읽는다 — 한 곳에만 키를 더하면 세 곳의 드리프트 감시가 같은 순간에 넓어진다. Round 75 — 시각 키 표를 **두 층**으로 나눴다. `levels.file` 은 파일 최상위에서 `updated_at` 이 없을 때 **갱신 시각 후보**가 되는 키(예: `saved_at`·`as_of`·`generated_at`)이고, `levels.row` 는 행·이력 안에서 그 항목의 시각인 키(`history.at`·`items.created_at`)다. `not_update` 는 마감·예정처럼 **앞으로의 약속**을 뜻해 갱신 시각으로 절대 쓰지 않는 키다 — 백엔드 `_state_updated_at` 이 `deadline`·`next_run_at` 을 오채택하던 길을 닫는다. 키 이름은 camelCase(`updatedAt`)도 밑줄 표기로 정규화해 같은 규칙으로 읽는다. Round 78 — 키 이름 표기 검문의 **문자 분류**를 `char_checks` 한 표로 모았다(보이지 않는 문자 → 공백 문자(NBSP·전각 공백·탭) → 그 밖의 비-ASCII). ASCII 공백은 구분자로 접고, 비-ASCII 공백도 정규화에서 밑줄로 접되 `공백 흔들림` 이유로 경보한다 — 세 표면이 같은 분류를 같은 순서로 본다. Round 77 — 키 이름 표기 검문(`key_name_policy`)을 계약으로 올렸다. 볼트 검사기(`check_state_files.py`)·백엔드(`office_ssalmeok.py`)가 각자 코드에 적어 두던 '보이지 않는 문자·비-ASCII 문자' 판정과 ASCII 동형 표기(`updated-at`·`updatedat`·`updated__at`) 판정을 이 한 표에서 파생하고, `vectors` 가 세 표면의 답을 고정한다. 판정은 두 단계다 — 이름을 정규화해도 **값을 버리지 않되**, 흉내 낸 이름은 갱신 시각 후보로 채택하지 않는다. Round 83 — 기동 워밍(`state_key_warm`)의 사유 코드 → **조치 코드** 표를 계약으로 올렸다. 예전에는 사유(`obsidian_disabled`·`fetch_failed`·`state_missing`·`branch_missing`·`repo_access_error`)를 백엔드·통합 리포트·화면이 각자 해석해, 같은 사유가 한 곳에서는 '고장'으로 다른 곳에서는 '설정 필요'로 읽히고 화면에는 아무 조치도 없었다. 이제 세 표면이 `actions` 한 표에서 조치 코드를 읽고, `/health` 의 `state_key_warm.action`·통합 리포트의 조치 문장·화면의 안내 문구가 같은 코드를 가리킨다. `partial_action` 은 일부 파일만 읽히고 일부가 실패한 경우(부분 실패)의 조치다 — `ok` 가 참이어도 `failed > 0` 이면 화면·리포트가 조용히 지나가지 않는다. `action_codes` 는 닫힌 어휘다(목록 밖 코드는 버린다).",
   "summary_keys": [
     "total_earned",
     "today_earned",
@@ -334,13 +334,13 @@
         "note": "윤년 2월 29일은 유효하다"
       },
       {
-        "input": "\ufeff2026-12-06T08:26:00+09:00",
+        "input": "﻿2026-12-06T08:26:00+09:00",
         "valid": false,
         "due": "",
         "note": "BOM(U+FEFF)이 붙은 값 — JS `trim` 은 조용히 지우지만 서버는 거부한다. 값의 일부가 아니다"
       },
       {
-        "input": "\u200b2026-12-06T08:26:00+09:00",
+        "input": "​2026-12-06T08:26:00+09:00",
         "valid": false,
         "due": "",
         "note": "제로폭 공백(U+200B) — 눈에 보이지 않는 문자가 시각을 가리면 안 된다"
@@ -410,8 +410,8 @@
     },
     "edge_noise": {
       "reject_chars": [
-        "\ufeff",
-        "\u200b"
+        "﻿",
+        "​"
       ],
       "reject_control_chars": "U+0000~U+001F·U+007F",
       "trim": "앞뒤 ASCII 공백·탭·줄바꿈",
@@ -595,17 +595,17 @@
         "reason": "비-ASCII 문자"
       },
       {
-        "key": "updated\u00a0_at",
+        "key": "updated _at",
         "time_field": true,
         "reason": "공백 흔들림"
       },
       {
-        "key": "updated_at\u00a0",
+        "key": "updated_at ",
         "time_field": true,
         "reason": "공백 흔들림"
       },
       {
-        "key": "updated\u3000at",
+        "key": "updated　at",
         "time_field": true,
         "reason": "공백 흔들림"
       },
@@ -615,7 +615,7 @@
         "reason": "공백 흔들림"
       },
       {
-        "key": "updated\u2007at",
+        "key": "updated at",
         "time_field": true,
         "reason": "공백 흔들림"
       },
@@ -630,12 +630,12 @@
         "reason": "구분자 흔들림"
       },
       {
-        "key": "upd\u00a0ated_at",
+        "key": "upd ated_at",
         "time_field": true,
         "reason": "공백 흔들림"
       },
       {
-        "key": "updated\u200b_at",
+        "key": "updated​_at",
         "time_field": true,
         "reason": "보이지 않는 문자"
       },
@@ -892,6 +892,36 @@
     "text_limits": {
       "history": 30,
       "text": 60
+    },
+    "state_key_warm": {
+      "reason_field": "state_key_warm.reason",
+      "action_field": "state_key_warm.action",
+      "reasons": [
+        "",
+        "obsidian_disabled",
+        "fetch_failed",
+        "state_missing",
+        "branch_missing",
+        "repo_access_error"
+      ],
+      "actions": {
+        "": "none",
+        "obsidian_disabled": "set_token",
+        "fetch_failed": "check_network",
+        "state_missing": "run_snapshot",
+        "branch_missing": "check_branch",
+        "repo_access_error": "check_repo_access"
+      },
+      "partial_action": "check_network",
+      "action_codes": [
+        "none",
+        "set_token",
+        "check_network",
+        "run_snapshot",
+        "check_branch",
+        "check_repo_access"
+      ],
+      "note": "`/health` 의 `state_key_warm`(기동 워밍) 사유를 사람이 할 일로 옮기는 닫힌 표. `reason` 은 `reasons` 안의 코드만, `action` 은 `action_codes` 안의 코드만 쓴다. `partial_action` 은 `sources > 0` 이면서 `failed > 0` 인 부분 실패의 조치다. 세 표면(백엔드 `/health`·통합 리포트 `state_e2e_report.py`·화면 `gokuroku`)이 이 한 표에서 코드를 파생하므로, 사유를 더하면 세 곳이 같은 순간에 같은 안내를 낸다."
     }
   },
   "fingerprint": {
@@ -918,7 +948,7 @@
       "office_health"
     ],
     "canonical": "UTF-8, sort_keys, 구분자 ','·':', 공백 없음",
-    "value": "b357c592f5f23a56eaf997e3d06b1253ad870ed1eee84c97753c866b71b0340c"
+    "value": "082ae11b5afa8a35c632d49608d176ed69fd4bd6915dcf1b7e97a416972a6309"
   },
   "coupang_partners": {
     "field": "coupang_partners",

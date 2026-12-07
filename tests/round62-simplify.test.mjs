@@ -150,15 +150,23 @@ test("계약 v6 이상은 배포 상태·사유 코드 표를 갖고 생성 모�
 
 test("화면 파서는 아는 상태·사유만 남기고 모르는 값은 버린다", () => {
   const parse = appHealthParser();
-  assert.deepEqual(parse({ office_health_state: "ok", office_health_reason: "ok" }), { state: "ok", reason: "ok", stateKeyAlarm: false });
+  /* Round 83 — 파서는 워밍(`state_key_warm`)도 함께 돌려준다. 응답에 없으면 '시도 안 함' 기본값이다
+     (설정 줄·배지는 이 값이 시도·실패일 때만 뜬다). */
+  const idleWarm = { attempted: false, failed: 0, partial: false, reason: "", action: "" };
+  assert.deepEqual(parse({ office_health_state: "ok", office_health_reason: "ok" }),
+    { state: "ok", reason: "ok", stateKeyAlarm: false, warm: idleWarm });
   assert.deepEqual(parse({ office_health_state: "degraded", office_health_reason: "collect_failed" }), {
-    state: "degraded", reason: "collect_failed", stateKeyAlarm: false
+    state: "degraded", reason: "collect_failed", stateKeyAlarm: false, warm: idleWarm
   });
   /* 모르는 사유 코드는 상태만 남긴다 — 서버의 새 어휘를 화면이 그대로 옮기지 않는다. */
-  assert.deepEqual(parse({ office_health_state: "degraded", office_health_reason: "boom" }), { state: "degraded", reason: "", stateKeyAlarm: false });
+  assert.deepEqual(parse({ office_health_state: "degraded", office_health_reason: "boom" }), {
+    state: "degraded", reason: "", stateKeyAlarm: false, warm: idleWarm
+  });
   /* 모르는 상태는 통째로 버린다(그리지 않는다). */
   assert.equal(parse({ office_health_state: "down" }), null);
-  assert.deepEqual(parse({ office_health_state: "ok", office_health_reason: "collect_failed" }), { state: "ok", reason: "", stateKeyAlarm: false });
+  assert.deepEqual(parse({ office_health_state: "ok", office_health_reason: "collect_failed" }), {
+    state: "ok", reason: "", stateKeyAlarm: false, warm: idleWarm
+  });
   /* Round 75 — 시각 키 표 경보는 상태와 별개 불리언이다. 문자열 "false" 는 참이 아니다. */
   assert.equal(parse({ office_health_state: "ok", office_health_reason: "ok", state_key_drift: { alarm: true } }).stateKeyAlarm, true);
   assert.equal(parse({ office_health_state: "ok", office_health_reason: "ok", state_key_drift: { alarm: "false" } }).stateKeyAlarm, false);
