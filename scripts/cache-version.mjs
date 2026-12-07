@@ -54,9 +54,14 @@ const escapeRe = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * 이제 토큰은 **그 자산을 싣는 태그**에만 인정한다: `.css` 는 `<link>`, `.js` 는 `<script>`,
  * 서비스워커는 미리 캐시 목록의 한 줄(배열 원소). */
 const TAG_FOR = (asset) => (/\.css$/i.test(asset) ? "link" : "script");
+/* Round 81 — 태그뿐 아니라 **싣는 속성**도 자산 종류를 따른다. 브라우저는 `<link href>` 와
+ * `<script src>` 만 싣는다. 예전 정규식은 둘 다 `(?:src|href)` 로 받아, `href` 만 달린 `<script>`
+ * (실행되지 않음)나 `data-src` 같은 지연 로딩 속성에 토큰을 적어도 "참조 자리"로 인정했다.
+ * `\bsrc` 는 `data-src` 의 `-` 뒤에서도 경계가 서므로 앞에 공백을 요구해 속성 이름을 정확히 본다. */
+const ATTR_FOR = (asset) => (/\.css$/i.test(asset) ? "href" : "src");
 const ASSET_REF = {
   "index.html": (asset, token) =>
-    new RegExp(`<${TAG_FOR(asset)}\\b[^>]*?(?:src|href)\\s*=\\s*["'](?:\\./)?${escapeRe(asset)}\\?v=${escapeRe(token)}["']`, "i"),
+    new RegExp(`<${TAG_FOR(asset)}\\b[^>]*?\\s${ATTR_FOR(asset)}\\s*=\\s*["'](?:\\./)?${escapeRe(asset)}\\?v=${escapeRe(token)}["']`, "i"),
   "sw.js": (asset, token) =>
     new RegExp(`^[ \\t]*["']\\./${escapeRe(asset)}\\?v=${escapeRe(token)}["'],?[ \\t]*$`, "m")
 };

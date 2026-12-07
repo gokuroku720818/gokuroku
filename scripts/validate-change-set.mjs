@@ -56,6 +56,13 @@ const SECRET_PATTERNS = [
 
 export function classifyPath(input) {
   const path = String(input || "").replaceAll("\\", "/").replace(/^\.\//, "");
+  /* Round 81 — 경로 자체의 모양도 검문한다. 허용 목록 정규식은 제어문자(줄바꿈·NUL)를 포함하지
+   * 않지만, 파일 이름에 그런 글자가 섞이면 git 출력·사람이 읽는 목록·로그가 서로 다른 경계로
+   * 잘려 "검사한 경로"와 "실제 경로"가 갈릴 수 있다. `..` 상위 이동도 명시적으로 막는다
+   * (허용 목록이 이미 거부하지만, 거부 이유가 '목록에 없음'이 아니라 '경로가 이상함'이어야 한다). */
+  if (!path) return { allowed: false, reason: "빈 경로" };
+  if (/[\x00-\x1f\x7f]/.test(path)) return { allowed: false, reason: "경로에 제어문자가 있습니다" };
+  if (path.split("/").includes("..")) return { allowed: false, reason: "경로에 상위 이동(..)이 있습니다" };
   for (const item of SENSITIVE_PATHS) {
     if (item.pattern.test(path)) return { allowed: false, reason: item.reason };
   }
@@ -122,19 +129,40 @@ export function decoyProblem(text) {
   return "";
 }
 
-/* 트리 경로 목록 → 차단 사유 목록. `read` 는 예외 파일의 내용을 주는 함수(테스트는 가짜). */
+/* 트리 경로 목록 → 차단 사유 목록. `read` 는 각 파일의 내용을 주는 함수(테스트는 가짜).
+ *
+ * Round 81 — **내용까지** 본다. 예전에는 허용 경로의 파일은 이름만 보고 지나갔고, 시크릿 패턴은
+ * 변경 diff 에서만 찾았다. 그래서 직접 push 의 앞 커밋이나 지난 라운드에 이미 들어간 토큰은
+ * 전체 트리 검사를 통과했다(머지 뒤에는 되돌릴 수 없다). 텍스트 파일만 읽어 같은 패턴으로 검사하고,
+ * 읽지 못한 텍스트 파일은 "검사했다"고 말하지 않는다. */
+const BINARY_PATH_RE = /\.(?:png|jpe?g|webp|gif|ico|pdf|zip|gz|woff2?|ttf|otf|mp3|mp4|mov|webm)$/i;
+/* 암호화된 현황 파일은 바이트가 무작위에 가까워 패턴 검사의 대상이 아니다(변경 diff 에서도 빠져 있다).
+ * 이 파일의 보안은 `validate-encrypted-status.mjs` 가 맡는다. */
+const CONTENT_SCAN_SKIP = new Set(["data/status.enc.json"]);
+
 export function validateTrackedTree({ paths, read } = {}) {
   const errors = [];
+  const canRead = typeof read === "function";
   for (const path of paths || []) {
     const verdict = classifyPath(path);
-    if (verdict.allowed) continue;
-    if (!LEGACY_TRACKED.has(path)) {
-      errors.push(`${path} — ${verdict.reason}`);
+    const text = canRead ? read(path) : null;
+    if (!verdict.allowed) {
+      if (!LEGACY_TRACKED.has(path)) {
+        errors.push(`${path} — ${verdict.reason}`);
+        continue;
+      }
+      const problem = decoyProblem(text);
+      if (problem) errors.push(`${path} — ${problem}`);
       continue;
     }
-    const text = typeof read === "function" ? read(path) : null;
-    const problem = decoyProblem(text);
-    if (problem) errors.push(`${path} — ${problem}`);
+    if (!canRead || BINARY_PATH_RE.test(path) || CONTENT_SCAN_SKIP.has(path)) continue;
+    if (typeof text !== "string") {
+      errors.push(`${path} — 내용을 읽지 못해 검사할 수 없습니다`);
+      continue;
+    }
+    if (!text) continue;  // 빈 파일(.nojekyll)은 담을 것이 없다
+    const names = findSecretPatterns(text);
+    if (names.length) errors.push(`${path} — 추적 파일 내용에 민감 토큰 패턴(${names.join(", ")})`);
   }
   return errors;
 }
@@ -147,7 +175,7 @@ function main() {
   const base = process.argv[2] || "origin/main";
   let paths, diff, numstat;
   try {
-    paths = runGit(["diff", "--name-only", "--diff-filter=ACMR", base + "...HEAD"]).split("\n").filter(Boolean);
+    paths = runGit(["diff", "--name-only", "-z", "--diff-filter=ACMR", base + "...HEAD"]).split("\0").filter(Boolean);
     diff = runGit(["diff", "--unified=0", base + "...HEAD", "--", ".", ":(exclude)data/status.enc.json"]);
     numstat = runGit(["diff", "--numstat", base + "...HEAD", "--", ...RUNTIME_FILES]);
   } catch (error) {
@@ -161,7 +189,7 @@ function main() {
   /* Round 80 — diff 밖의 구멍(직접 push 의 여러 커밋·지난 라운드)을 전체 트리로 막는다. */
   let tracked = [];
   try {
-    tracked = runGit(["ls-tree", "-r", "--name-only", "HEAD"]).split("\n").filter(Boolean);
+    tracked = runGit(["ls-tree", "-r", "-z", "--name-only", "HEAD"]).split("\0").filter(Boolean);
   } catch (error) {
     console.error("전체 트리 검사를 시작할 수 없습니다. 기준 브랜치와 전체 Git 이력을 확인하세요.");
     console.error(error.stderr?.toString() || error.message);
