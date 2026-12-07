@@ -1,27 +1,44 @@
 /* 피클 비서실 · Pickle Office — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v256";
+var CACHE = CACHE_PREFIX + "v257";
+/* 설치를 **실패시켜야 하는** 뼈대 자산 — 이 중 하나라도 404 면 새 워커는 화면을 그릴 수 없다. */
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261207gc156",
-  "./app.js?v=20261207gc156",
-  "./contract-generated.js?v=20261207gc156",
+  "./styles.css?v=20261207gc157",
+  "./app.js?v=20261207gc157",
+  "./contract-generated.js?v=20261207gc157",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
   "./icon-192.png",
-  "./icon-512.png",
+  "./icon-512.png"
+];
+/* Round 84 — 있으면 좋지만 **없어도 화면은 뜨는** 자산. 예전에는 이 둘이 필수 목록에 있어,
+   상태 파일 하나가 빠지거나 이름이 바뀐 배포에서 install 이 통째로 실패했다. install 실패는
+   "새 워커 없음"이고, 그러면 update 배너도 영원히 뜨지 않는다 — 사용자는 옛 화면에 갇힌다.
+   둘 다 런타임 fetch(캐시 우선·네트워크 갱신)가 다시 채우므로, 첫 설치에서 못 받아도 손실이 없다. */
+var OPTIONAL_ASSETS = [
   "./assets/jarvis-avatar.jpg",
   "./data/status.enc.json"
 ];
 
-/* 필수 자산 설치가 실패하면 새 캐시를 지우고 설치를 실패시켜 기존 워커를 유지한다. */
+/* 필수 자산 설치가 실패하면 새 캐시를 지우고 설치를 실패시켜 기존 워커를 유지한다.
+   선택 자산은 하나씩 받아 실패를 삼킨다(전체 install 을 막지 않는다). */
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) {
-    return cache.addAll(ASSETS).catch(function (error) {
-      return caches.delete(CACHE).then(function () { throw error; });
-    });
+    return cache.addAll(ASSETS)
+      .then(function () {
+        return Promise.all(OPTIONAL_ASSETS.map(function (url) {
+          return fetch(url, { cache: "reload" }).then(function (res) {
+            if (res && res.ok) return cache.put(url, res.clone()).catch(function () { return null; });
+            return null;
+          }).catch(function () { return null; });
+        }));
+      })
+      .catch(function (error) {
+        return caches.delete(CACHE).then(function () { throw error; });
+      });
   }));
 });
 
@@ -133,7 +150,14 @@ self.addEventListener("fetch", function (event) {
   }
 
   /* 정적 자산은 앱 전용 캐시의 cache-first + stale-while-revalidate.
-     캐시에도 없고 네트워크도 죽었으면 undefined(respondWith 오류) 대신 504 를 돌려준다. */
+     캐시에도 없고 네트워크도 죽었으면 undefined(respondWith 오류) 대신 504 를 돌려준다.
+
+     Round 84 — 업데이트 대기 중의 **버전 어긋남**을 한 번 더 받쳐 준다. HTML 은 네트워크 우선이라
+     새 배포 직후 새 문서(새 ?v= 토큰)가 먼저 캐시에 들어오는데, 그 순간 화면을 제어하는 워커는 아직
+     옛 워커다(새 워커는 waiting). 새 문서가 부르는 `app.js?새 토큰` 은 옛 캐시에 없으므로, 그 사이
+     오프라인이 되면 자산이 504 로 떨어져 **빈 화면**이 된다. 같은 캐시에서 쿼리만 무시한 옛 자산
+     (옛 토큰의 자산)이라도 돌려주면 화면은 옛 코드로 뜬다 — 새 코드로 그려진 척하는 빈 화면보다 낫다.
+     표식(`x-office-cache: stale-version`)을 붙여, 진단할 때 어느 쪽이 서빙됐는지 구분한다. */
   event.respondWith(caches.open(CACHE).then(function (cache) {
     return cache.match(req).then(function (hit) {
       var network = fetch(req).then(function (res) {
@@ -144,10 +168,20 @@ self.addEventListener("fetch", function (event) {
       }).catch(function () { return hit || null; });
       if (hit) return hit;
       return network.then(function (res) {
-        return res || new Response("", {
-          status: 504,
-          statusText: "Gateway Timeout",
-          headers: { "Cache-Control": "no-store", "x-office-cache": "miss" }
+        if (res) return res;
+        return cache.match(req, { ignoreSearch: true }).then(function (sameVersion) {
+          if (!sameVersion) {
+            return new Response("", {
+              status: 504,
+              statusText: "Gateway Timeout",
+              headers: { "Cache-Control": "no-store", "x-office-cache": "miss" }
+            });
+          }
+          var headers = new Headers(sameVersion.headers);
+          headers.set("x-office-cache", "stale-version");
+          return new Response(sameVersion.body, {
+            status: sameVersion.status, statusText: sameVersion.statusText, headers: headers
+          });
         });
       });
     });

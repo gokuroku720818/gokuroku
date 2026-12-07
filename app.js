@@ -119,9 +119,15 @@
   var nowMs = function () { return (window.performance && performance.now) ? performance.now() : Date.now(); };
 
   function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
+    /* Round 84 — 눈에 보이지 않는 **서식 문자**(U+200B 제로폭 공백, LRM/RLM, 양방향
+       임베딩·오버라이드·아이솔레이트, BOM)를 먼저 지운다. 서버·시트에서 온 이름·내역에 섞이면
+       화면의 글자 순서가 뒤집혀 숫자·금액이 다른 값처럼 읽힌다(렌더 무결성). 이모지 결합자
+       U+200D 는 지우지 않는다 — 가족·피부색 이모지가 낱개로 갈라진다. */
+    return String(s == null ? "" : s)
+      .replace(/[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+      .replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
   }
 
   /* 링크 href — 서버·시트에서 온 URL 은 http(s) 만 허용한다.
@@ -3879,6 +3885,8 @@
     },
     warmFailed: "볼트 상태 감시 실패",
     warmPartial: "볼트 상태 일부 실패",
+    warmShapeHead: "볼트 상태 응답 이상",
+    warmShape: "서버가 보낸 점검 결과의 모양이 올바르지 않습니다 · 서버 배포를 확인해 주세요",
     warmUnknown: "볼트 상태를 점검하지 못했습니다",
     /* 설정 화면 한 줄 — 계약 상태 셋. */
     state: {
@@ -3910,7 +3918,7 @@
   /* Round 83 — 워밍 안내. `warm` 은 `/health` 의 `state_key_warm` 중 화면이 그리는 값만 담는다:
      시도했는가·실패 수·부분 실패·사유·조치 코드. 상태(배포 표식)와 다른 사건이므로 한 칸에 섞지 않는다. */
   var officeHealth = { checked: false, state: "", reason: "", error: "", stateKeyAlarm: false,
-    warm: { attempted: false, failed: 0, partial: false, reason: "", action: "" } };
+    warm: { attempted: false, failed: 0, partial: false, reason: "", action: "", shape: false } };
   /* 마지막으로 **서버가 답한** 상태 — 모양 오류가 끼어도 복구 알림(degraded → ok)의 출발점을
      잃지 않게 한다(Round 65). 이력의 항목 구분에는 쓰지 않는다(그건 `error` 의 몫). */
   var officeHealthLastState = "";
@@ -4309,23 +4317,60 @@
     var drift = payload.state_key_drift;
     var stateKeyAlarm = !!(drift && typeof drift === "object" && drift.alarm === true);
     /* Round 83 — 기동 워밍. 사유·조치가 계약 표 밖이면 **그리지 않는다**(모르는 코드가 문구가 되지
-       않게). 숫자는 정수로만 받고 위아래를 자른다 — `NaN`·문자열이 배지 판정을 흔들지 않게. */
+       않게). 숫자는 정수로만 받고 위아래를 자른다 — `NaN`·문자열이 배지 판정을 흔들지 않게.
+       Round 84 — 표 안의 값이라도 **타입과 필드 사이의 모순**은 따로 본다. `partial: "false"` 는
+       `=== true` 에서 사라져 경고가 꺼지고(`state_e2e_report.py` 는 `bool()` 로 읽어 켜진다 —
+       같은 응답이 표면마다 다르다), `reason` 과 `sources` 가 모순이면 "정상인데 브랜치 확인"이
+       초록이 된다. 모양이 틀린 블록은 값 대신 `shape: true` 로 표시해 배지·설정 줄이 '점검 필요'를
+       띄운다 — 모르는 응답을 조용히 '정상'으로 접지 않는다. */
     var warmRaw = payload.state_key_warm && typeof payload.state_key_warm === "object" ? payload.state_key_warm : null;
-    var warm = { attempted: false, failed: 0, partial: false, reason: "", action: "" };
-    if (warmRaw) {
+    var warm = { attempted: false, failed: 0, partial: false, reason: "", action: "", shape: false };
+    /* 계약에 워밍 표가 없는 옛 캐시(v18 이하)에서는 판정하지 않는다 — 표가 없는데 '모양 오류'를
+       띄우면 정상 배포가 빨개진다. 표가 있는 배포에서만 검문한다. */
+    if (warmRaw && OFFICE_HEALTH_WARM_CODES.length) {
+      var has = function (key) { return Object.prototype.hasOwnProperty.call(warmRaw, key); };
+      /* Round 82 이전 백엔드는 `partial`·`action` 이 없는 블록을 보낸다. 그 블록은 '모양 오류'가
+         아니라 **옛 계약**이다 — 아는 필드만 검문하고, 조치는 사유에서 계약 표로 파생한다.
+         (두 필드가 하나라도 있으면 현행 블록으로 보고 전부 검문한다.) */
+      var legacy = !has("partial") && !has("action");
       var wReason = typeof warmRaw.reason === "string" ? clean(warmRaw.reason) : "";
       var wAction = typeof warmRaw.action === "string" ? clean(warmRaw.action) : "";
-      var reasonKnown = wReason === "" || Object.prototype.hasOwnProperty.call(OFFICE_HEALTH_WARM_ACTIONS, wReason);
-      var actionKnown = wAction === "" || OFFICE_HEALTH_WARM_CODES.indexOf(wAction) !== -1;
-      if (reasonKnown && actionKnown) {
-        var failedCount = Number(warmRaw.failed);
-        if (!isFinite(failedCount) || failedCount < 0) failedCount = 0;
+      var wholeCount = function (value) {
+        return typeof value === "number" && isFinite(value) && Math.floor(value) === value && value >= 0;
+      };
+      var boolOk = typeof warmRaw.attempted === "boolean" && typeof warmRaw.ok === "boolean" &&
+        (legacy || typeof warmRaw.partial === "boolean");
+      var countsOk = wholeCount(warmRaw.sources) && wholeCount(warmRaw.failed) && wholeCount(warmRaw.attempts) &&
+        (legacy ? (!has("missing") || wholeCount(warmRaw.missing)) : wholeCount(warmRaw.missing));
+      var reasonKnown = typeof warmRaw.reason === "string" &&
+        (wReason === "" || Object.prototype.hasOwnProperty.call(OFFICE_HEALTH_WARM_ACTIONS, wReason));
+      var actionKnown = legacy ? true : (typeof warmRaw.action === "string" &&
+        (wAction === "" || OFFICE_HEALTH_WARM_CODES.indexOf(wAction) !== -1));
+      var partial = legacy ? false : warmRaw.partial === true;
+      var expected = wReason ? OFFICE_HEALTH_WARM_ACTIONS[wReason]
+        : (partial ? OFFICE_HEALTH_WARM_PARTIAL : OFFICE_HEALTH_WARM_ACTIONS[""]);
+      var consistent = !(partial && !(wReason === "" && warmRaw.failed > 0 && warmRaw.sources > 0)) &&
+        !(wReason && warmRaw.sources > 0) &&
+        (partial || !(warmRaw.sources > 0 && warmRaw.failed > 0)) &&
+        (legacy || wAction === expected);
+      if (boolOk && countsOk && reasonKnown && actionKnown && consistent) {
+        warm = {
+          attempted: warmRaw.attempted,
+          failed: Math.min(999, warmRaw.failed),
+          partial: partial,
+          reason: wReason,
+          action: legacy ? expected : wAction,
+          shape: false
+        };
+      } else {
+        /* 모양이 틀렸다 — 시도했다는 사실만 남기고 '무엇을 해야 하는지'는 말하지 않는다. */
         warm = {
           attempted: warmRaw.attempted === true,
-          failed: Math.min(999, Math.floor(failedCount)),
-          partial: warmRaw.partial === true,
-          reason: wReason,
-          action: wAction
+          failed: wholeCount(warmRaw.failed) ? Math.min(999, warmRaw.failed) : 0,
+          partial: false,
+          reason: "",
+          action: "",
+          shape: true
         };
       }
     }
@@ -4381,7 +4426,7 @@
           ? { checked: true, state: parsed.state, reason: parsed.reason, error: "",
               stateKeyAlarm: parsed.stateKeyAlarm, warm: parsed.warm, at: observedAt }
           : { checked: true, state: "", reason: "", error: "shape", stateKeyAlarm: false,
-              warm: { attempted: false, failed: 0, partial: false, reason: "", action: "" }, at: observedAt };
+              warm: { attempted: false, failed: 0, partial: false, reason: "", action: "", shape: false }, at: observedAt };
         noteOfficeHealth(previous, officeHealth);
         if (parsed) officeHealthLastState = parsed.state;
         paintOfficeHealthText();
@@ -4407,7 +4452,7 @@
           error: kind,
           stateKeyAlarm: !!previous.stateKeyAlarm,
           /* 워밍 값은 이번 관측의 실패와 별개다 — 서버가 준 마지막 워밍 결과를 지우지 않는다. */
-          warm: previous.warm || { attempted: false, failed: 0, partial: false, reason: "", action: "" },
+          warm: previous.warm || { attempted: false, failed: 0, partial: false, reason: "", action: "", shape: false },
           at: Date.now()
         };
         noteOfficeHealth(previous, officeHealth);
@@ -4438,9 +4483,11 @@
     if (!CONTRACT_READY) return "";
     var warm = (officeHealth && officeHealth.warm) || {};
     if (!warm.attempted) return "";
-    if (!(warm.failed > 0) && !warm.partial) return "";
-    var hint = HEALTH_TEXT.warm[warm.action] || HEALTH_TEXT.warmUnknown;
-    var head = warm.partial ? HEALTH_TEXT.warmPartial : HEALTH_TEXT.warmFailed;
+    if (!warm.shape && !(warm.failed > 0) && !warm.partial) return "";
+    /* Round 84 — 모양이 틀린 응답은 "일부 실패"가 아니라 "무엇을 보고 있는지 모른다"다. */
+    var hint = warm.shape ? HEALTH_TEXT.warmShape : (HEALTH_TEXT.warm[warm.action] || HEALTH_TEXT.warmUnknown);
+    var head = warm.shape ? HEALTH_TEXT.warmShapeHead
+      : (warm.partial ? HEALTH_TEXT.warmPartial : HEALTH_TEXT.warmFailed);
     return "⚠ " + head + " · " + hint;
   }
 
@@ -4459,7 +4506,7 @@
     /* Round 83 — 볼트 워밍이 실패했으면 헤더에서도 보인다(설정을 열지 않아도). 사유 코드가 아니라
        조치의 종류만 알린다 — 상세 안내는 설정 한 줄이 맡는다. */
     if (officeHealth.checked && officeHealth.warm && officeHealth.warm.attempted &&
-        ((officeHealth.warm.failed > 0) || officeHealth.warm.partial)) {
+        (officeHealth.warm.shape || (officeHealth.warm.failed > 0) || officeHealth.warm.partial)) {
       elBadge.textContent = "볼트 점검";
       if (badge) badge.title = officeHealthWarmText() + " · 설정에서 자세히";
       return;
@@ -9308,6 +9355,14 @@
     });
   });
 
+  /* Round 84 — 서비스 워커 업데이트 확인. Promise 거절(오프라인)을 삼키는 한 곳. */
+  function refreshServiceWorkerRegistration(reg) {
+    try {
+      var pending = reg && typeof reg.update === "function" ? reg.update() : null;
+      if (pending && typeof pending.catch === "function") pending.catch(function () {});
+    } catch (e) { /* 동기 예외도 같은 이유로 조용히 */ }
+  }
+
   /* ===================== 13. 서비스 워커 · 새 버전 알림 ===================== */
   /* sw.js는 예전부터 있었지만 등록 호출이 없어 실제로는 동작하지 않았다.
      새 버전은 스스로 활성화하지 않고, 배너에서 사용자가 누를 때만 넘긴다. */
@@ -9363,13 +9418,16 @@
             if (installing.state === "installed" && navigator.serviceWorker.controller) showBar(reg.waiting || installing);
           });
         });
-        /* 탭이 다시 보일 때(최대 30분에 1회) 새 버전이 있는지 조용히 확인 */
+        /* 탭이 다시 보일 때(최대 30분에 1회) 새 버전이 있는지 조용히 확인.
+           Round 84 — `update()` 는 Promise 를 돌려주고, 오프라인·DNS 실패에서 **거절**한다.
+           try/catch 는 동기 예외만 잡으므로, 거절이 그대로 'unhandled promise rejection'으로
+           콘솔에 오류로 남았다(오프라인 탭 전환마다). 조용히 확인하는 자리이므로 거절도 삼킨다. */
         var lastCheck = 0;
         document.addEventListener("visibilitychange", function () {
           if (document.visibilityState !== "visible") return;
           if (Date.now() - lastCheck < 1800000) return;
           lastCheck = Date.now();
-          try { reg.update(); } catch (e) {}
+          refreshServiceWorkerRegistration(reg);
         });
       }).catch(function () { /* 등록 실패는 조용히 무시 — 화면 동작에는 영향 없음 */ });
     });
@@ -9459,6 +9517,7 @@
           attempted: !!(officeHealth.warm && officeHealth.warm.attempted),
           failed: Number((officeHealth.warm && officeHealth.warm.failed) || 0),
           partial: !!(officeHealth.warm && officeHealth.warm.partial),
+          shape: !!(officeHealth.warm && officeHealth.warm.shape),
           reason: String((officeHealth.warm && officeHealth.warm.reason) || ""),
           action: String((officeHealth.warm && officeHealth.warm.action) || "")
         }),
