@@ -3837,6 +3837,14 @@
   /* 상태·사유 목록은 계약 생성 모듈이 정본이다 — 손 사본을 두지 않는다(Round 63). */
   var OFFICE_HEALTH_STATES = contractList("office_health_states");
   var OFFICE_HEALTH_REASONS = contractList("office_health_reasons");
+  /* Round 83 — 기동 워밍(`state_key_warm`) 사유 → 조치 코드. 계약 v19 의 한 표가 정본이고,
+     화면은 그 코드로만 안내 문구를 고른다(표에 없는 사유·코드는 그리지 않는다). */
+  var OFFICE_HEALTH_WARM_ACTIONS = (SSAL_CONTRACT.office_health_warm_actions &&
+    typeof SSAL_CONTRACT.office_health_warm_actions === "object")
+    ? SSAL_CONTRACT.office_health_warm_actions : {};
+  var OFFICE_HEALTH_WARM_CODES = contractList("office_health_warm_action_codes");
+  var OFFICE_HEALTH_WARM_PARTIAL = (typeof SSAL_CONTRACT.office_health_warm_partial_action === "string")
+    ? SSAL_CONTRACT.office_health_warm_partial_action : "";
   /* 알림 정책 — 언제 알리고(notify)·언제 조용하고(quiet)·언제 복구를 알리는가(recover),
      이력은 몇 개까지 남기는가. 계약 `office_health.alerts` 가 정본이다(Round 63). */
   var OFFICE_HEALTH_ALERTS = (SSAL_CONTRACT.office_health_alerts && typeof SSAL_CONTRACT.office_health_alerts === "object")
@@ -3859,6 +3867,19 @@
        어디가 한 관측인지 읽기 어렵고, 긴 목록이 설정 상자를 밀어냈다(Round 67). */
     historyJoin: "\n",
     reasonUnknown: "사유 미상",
+    /* Round 83 — 기동 워밍 안내. **조치 코드**(계약 `state_key_warm.actions`) → 한 문장.
+       코드는 계약이 정하고 문장은 화면이 만든다 — `/health` 는 공개 응답이라 서버가 문장을 만들지
+       않는다. 표에 없는 코드는 그리지 않고 `warmUnknown` 으로 물러난다. */
+    warm: {
+      set_token: "서버 토큰(OBSIDIAN_GITHUB_TOKEN) 설정을 확인하세요",
+      check_network: "GitHub 연결이 불안정합니다 · 잠시 뒤 자동으로 다시 확인합니다",
+      run_snapshot: "볼트에 상태 파일이 아직 없습니다 · 상태 스냅샷을 한 번 실행하세요",
+      check_branch: "볼트의 state 브랜치가 보이지 않습니다 · 동기화 상태를 확인하세요",
+      check_repo_access: "볼트 저장소 접근 권한을 확인하세요(저장소 이름·토큰 권한)"
+    },
+    warmFailed: "볼트 상태 감시 실패",
+    warmPartial: "볼트 상태 일부 실패",
+    warmUnknown: "볼트 상태를 점검하지 못했습니다",
     /* 설정 화면 한 줄 — 계약 상태 셋. */
     state: {
       ok: "배포 상태 정상",
@@ -3886,7 +3907,10 @@
     var template = HEALTH_TEXT.state[state];
     return template ? healthTextFill(template, reason) : HEALTH_TEXT.unknown;
   }
-  var officeHealth = { checked: false, state: "", reason: "", error: "", stateKeyAlarm: false };
+  /* Round 83 — 워밍 안내. `warm` 은 `/health` 의 `state_key_warm` 중 화면이 그리는 값만 담는다:
+     시도했는가·실패 수·부분 실패·사유·조치 코드. 상태(배포 표식)와 다른 사건이므로 한 칸에 섞지 않는다. */
+  var officeHealth = { checked: false, state: "", reason: "", error: "", stateKeyAlarm: false,
+    warm: { attempted: false, failed: 0, partial: false, reason: "", action: "" } };
   /* 마지막으로 **서버가 답한** 상태 — 모양 오류가 끼어도 복구 알림(degraded → ok)의 출발점을
      잃지 않게 한다(Round 65). 이력의 항목 구분에는 쓰지 않는다(그건 `error` 의 몫). */
   var officeHealthLastState = "";
@@ -4284,7 +4308,28 @@
        사람이 본다. 객체·문자열을 불리언으로 접지 않는다(`"false"` 가 참이 되는 함정 방지). */
     var drift = payload.state_key_drift;
     var stateKeyAlarm = !!(drift && typeof drift === "object" && drift.alarm === true);
-    return { state: state, reason: known ? reason : "", stateKeyAlarm: stateKeyAlarm };
+    /* Round 83 — 기동 워밍. 사유·조치가 계약 표 밖이면 **그리지 않는다**(모르는 코드가 문구가 되지
+       않게). 숫자는 정수로만 받고 위아래를 자른다 — `NaN`·문자열이 배지 판정을 흔들지 않게. */
+    var warmRaw = payload.state_key_warm && typeof payload.state_key_warm === "object" ? payload.state_key_warm : null;
+    var warm = { attempted: false, failed: 0, partial: false, reason: "", action: "" };
+    if (warmRaw) {
+      var wReason = typeof warmRaw.reason === "string" ? clean(warmRaw.reason) : "";
+      var wAction = typeof warmRaw.action === "string" ? clean(warmRaw.action) : "";
+      var reasonKnown = wReason === "" || Object.prototype.hasOwnProperty.call(OFFICE_HEALTH_WARM_ACTIONS, wReason);
+      var actionKnown = wAction === "" || OFFICE_HEALTH_WARM_CODES.indexOf(wAction) !== -1;
+      if (reasonKnown && actionKnown) {
+        var failedCount = Number(warmRaw.failed);
+        if (!isFinite(failedCount) || failedCount < 0) failedCount = 0;
+        warm = {
+          attempted: warmRaw.attempted === true,
+          failed: Math.min(999, Math.floor(failedCount)),
+          partial: warmRaw.partial === true,
+          reason: wReason,
+          action: wAction
+        };
+      }
+    }
+    return { state: state, reason: known ? reason : "", stateKeyAlarm: stateKeyAlarm, warm: warm };
   }
 
   /* 요청이 끝난 뒤 대기 콜백을 한꺼번에 부른다. 콜백 하나가 던져도 나머지는 부른다. */
@@ -4334,8 +4379,9 @@
            다른 사건이고, 이력·설정 문구가 둘을 같은 말로 뭉개지 않는다. */
         officeHealth = parsed
           ? { checked: true, state: parsed.state, reason: parsed.reason, error: "",
-              stateKeyAlarm: parsed.stateKeyAlarm, at: observedAt }
-          : { checked: true, state: "", reason: "", error: "shape", stateKeyAlarm: false, at: observedAt };
+              stateKeyAlarm: parsed.stateKeyAlarm, warm: parsed.warm, at: observedAt }
+          : { checked: true, state: "", reason: "", error: "shape", stateKeyAlarm: false,
+              warm: { attempted: false, failed: 0, partial: false, reason: "", action: "" }, at: observedAt };
         noteOfficeHealth(previous, officeHealth);
         if (parsed) officeHealthLastState = parsed.state;
         paintOfficeHealthText();
@@ -4360,6 +4406,8 @@
           reason: previous.reason || "",
           error: kind,
           stateKeyAlarm: !!previous.stateKeyAlarm,
+          /* 워밍 값은 이번 관측의 실패와 별개다 — 서버가 준 마지막 워밍 결과를 지우지 않는다. */
+          warm: previous.warm || { attempted: false, failed: 0, partial: false, reason: "", action: "" },
           at: Date.now()
         };
         noteOfficeHealth(previous, officeHealth);
@@ -4374,7 +4422,26 @@
     if (el) el.textContent = officeHealthText();
     var historyEl = document.getElementById("b-cfg-health-history");
     if (historyEl) historyEl.textContent = officeHealthHistoryText();
+    var warmEl = document.getElementById("b-cfg-warm");
+    if (warmEl) {
+      var warmText = officeHealthWarmText();
+      warmEl.textContent = warmText;
+      warmEl.hidden = !warmText;
+    }
     paintBadge();
+  }
+
+  /* Round 83 — 기동 워밍이 **사람이 할 일**을 알려야 한다. 배포 상태(`officeHealth`)와 달리 이 줄은
+     워밍이 시도됐고 하나라도 실패했을 때만 뜬다(정상·'없는 파일'은 조용하다 — 정상이 화면을
+     채우지 않게). 조치 코드는 계약이 정하고, 표에 없는 코드는 일반 문구로 물러난다. */
+  function officeHealthWarmText() {
+    if (!CONTRACT_READY) return "";
+    var warm = (officeHealth && officeHealth.warm) || {};
+    if (!warm.attempted) return "";
+    if (!(warm.failed > 0) && !warm.partial) return "";
+    var hint = HEALTH_TEXT.warm[warm.action] || HEALTH_TEXT.warmUnknown;
+    var head = warm.partial ? HEALTH_TEXT.warmPartial : HEALTH_TEXT.warmFailed;
+    return "⚠ " + head + " · " + hint;
   }
 
   /* 헤더 배지 — 평소에는 현황의 agent.state('가동 중'). 상태 파일의 시각 키 표에 구멍이 보이면
@@ -4387,6 +4454,14 @@
     if (officeHealth.checked && officeHealth.stateKeyAlarm) {
       elBadge.textContent = "점검 필요";
       if (badge) badge.title = "상태 파일의 시각 키 표 점검 필요 · 설정에서 자세히";
+      return;
+    }
+    /* Round 83 — 볼트 워밍이 실패했으면 헤더에서도 보인다(설정을 열지 않아도). 사유 코드가 아니라
+       조치의 종류만 알린다 — 상세 안내는 설정 한 줄이 맡는다. */
+    if (officeHealth.checked && officeHealth.warm && officeHealth.warm.attempted &&
+        ((officeHealth.warm.failed > 0) || officeHealth.warm.partial)) {
+      elBadge.textContent = "볼트 점검";
+      if (badge) badge.title = officeHealthWarmText() + " · 설정에서 자세히";
       return;
     }
     elBadge.textContent = officeBadgeState || "가동 중";
@@ -5484,7 +5559,7 @@
       '<button type="button" class="p-close" id="gc-close" aria-label="피클 대화 닫기">✕</button></div></div>';
     html += '<div class="gc-subbar"><span class="gc-status" id="gc-status"><span class="live-dot"></span>' + esc(gcStatusText()) + '</span>' +
       '<span class="gc-workflow"><span>지시 접수</span><i>→</i><span>작업함 처리</span><i>→</i><span>이 방으로 답변</span></span></div>';
-    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div><p class="b-cfg-health" id="b-cfg-health">' + esc(officeHealthText()) + '</p><p class="b-cfg-health" id="b-cfg-health-history">' + esc(officeHealthHistoryText()) + '</p></div>';
+    html += '<div class="b-cfg" id="b-cfg-box"' + (brainCfgOpen ? "" : " hidden") + '><label>Render 서버 URL<input id="b-api-url" type="url" value="' + esc(cfg.apiUrl) + '" /></label><div class="b-cfg-row"><button type="button" class="b-mini-btn primary" id="b-cfg-save">저장 · 연결 테스트</button><button type="button" class="b-mini-btn" id="b-cfg-reset">기본 URL 복원</button></div><p class="b-cfg-health" id="b-cfg-health">' + esc(officeHealthText()) + '</p><p class="b-cfg-health" id="b-cfg-warm"' + (officeHealthWarmText() ? "" : " hidden") + '>' + esc(officeHealthWarmText()) + '</p><p class="b-cfg-health" id="b-cfg-health-history">' + esc(officeHealthHistoryText()) + '</p></div>';
     html += '<div class="gc-subtabs" role="tablist" aria-label="피클 대화 방 전환">';
     GC_TAB_ORDER.forEach(function (tab) {
       var meta = GC_ROOM_META[tab];
@@ -9378,6 +9453,15 @@
         at: officeHealth.at || 0,
         history: officeHealthHistory.length,
         stateKeyAlarm: !!officeHealth.stateKeyAlarm,
+        /* Round 83 — 워밍 안내의 근거(닫힌 값만). 화면이 그리는 것과 같은 값이라 e2e·진단이
+           "안내가 떴나"를 문구 대신 값으로 본다. */
+        warm: Object.freeze({
+          attempted: !!(officeHealth.warm && officeHealth.warm.attempted),
+          failed: Number((officeHealth.warm && officeHealth.warm.failed) || 0),
+          partial: !!(officeHealth.warm && officeHealth.warm.partial),
+          reason: String((officeHealth.warm && officeHealth.warm.reason) || ""),
+          action: String((officeHealth.warm && officeHealth.warm.action) || "")
+        }),
         contractVersion: Number(SSAL_CONTRACT.version) || 0
       });
     }
