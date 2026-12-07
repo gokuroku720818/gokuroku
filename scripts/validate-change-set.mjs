@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkRepoCacheVersionSync, checkCacheVersion } from "./cache-version.mjs";
@@ -136,6 +136,10 @@ export function decoyProblem(text) {
  * 전체 트리 검사를 통과했다(머지 뒤에는 되돌릴 수 없다). 텍스트 파일만 읽어 같은 패턴으로 검사하고,
  * 읽지 못한 텍스트 파일은 "검사했다"고 말하지 않는다. */
 const BINARY_PATH_RE = /\.(?:png|jpe?g|webp|gif|ico|pdf|zip|gz|woff2?|ttf|otf|mp3|mp4|mov|webm)$/i;
+/* 내용을 읽어야 하는 경로인가 — 바이너리와 암호문은 담을 것이 없으니 blob 을 받지도 않는다. */
+export function needsTreeContentScan(path) {
+  return !BINARY_PATH_RE.test(path) && !CONTENT_SCAN_SKIP.has(path);
+}
 /* 암호화된 현황 파일은 바이트가 무작위에 가까워 패턴 검사의 대상이 아니다(변경 diff 에서도 빠져 있다).
  * 이 파일의 보안은 `validate-encrypted-status.mjs` 가 맡는다. */
 const CONTENT_SCAN_SKIP = new Set(["data/status.enc.json"]);
@@ -145,17 +149,18 @@ export function validateTrackedTree({ paths, read } = {}) {
   const canRead = typeof read === "function";
   for (const path of paths || []) {
     const verdict = classifyPath(path);
-    const text = canRead ? read(path) : null;
     if (!verdict.allowed) {
       if (!LEGACY_TRACKED.has(path)) {
         errors.push(`${path} — ${verdict.reason}`);
         continue;
       }
-      const problem = decoyProblem(text);
+      const problem = decoyProblem(canRead ? read(path) : null);
       if (problem) errors.push(`${path} — ${problem}`);
       continue;
     }
-    if (!canRead || BINARY_PATH_RE.test(path) || CONTENT_SCAN_SKIP.has(path)) continue;
+    /* 읽을 것이 없는 경로는 `read` 를 부르지 않는다 — blob 을 받아 두는 쪽도 같은 목록을 쓴다. */
+    if (!canRead || !needsTreeContentScan(path)) continue;
+    const text = read(path);
     if (typeof text !== "string") {
       errors.push(`${path} — 내용을 읽지 못해 검사할 수 없습니다`);
       continue;
@@ -165,6 +170,53 @@ export function validateTrackedTree({ paths, read } = {}) {
     if (names.length) errors.push(`${path} — 추적 파일 내용에 민감 토큰 패턴(${names.join(", ")})`);
   }
   return errors;
+}
+
+/* 한 커밋의 파일 내용을 **한 번의 프로세스**로 받는다 — 경로마다 `git show` 를 띄우던 Round 81
+ * 경로를 `git cat-file --batch` 한 번으로 바꾼다(Round 82). 같은 저장소 155개 텍스트 파일에서
+ * 4.3초 걸리던 호출이 한 번의 spawn 으로 줄고, 파일 수만큼 늘어나던 프로세스·파이프 실패 지점도
+ * 하나가 된다. 반환은 `Map<path, Buffer|null>` — 읽지 못한 경로는 `null` 이고, 호출부는 그것을
+ * "검사했다"로 읽지 않는다(방어 기준은 그대로다).
+ *
+ * `--batch` 출력은 `<oid> <type> <size>\n<내용>\n` 의 반복이다. 없는 객체는 `<입력> missing` 한
+ * 줄이라 크기 칸이 없고, 그 자리에서 `null` 로 끊는다. 바이트로 읽으므로 UTF-8 이 아닌 파일도
+ * 시크릿 패턴을 검사할 수 있고(문자열 변환은 호출부가), 줄바꿈이 든 파일 이름 오해도 없다.
+ * 전체 출력이 상한을 넘으면 프로세스가 실패하므로 `null` 이 아니라 예외로 알린다 — 그 경우는
+ * "일부 파일을 못 읽었다"가 아니라 "검사를 시작하지 못했다"이다. */
+export const CAT_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+export function readTreeBlobs(paths, { ref = "HEAD", maxBytes = CAT_FILE_MAX_BYTES } = {}) {
+  const wanted = (paths || []).filter(path => typeof path === "string" && path);
+  const blobs = new Map();
+  if (!wanted.length) return blobs;
+  const done = spawnSync("git", ["cat-file", "--batch"], {
+    input: wanted.map(path => `${ref}:${path}`).join("\n") + "\n",
+    maxBuffer: maxBytes,
+  });
+  if (done.error) throw done.error;
+  if (done.status !== 0) {
+    const reason = (done.stderr || Buffer.alloc(0)).toString("utf8").trim() || `git cat-file 종료 코드 ${done.status}`;
+    throw new Error(reason);
+  }
+  const buffer = done.stdout || Buffer.alloc(0);
+  let offset = 0;
+  for (const path of wanted) {
+    const headerEnd = buffer.indexOf(0x0a, offset);
+    if (headerEnd < 0) {
+      blobs.set(path, null);  // 출력이 여기서 끊겼다 — 남은 경로는 읽지 못한 것으로 남긴다
+      continue;
+    }
+    const header = buffer.toString("utf8", offset, headerEnd);
+    offset = headerEnd + 1;
+    const size = Number(header.split(" ")[2]);
+    if (!Number.isInteger(size) || size < 0 || offset + size > buffer.length) {
+      blobs.set(path, null);  // `<입력> missing` — 없는 객체
+      continue;
+    }
+    blobs.set(path, buffer.subarray(offset, offset + size));
+    offset += size + 1;  // 내용 뒤의 줄바꿈
+  }
+  return blobs;
 }
 
 function runGit(args) {
@@ -195,14 +247,22 @@ function main() {
     console.error(error.stderr?.toString() || error.message);
     process.exit(2);
   }
+  /* Round 82 — 파일마다 `git show` 를 띄우지 않고, 읽을 경로의 blob 을 한 번에 받는다. 읽을 것이
+   * 없는 경로(이미지·암호문)는 요청에서 빼고, 받지 못한 경로는 `null` 로 남겨 검사기가 실패로 읽는다. */
+  const scanned = tracked.filter(needsTreeContentScan);
+  let blobs;
+  try {
+    blobs = readTreeBlobs(scanned, { ref: "HEAD" });
+  } catch (error) {
+    console.error("전체 트리 내용 검사를 시작할 수 없습니다. 기준 브랜치와 전체 Git 이력을 확인하세요.");
+    console.error(error.message);
+    process.exit(2);
+  }
   const treeErrors = validateTrackedTree({
     paths: tracked,
     read: (path) => {
-      try {
-        return execFileSync("git", ["show", `HEAD:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-      } catch {
-        return null;
-      }
+      const blob = blobs.get(path);
+      return blob ? blob.toString("utf8") : null;
     }
   });
   /* Round 79 — 캐시 버전은 `version.json` 파생 값과 7곳이 모두 같아야 한다. 이 단계는 CI 의
