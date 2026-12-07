@@ -159,7 +159,7 @@ test("정상 워밍과 '볼트에 없는 파일'(missing)은 조용하다", asyn
   }
 });
 
-test("계약 표 밖의 사유·조치 코드는 그리지 않는다", async () => {
+test("계약 표 밖의 사유·조치 코드는 값이 되지 않고 '응답 이상'으로만 경고한다", async () => {
   const run = await startOfficeRun();
   const errors = [];
   run.page.on("pageerror", (error) => errors.push(error.message));
@@ -174,7 +174,12 @@ test("계약 표 밖의 사유·조치 코드는 그리지 않는다", async () 
     assert.equal(health.warm.reason, "", "표 밖 사유가 화면 값이 되었습니다");
     assert.equal(health.warm.action, "", "표 밖 조치 코드가 화면 값이 되었습니다");
     const line = await warmLine(run);
-    assert.equal(line.hidden, true, "모르는 코드로 안내를 그렸습니다");
+    /* Round 84 — 예전에는 모르는 코드를 만나면 안내를 통째로 숨겼다. 그러면 '표 밖 코드를 보내는
+       배포'가 화면에서는 '정상'과 같아진다. 이제 값은 버리되(위 두 단언) 모양이 틀렸다는 사실은
+       '응답 이상'으로 남긴다 — 모르는 코드를 문구로 옮기지는 않는다. */
+    assert.equal(line.hidden, false, "모양 오류를 조용히 숨겼습니다");
+    assert.match(line.text, /볼트 상태 응답 이상/, line.text);
+    assert.doesNotMatch(line.text, /made_up/, "모르는 코드가 문구가 되었습니다");
     assert.deepEqual(errors, []);
   } finally {
     await run.close();

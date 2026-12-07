@@ -152,7 +152,7 @@ test("화면 파서는 아는 상태·사유만 남기고 모르는 값은 버�
   const parse = appHealthParser();
   /* Round 83 — 파서는 워밍(`state_key_warm`)도 함께 돌려준다. 응답에 없으면 '시도 안 함' 기본값이다
      (설정 줄·배지는 이 값이 시도·실패일 때만 뜬다). */
-  const idleWarm = { attempted: false, failed: 0, partial: false, reason: "", action: "" };
+  const idleWarm = { attempted: false, failed: 0, partial: false, reason: "", action: "", shape: false };
   assert.deepEqual(parse({ office_health_state: "ok", office_health_reason: "ok" }),
     { state: "ok", reason: "ok", stateKeyAlarm: false, warm: idleWarm });
   assert.deepEqual(parse({ office_health_state: "degraded", office_health_reason: "collect_failed" }), {
