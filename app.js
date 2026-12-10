@@ -7637,6 +7637,84 @@
     paintSsalPrizes();   /* 🪙 쌀먹 카드의 경품 패널도 같은 목록을 쓴다 — 함께 갱신 */
   }
 
+  /* 🎁 경품이벤트현황 · 릴레이 등록 — 쌀먹 cron이 릴레이 서버(`/api/prize-events`)
+     에 등록한 경품·자동화 이벤트를 office 세션으로 읽어 그린다. 시트 Events 탭을
+     그리는 경품 카드(dash-events)와는 다른 목록이다: 여기는 cron 등록분만,
+     저기는 오공·우현 응모 현황만 보인다. 브라우저 코드에 키를 넣지 않는다 —
+     `fetchDashJson` 이 office 세션 토큰만 Authorization: Bearer 에 붙인다.
+     마감 지난 건은 `expired` 로 "마감됨"을 달고 진행 중 건 아래에 두고,
+     `archived` 건은 맨 아래에 "보관됨"으로 둔다(삭제가 아니다). */
+  var prizeEvents = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  function loadPrizeEvents(force) {
+    if (!dashViewStart(prizeEvents, force)) return;
+    fetchDashJson("/api/prize-events/list", function (j, status) {
+      prizeEvents.loading = false;
+      if (j && j.ok === true && Array.isArray(j.items)) {
+        prizeEvents.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
+        prizeEvents.items = j.items.filter(function (it) { return it && String(it.title || "").trim(); });
+        prizeEvents.loaded = true;
+        prizeEvents.error = "";
+      } else {
+        prizeEvents.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
+        prizeEvents.error = ssalFailKind(status);
+      }
+      paintPrizeEvents();
+    });
+  }
+  function prizeEventDDay(deadline) {
+    var due = evDueDate(deadline);
+    if (!due) return "";
+    var today = kstToday();
+    if (due < today) return "마감됨";
+    var diff = Math.round((Date.parse(due + "T00:00:00+09:00") - Date.parse(today + "T00:00:00+09:00")) / 86400000);
+    return diff === 0 ? "D-day" : "D-" + diff;
+  }
+  function prizeEventRowHTML(item) {
+    var deadline = String(item.deadline || "");
+    var expired = !!item.expired || (deadline ? deadline < kstToday() : false);
+    var archived = !!item.archived;
+    var badge = archived ? "보관됨" : expired ? "마감됨" : "진행중";
+    var meta = [item.organizer || "", item.category || ""].filter(function (x) { return x; }).join(" · ");
+    if (deadline) meta += (meta ? " · " : "") + "마감 " + deadline + " (" + prizeEventDDay(deadline) + ")";
+    else meta += (meta ? " · " : "") + "마감 미정";
+    if (item.created_at) meta += " · 등록 " + String(item.created_at).slice(0, 10);
+    var url = safeUrl(item.source_url);
+    return '<li class="ev-row' + (expired || archived ? " st-기타" : "") + '">' +
+      '<span class="ev-status">' + esc(badge) + '</span>' +
+      '<div class="ev-main"><strong class="ev-name">' + esc(item.title || "—") + '</strong>' +
+      '<span class="ev-meta">' + esc(meta) + '</span>' +
+      (item.prize ? '<span class="ev-note">🎁 ' + esc(item.prize) + '</span>' : "") +
+      (item.how_to ? '<span class="ev-note">' + esc(item.how_to) + '</span>' : "") + '</div>' +
+      (url ? '<a class="ev-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">출처 ↗</a>' : "") +
+      '</li>';
+  }
+  function prizeEventsHTML() {
+    if (!prizeEvents.loaded && !prizeEvents.error) return emptyStateHTML("dash-empty", "경품이벤트현황을 불러오는 중…");
+    if (!prizeEvents.loaded && prizeEvents.error) return emptyStateHTML("dash-empty", "경품이벤트현황을 불러오지 못했어요 · " + ssalFailReason(prizeEvents.error));
+    var stale = prizeEvents.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 목록입니다") : "";
+    if (!prizeEvents.items.length) return stale + emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 쌀먹 cron이 새 이벤트를 찾으면 여기에 쌓입니다");
+    /* 보관됨은 맨 아래로 — 진행 중·마감됨은 서버 순서(진행 중 먼저·마감일 순) 그대로 둔다. */
+    var rows = prizeEvents.items.filter(function (it) { return !it.archived; })
+      .concat(prizeEvents.items.filter(function (it) { return !!it.archived; }));
+    return stale + rows.map(prizeEventRowHTML).join("");
+  }
+  function paintPrizeEvents() {
+    var list = document.getElementById("dash-prize-events-list");
+    if (list) setHTML(list, prizeEventsHTML());
+    var active = prizeEvents.items.filter(function (it) { return !it.archived && !it.expired; }).length;
+    dashText("dash-prize-events-tag", prizeEvents.items.length ? "진행중 " + active + "건 / 전체 " + prizeEvents.items.length + "건" : "—");
+    dashText("dash-prize-events-note", prizeEvents.error && prizeEvents.loaded
+      ? "갱신 실패 · 마지막 목록입니다 · 릴레이 서버 등록(읽기 전용)"
+      : "쌀먹 cron이 릴레이 서버에 등록한 이벤트 · 읽기 전용");
+    var refresh = document.getElementById("dash-prize-events-refresh");
+    if (refresh) refresh.onclick = function () {
+      var end = beginBusyButton(refresh, "…", "⟳");
+      prizeEvents.error = "";
+      loadPrizeEvents(true);
+      setTimeout(end, 400);
+    };
+  }
+
   /* 🪙 쌀먹 대시보드 — 본폰 자비스(@ajiu1)가 미니앱으로 모아 볼트 state 브랜치
      `06_Archive/_system/ssalmeok.json` 에 올린 설문 패널·추천코드·수익 내역·루틴을
      백엔드(`/api/office/ssalmeok`)가 정리해 내려준다. 경품 '목록'은 기존
@@ -9379,6 +9457,7 @@
     loadAutomations(false);
     loadBriefings(false);
     loadEvents(false);
+    loadPrizeEvents(false);
     loadSsalmeok(false);
     loadObsidianInbox(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
