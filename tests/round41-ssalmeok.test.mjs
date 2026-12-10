@@ -42,13 +42,23 @@ test("카드 마크업·데이터 계약·캐시 버전이 한 곳에 정의되�
   assert.match(html, /id="dash-ssalmeok"/);
   assert.match(html, /🪙 쌀먹 대시보드/);
   assert.match(html, /id="dash-ssal-summary"/);
-  assert.match(html, /id="dash-ssal-codes"/);
-  assert.match(html, /id="dash-ssal-income"/);
-  assert.match(html, /id="dash-ssal-surveys"/);
-  assert.match(html, /id="dash-ssal-routines"/);
+  /* 추천코드·최근 수익·설문 패널·쌀먹 루틴 패널은 그리지 않는다(2026-12-10 사용자 지시) —
+     마크업에 남아 있으면 안 된다. 경품 패널과 그 아래 🤖 뮤즈 응모만 남는다. */
+  for (const id of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
+    assert.doesNotMatch(html, new RegExp(`id="${id}"`), `${id} 패널이 남아 있습니다`);
+  }
+  assert.doesNotMatch(html, /설문 · 리뷰 · 경품/, "옛 부제가 남아 있습니다");
+  assert.match(html, /\(경품 · 리뷰\)/);
   assert.match(html, /id="dash-ssal-prizes"/);
+  assert.match(html, /id="dash-ssal-entries"/);
+  assert.match(html, /뮤즈 응모/);
   assert.match(html, /id="dash-ssal-note"/);
   assert.match(html, /id="dash-ssal-refresh"/);
+
+  /* 🤖 뮤즈 응모는 릴레이 서버에서 세션 토큰만으로 읽는다(키 없음). */
+  const entries = bodyOf(app, "function loadSsalEntries(");
+  assert.match(entries, /"\/api\/ssalmeok-entries\/list"/);
+  assert.match(entries, /fetchDashJson/);
 
   const load = bodyOf(app, "function loadSsalmeok(");
   assert.match(load, /"\/api\/office\/ssalmeok"/);
@@ -147,6 +157,14 @@ const SSALMEOK = {
   counts: { referrals: 2, income_rows: 2, surveys_done: 2, surveys_total: 3, routines_on: 1, routines_total: 2 }
 };
 
+const SSAL_ENTRIES = {
+  ok: true,
+  items: [
+    { title: "수원시 고향사랑기부제 경품", prize: "스타벅스 쿠폰", deadline: kstDayText(21), entered_at: "2026-12-10T09:05:00+09:00", source_url: "https://example.com/prize-a" },
+    { title: "농어촌공사 퀴즈", prize: "농산물 꾸러미", deadline: "", entered_at: "", source_url: "" }
+  ]
+};
+
 const EVENTS = {
   ok: true, configured: true, updated_at: "2026-12-05T07:10:00+09:00",
   items: [
@@ -169,6 +187,7 @@ async function openDashboard(browser, url, viewport, options = {}) {
     ssalmeok: options.ssalStatus && options.ssalStatus !== 200
       ? httpReply({ ok: false, error: "boom" }, { status: options.ssalStatus })
       : options.ssalmeok || SSALMEOK,
+    ssalEntries: options.ssalEntries || SSAL_ENTRIES,
     events: options.events || EVENTS,
     appsScript: () => ({ ok: false, error: "unauthorized" })
   });
@@ -201,36 +220,47 @@ const VIEWPORTS = [
 ];
 
 for (const viewport of VIEWPORTS) {
-  test(`${viewport.label} — 요약·추천코드·수익·설문·루틴·경품을 한 카드에 그린다`, async () => {
+  test(`${viewport.label} — 요약·쿠팡 파트너스·경품·뮤즈 응모를 한 카드에 그린다`, async () => {
     await withDashboard(viewport, {}, async ({ page, errors }) => {
       await page.waitForFunction(() =>
-        (document.getElementById("dash-ssal-surveys")?.textContent || "").includes("키위서베이"));
-      await page.waitForFunction(() =>
         (document.getElementById("dash-ssal-prizes")?.textContent || "").includes("동해소주"));
+      await page.waitForFunction(() =>
+        (document.getElementById("dash-ssal-entries")?.textContent || "").includes("수원시 고향사랑기부제 경품"));
 
-      const summary = await readText(page, "#dash-ssal-summary", /총 누적/);
-      assert.match(summary, /총 누적/);
-      assert.match(summary, /20,712/);
-      assert.match(summary, /8,133/);
+      /* 요약은 채널별 실적과 경품만 남는다 — 총 누적·오늘·설문 가입·추천 적립 타일은 없다. */
+      const summary = await readText(page, "#dash-ssal-summary", /네이버페이/);
+      assert.match(summary, /네이버페이/);
       assert.match(summary, /12,579/);
+      assert.match(summary, /쿠팡/);
       assert.match(summary, /24,954/);
-      assert.match(summary, /13\/14/);
+      assert.match(summary, /약사몰/);
+      assert.match(summary, /6,000/);
+      assert.match(summary, /예정 4,000/);
+      assert.match(summary, /경품/);
       assert.match(summary, /34건/);
+      assert.doesNotMatch(summary, /총 누적/);
+      assert.doesNotMatch(summary, /설문 가입/);
+      assert.doesNotMatch(summary, /추천 적립/);
 
-      await expectText(page, "#dash-ssal-codes", /nrXEDaJeIV/);
-      await expectText(page, "#dash-ssal-codes", /추천인 가입 적립/);
-      await expectText(page, "#dash-ssal-income", /12\/05/);
-      await expectText(page, "#dash-ssal-income", /8,133/);
-      await expectText(page, "#dash-ssal-surveys", /서베이링크/);
-      assert.equal(await readText(page, "#dash-ssal-surveys-count", "2/3"), "2/3");
-      await expectText(page, "#dash-ssal-routines", /참스토어 출석체크/);
-      await expectText(page, "#dash-ssal-routines", /정지/);
+      /* 없앤 네 패널은 DOM 에 없다. */
+      for (const id of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
+        assert.equal(await page.locator(`#${id}`).count(), 0, `${id} 가 남아 있습니다`);
+      }
+
       const prizes = await readText(page, "#dash-ssal-prizes", /동해소주 리뷰 이벤트/);
       assert.match(prizes, /동해소주 리뷰 이벤트/);
       assert.match(prizes, /크리스마스 경품/);
       /* 지난 마감(상대 -20일)은 '앞으로 올' 목록에 넣지 않는다. */
       assert.doesNotMatch(prizes, /지난 이벤트/);
-      assert.equal(await readText(page, "#dash-ssal-tag", "설문 2/3"), "설문 2/3");
+      /* 🤖 뮤즈 응모 — 이벤트명·경품·마감일·응모일. 날짜가 없으면 '미정'/'확인 불가'. */
+      const entries = await readText(page, "#dash-ssal-entries", /수원시 고향사랑기부제 경품/);
+      assert.match(entries, /스타벅스 쿠폰/);
+      assert.match(entries, /마감 12\/31/);
+      assert.match(entries, /응모 12\/10/);
+      assert.match(entries, /농어촌공사 퀴즈/);
+      assert.match(entries, /마감 미정/);
+      assert.match(entries, /응모 확인 불가/);
+      assert.equal(await readText(page, "#dash-ssal-tag", "경품 34건"), "경품 34건");
       await expectText(page, "#dash-ssal-note", /기준 12\/05 08:37/);
 
       /* 주입 시도는 텍스트로만 남는다. */
@@ -240,7 +270,8 @@ for (const viewport of VIEWPORTS) {
       const overflow = await page.evaluate(() =>
         document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 1, `가로 스크롤이 생겼습니다: ${overflow}px`);
-      assert.deepEqual(errors, []);
+      assert.deepEqual(errors.filter(text => !text.startsWith("Failed to load resource")), [],
+        "외부 뉴스 CSV 로딩 실패는 샌드박스 네트워크 탓 — 스크립트 오류만 본다");
     });
   });
 }
@@ -248,7 +279,7 @@ for (const viewport of VIEWPORTS) {
 test("데스크톱 1440×900 — 타일과 패널이 여러 열로 펼쳐진다", async () => {
   await withDashboard({ width: 1440, height: 900 }, {}, async ({ page }) => {
     await page.waitForFunction(() =>
-      (document.getElementById("dash-ssal-surveys")?.textContent || "").includes("키위서베이"));
+      (document.getElementById("dash-ssal-prizes")?.textContent || "").includes("동해소주"));
     const boxes = await page.evaluate(() => {
       const pick = id => {
         const el = document.querySelector(id);
@@ -257,7 +288,6 @@ test("데스크톱 1440×900 — 타일과 패널이 여러 열로 펼쳐진다"
         return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) };
       };
       return {
-        codes: pick("#dash-ssalmeok .ssal-panel"),
         panels: Array.from(document.querySelectorAll("#dash-ssalmeok .ssal-panel")).map(el => {
           const r = el.getBoundingClientRect();
           return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) };
@@ -268,10 +298,9 @@ test("데스크톱 1440×900 — 타일과 패널이 여러 열로 펼쳐진다"
         })
       };
     });
-    assert.ok(boxes.panels.length >= 5);
-    const firstRow = boxes.panels.filter(p => p.y === boxes.panels[0].y);
-    assert.ok(firstRow.length >= 2, "데스크톱에서 패널이 한 열로만 쌓였습니다");
-    assert.ok(boxes.tiles.length === 8);
+    /* 남는 패널은 경품(뮤즈 응모 포함) 하나, 요약 타일은 네 개다. */
+    assert.equal(boxes.panels.length, 1);
+    assert.equal(boxes.tiles.length, 4);
     const tileRow = boxes.tiles.filter(t => t.y === boxes.tiles[0].y);
     assert.ok(tileRow.length >= 4, "요약 타일이 4열 이상으로 펼쳐지지 않았습니다");
   });
@@ -299,17 +328,17 @@ test("모바일 390×844 — 파일은 있으나 비어 있으면 '기록 없음
     ok: true, configured: true, updated_at: "",
     summary: {}, referral_codes: [], daily_income: [], surveys: [], routines: [], counts: {}
   };
-  await withDashboard({ width: 390, height: 844 }, { ssalmeok: empty }, async ({ page, errors }) => {
+  await withDashboard({ width: 390, height: 844 }, { ssalmeok: empty, ssalEntries: { ok: true, items: [] } }, async ({ page, errors }) => {
     await page.waitForFunction(() =>
-      (document.getElementById("dash-ssal-codes")?.textContent || "").includes("추천코드가 없습니다"));
-    await expectText(page, "#dash-ssal-surveys", /설문 패널 기록이 없습니다/);
-    await expectText(page, "#dash-ssal-income", /수익 내역이 아직 없습니다/);
-    await expectText(page, "#dash-ssal-routines", /루틴 기록이 없습니다/);
+      (document.getElementById("dash-ssal-entries")?.textContent || "").includes("아직 Muse 응모 기록이 없어요"));
     /* 값이 비어도 타일은 0 으로 그린다(빈칸·undefined 금지). */
-    const summary = await readText(page, "#dash-ssal-summary", /총 누적/);
-    assert.match(summary, /총 누적/);
-    assert.match(summary, /0\/0/);
-    assert.equal(await readText(page, "#dash-ssal-tag", "총 0"), "총 0");
-    assert.deepEqual(errors, []);
+    const summary = await readText(page, "#dash-ssal-summary", /네이버페이/);
+    assert.match(summary, /네이버페이/);
+    assert.match(summary, /0건/);
+    assert.doesNotMatch(summary, /총 누적/);
+    assert.equal(await readText(page, "#dash-ssal-tag", "경품 0건"), "경품 0건");
+    await expectText(page, "#dash-ssal-entries", /아직 Muse 응모 기록이 없어요/);
+    assert.deepEqual(errors.filter(text => !text.startsWith("Failed to load resource")), [],
+        "외부 뉴스 CSV 로딩 실패는 샌드박스 네트워크 탓 — 스크립트 오류만 본다");
   });
 });

@@ -87,13 +87,18 @@ test("경품 마감 비교는 KST 한 곳(kstToday)을 쓰고 접수 기억을 �
   assert.match(prizes, /aria-disabled="true"/);
 });
 
-test("쌀먹 실패는 요약뿐 아니라 네 패널에도 보인다", () => {
+test("쌀먹 실패는 요약과 쿠팡 패널에도 보이고 '불러오는 중…'에 멈추지 않는다", () => {
   assert.match(app, /function ssalSectionHTML\(/);
+  const at = app.indexOf("dash-ssal-coupang");
+  const slice = app.slice(at, at + 200);
+  assert.match(slice, /ssalSectionHTML\(/, "쿠팡 패널이 실패를 모릅니다");
+  /* 없앤 네 패널(추천코드·최근 수익·설문·루틴)은 paintSsalmeok 에서 그리지 않는다. */
+  const paint = extractFn("paintSsalmeok");
   for (const box of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
-    const at = app.indexOf(box);
-    const slice = app.slice(at, at + 200);
-    assert.match(slice, /ssalSectionHTML\(/, `${box} 가 실패를 모릅니다`);
+    assert.doesNotMatch(paint, new RegExp(box), `${box} 를 아직 그립니다`);
   }
+  /* 🤖 뮤즈 응모도 자기 실패 문구를 가진다. */
+  assert.match(app, /응모 기록을 불러오지 못했어요/);
 });
 
 test("validate-selfdev-input 은 pathToFileURL 로 직접 실행을 판정한다", () => {
@@ -190,7 +195,7 @@ async function drain(page) {
   await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
 }
 
-test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러오는 중…'에 멈추지 않는다", async () => {
+test("쌀먹 API 가 실패하면 요약·쿠팡 패널이 실패를 알리고 '불러오는 중…'에 멈추지 않는다", async () => {
   const { server, port } = await startStatusServer(STATUS_ENVELOPE);
   const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
@@ -200,13 +205,18 @@ test("쌀먹 API 가 실패하면 네 패널 모두 실패를 알리고 '불러�
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
-    for (const id of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
+    /* 남는 쌀먹 자리 — 요약과 쿠팡 파트너스 패널이 실패를 알린다. */
+    for (const id of ["dash-ssal-summary", "dash-ssal-coupang"]) {
       await page.waitForFunction(
         box => /불러오지 못했어요/.test((document.getElementById(box) || {}).textContent || ""),
         id, { timeout: 8000 }
       );
       const text = await readText(page, `#${id}`, /불러오지 못했어요/);
       assert.doesNotMatch(text, /불러오는 중…/, `${id} 가 로딩에 고착됐습니다`);
+    }
+    /* 없앤 네 패널은 DOM 에 없다. */
+    for (const id of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
+      assert.equal(await page.locator(`#${id}`).count(), 0, `${id} 가 남아 있습니다`);
     }
   } finally {
     await context.close();

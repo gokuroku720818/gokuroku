@@ -52,10 +52,13 @@ test("취소 e2e 는 토스트 글자 대신 상태 훅을 본다", async () => 
   assert.match(source, /작업을 찾지 못했습니다/, "옛 키 회귀 가드는 남긴다");
 });
 
-test("추천코드 복사 e2e 도 상태 훅으로 확인한다", async () => {
+test("추천코드 복사 e2e 는 패널과 함께 빠졌다 — 남은 e2e 는 토스트 글자를 직접 읽지 않는다", async () => {
+  /* 추천코드 패널을 그리지 않게 되면서(2026-12-10 사용자 지시) 복사 e2e 자체가
+     round42 에서 빠졌다. 남은 e2e(경품 캘린더·가로 스크롤)는 토스트 DOM 글자를
+     직접 읽지 않는다는 규칙만 남긴다. */
   const source = await readFile(new URL("./round42-ssalmeok-interactive.test.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(source, /page\.textContent\("#toast"\)/);
-  assert.match(source, /__office\.toast\(\)\.text/);
+  assert.doesNotMatch(source, /data-ssal-copy/, "추천코드 패널이 없어졌는데 복사 e2e 가 남아 있습니다");
 });
 
 test("백오프 라벨도 안정된 뒤에 읽는다(요청 중 표기 단일 읽기 금지)", async () => {

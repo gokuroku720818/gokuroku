@@ -8017,10 +8017,13 @@
   }
 
   /* 🪙 쌀먹 대시보드 — 본폰 자비스(@ajiu1)가 미니앱으로 모아 볼트 state 브랜치
-     `06_Archive/_system/ssalmeok.json` 에 올린 설문 패널·추천코드·수익 내역·루틴을
-     백엔드(`/api/office/ssalmeok`)가 정리해 내려준다. 경품 '목록'은 기존
-     `/api/office/events`(evState)를 그대로 함께 쓴다 — 두 파일은 서로를 모르고 따로
-     갱신되므로 한 응답에 억지로 합치지 않고 화면에서 나란히 보여 준다.
+     `06_Archive/_system/ssalmeok.json` 에 올린 실적을 백엔드(`/api/office/ssalmeok`)가
+     정리해 내려준다. 경품 '목록'은 기존 `/api/office/events`(evState)를 그대로 함께
+     쓴다 — 두 파일은 서로를 모르고 따로 갱신되므로 한 응답에 억지로 합치지 않고
+     화면에서 나란히 보여 준다. 추천코드·설문 패널·최근 수익·쌀먹 루틴은 화면에서
+     그리지 않는다(2026-12-10 사용자 지시 — 데이터는 백엔드에서 계속 받지만
+     요약 타일·패널 렌더링만 제외한다). 남는 것은 요약(네이버페이·쿠팡·약사몰·경품),
+     🛒 쿠팡 파트너스, 🎁 경품 응모 + 🤖 뮤즈 응모다.
      응답 계약: { ok, updated_at, source, summary{11}, referral_codes[], daily_income[],
                   surveys[], routines[], counts{} } — 낯선 모양도 여기서 한 번 더 다듬는다. */
   var ssal = {
@@ -8242,15 +8245,12 @@
 
   function ssalSummaryHTML() {
     var s = ssal.summary;
-    var joined = ssalAmount(s.survey_joined), total = ssalAmount(s.survey_total);
+    /* 추천코드·설문·수익·루틴 패널을 그리지 않으므로 그쪽 요약 타일(총 누적·오늘·
+       설문 가입·추천 적립)도 함께 그리지 않는다 — 남는 것은 채널별 실적과 경품뿐이다. */
     return "".concat(
-      ssalTileHTML("총 누적", ssalMoney(s.total_earned), "원·P 합산"),
-      ssalTileHTML("오늘", ssalMoney(s.today_earned), "오늘 실적"),
       ssalTileHTML("네이버페이", ssalMoney(s.naverpay_total), "원"),
       ssalTileHTML("쿠팡", ssalMoney(s.coupang_points), "P"),
       ssalTileHTML("약사몰", ssalMoney(s.pharma_points), "예정 " + ssalMoney(s.pharma_pending)),
-      ssalTileHTML("설문 가입", joined + "/" + total, ssalMoney(s.survey_points) + "P"),
-      ssalTileHTML("추천 적립", ssalMoney(s.referral_total), "원"),
       ssalTileHTML("경품", ssalMoney(s.prize_count) + "건", "응모·당첨")
     );
   }
@@ -8450,7 +8450,8 @@
   }
   /* 섹션 공통 — 아직 못 불러왔으면 '불러오는 중'이 아니라 실패를 보여 준다.
      예전에는 요약만 실패를 알고 추천코드·수익·설문·루틴 패널은 영원히 '불러오는 중…'에
-     머물렀다(Round 43). 실패 문구는 어느 파일인지(ssalmeok.json)·이유까지 적는다(Round 44). */
+     머물렀다(Round 43). 실패 문구는 어느 파일인지(ssalmeok.json)·이유까지 적는다(Round 44).
+     네 패널을 그리지 않게 된 지금은 쿠팡 파트너스 패널이 이 공통 래퍼를 쓴다. */
   function ssalSectionHTML(builder) {
     if (!ssal.loaded) return ssal.error ? ssalFailedHTML("ssalmeok.json", ssal.error) : ssalWaitingHTML();
     return builder();
@@ -8460,34 +8461,81 @@
     if (box) setHTML(box, ssalPrizesHTML());
   }
 
+  /* 🤖 뮤즈 응모 — 릴레이 서버(`/api/ssalmeok-entries`)에 쌓인 Muse 응모 기록을
+     경품 패널 아래에 함께 보여 준다. 시트 Events 목록(evState)과는 다른 목록이다:
+     여기는 Muse가 직접 응모한 내역만, 저기는 시트에 적힌 응모 현황만 보인다.
+     경품이벤트현황(`/api/prize-events/list`)과 같은 fetch 패턴 — 브라우저 코드에
+     키를 넣지 않고 `fetchDashJson` 이 office 세션 토큰만 Authorization: Bearer 에
+     붙인다. 대시보드를 그릴 때(5분 캐시)와 쌀먹 카드 ⟳ 를 누를 때 조회한다.
+     응답 모양은 { ok, items[] } — 항목은 { title, prize, deadline, entered_at,
+     source_url } 이고, 날짜가 없으면 빈칸이 아니라 '미정'/'확인 불가'로 적는다. */
+  var SSAL_ENTRIES_MAX = 5;
+  var ssalEntries = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  function loadSsalEntries(force) {
+    if (!dashViewStart(ssalEntries, force)) return;
+    fetchDashJson("/api/ssalmeok-entries/list", function (j, status) {
+      ssalEntries.loading = false;
+      var rows = (j && Array.isArray(j.items)) ? j.items
+        : (j && Array.isArray(j.entries)) ? j.entries : null;
+      if (j && j.ok === true && rows) {
+        ssalEntries.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
+        ssalEntries.items = rows.map(function (row) {
+          if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+          return {
+            title: ssalText(row.title || row.event || row.name, 60),
+            prize: ssalText(row.prize, 60),
+            deadline: ssalText(row.deadline || row.due || row.due_date, 20),
+            entered: ssalText(row.entered_at || row.created_at || row.date || row.entered, 20),
+            url: safeUrl(row.source_url || row.url)
+          };
+        }).filter(function (row) { return row && (row.title || row.prize); }).slice(0, SSAL_ENTRIES_MAX);
+        ssalEntries.loaded = true;
+        ssalEntries.error = "";
+      } else {
+        ssalEntries.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
+        ssalEntries.error = ssalFailKind(status);
+      }
+      paintSsalEntries();
+    });
+  }
+  function ssalEntriesHTML() {
+    if (!ssalEntries.loaded && !ssalEntries.error) return '<li class="ssal-empty">응모 기록을 불러오는 중…</li>';
+    if (!ssalEntries.loaded && ssalEntries.error) return '<li class="ssal-empty">응모 기록을 불러오지 못했어요 · ' +
+      esc(ssalFailReason(ssalEntries.error)) + '</li>';
+    var stale = ssalEntries.error ? '<li class="ssal-empty">⚠️ 갱신하지 못했습니다 · 마지막으로 받은 목록입니다</li>' : "";
+    if (!ssalEntries.items.length) return stale + '<li class="ssal-empty">아직 Muse 응모 기록이 없어요</li>';
+    return stale + ssalEntries.items.map(function (item) {
+      var name = item.url
+        ? '<a class="ssal-panel-link" href="' + esc(safeUrl(item.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(item.title || "경품 응모") + '</a>'
+        : '<span class="ssal-panel-name">' + esc(item.title || "경품 응모") + '</span>';
+      /* 값은 그 자리에서 esc() 로 감싼다 — 배열에 모아 join 뒤에 esc() 하면
+         정적 XSS 검사(html-sink-scan)가 값을 추적하지 못한다. */
+      var meta = [];
+      if (item.prize) meta.push("🎁 " + esc(item.prize));
+      meta.push("마감 " + esc(shortWhen(item.deadline) || "미정"));
+      meta.push("응모 " + esc(shortWhen(item.entered) || "확인 불가"));
+      return '<li class="ssal-entry">' + name +
+        '<span class="ssal-entry-meta">' + esc(meta.join(" · ")) + '</span></li>';
+    }).join("");
+  }
+  function paintSsalEntries() {
+    var box = document.getElementById("dash-ssal-entries");
+    if (box) setHTML(box, ssalEntriesHTML());
+  }
+
   function paintSsalmeok() {
     var summaryBox = document.getElementById("dash-ssal-summary");
     if (!summaryBox) return;
     if (!ssal.loaded && ssal.error) setHTML(summaryBox, ssalFailedHTML("ssalmeok.json", ssal.error));
     else if (!ssal.loaded) setHTML(summaryBox, ssalWaitingHTML());
     else setHTML(summaryBox, ssalSummaryHTML());
-    var codesBox = document.getElementById("dash-ssal-codes");
-    if (codesBox) setHTML(codesBox, ssalSectionHTML(ssalCodesHTML));
-    var incomeBox = document.getElementById("dash-ssal-income");
-    if (incomeBox) setHTML(incomeBox, ssalSectionHTML(ssalIncomeHTML));
-    var surveysBox = document.getElementById("dash-ssal-surveys");
-    if (surveysBox) setHTML(surveysBox, ssalSectionHTML(ssalSurveysHTML));
-    var routinesBox = document.getElementById("dash-ssal-routines");
-    if (routinesBox) setHTML(routinesBox, ssalSectionHTML(ssalRoutinesHTML));
+    /* 추천코드·최근 수익·설문 패널·쌀먹 루틴 패널은 그리지 않는다(2026-12-10 사용자 지시).
+       쿠팡 파트너스와 경품만 그리고, 경품 아래 🤖 뮤즈 응모도 함께 갱신한다. */
     var coupangBox = document.getElementById("dash-ssal-coupang");
     if (coupangBox) setHTML(coupangBox, ssalSectionHTML(ssalCoupangHTML));
     paintSsalPrizes();
-    var done = ssal.surveys.filter(function (row) { return row.done; }).length;
-    var todo = ssal.surveys.length - done;
-    dashText("dash-ssal-surveys-count", ssal.surveys.length ? done + "/" + ssal.surveys.length : "—");
-    var filterBtn = document.getElementById("dash-ssal-surveys-filter");
-    if (filterBtn) {
-      filterBtn.hidden = !ssal.surveys.length;
-      filterBtn.textContent = ssal.surveyTodoOnly ? "미완료 " + todo : "미완료만";
-      filterBtn.setAttribute("aria-pressed", ssal.surveyTodoOnly ? "true" : "false");
-      filterBtn.classList.toggle("is-on", ssal.surveyTodoOnly);
-    }
-    dashText("dash-ssal-tag", !ssal.loaded ? "—" : ssal.surveys.length ? "설문 " + done + "/" + ssal.surveys.length : "총 " + ssalMoney(ssal.summary.total_earned));
+    paintSsalEntries();
+    dashText("dash-ssal-tag", !ssal.loaded ? "—" : "경품 " + ssalMoney(ssal.summary.prize_count) + "건");
     dashText("dash-ssal-note", !ssal.loaded
       ? (ssal.error
         ? "state 브랜치 ssalmeok.json 을 불러오지 못했어요 · " + ssalFailReason(ssal.error)
@@ -8503,6 +8551,7 @@
       paintSsalmeok();
       loadSsalmeok(true);
       loadEvents(true);
+      loadSsalEntries(true);
       setTimeout(end, 400);
     });
     /* 다시 그려도 리스너가 쌓이지 않게 카드 한 곳에서 위임한다. */
@@ -8511,18 +8560,6 @@
     board.addEventListener("click", function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
-      var copyBtn = t.closest("[data-ssal-copy]");
-      if (copyBtn) {
-        var code = copyBtn.getAttribute("data-ssal-copy") || "";
-        ssalCopyText(code).then(function () {
-          ssalCopyFeedback(copyBtn, true);
-          pushToast("📋 추천코드 " + code + " 복사됨");
-        }).catch(function () {
-          ssalCopyFeedback(copyBtn, false);
-          pushToast("복사하지 못했어요 · 코드를 길게 눌러 복사해 주세요");
-        });
-        return;
-      }
       var calBtn = t.closest("[data-prize-cal]");
       if (calBtn) {
         var due = calBtn.getAttribute("data-prize-cal") || "";
@@ -8542,12 +8579,6 @@
           memo: "경품 응모 마감 · " + name
         });
         return;
-      }
-      var filter = t.closest("[data-ssal-surveys-todo]");
-      if (filter) {
-        ssal.surveyTodoOnly = !ssal.surveyTodoOnly;
-        paintSsalmeok();
-        blip(720, 0.05);
       }
     });
   })();
@@ -9759,6 +9790,7 @@
     loadBriefings(false);
     loadEvents(false);
     loadPrizeEvents(false);
+    loadSsalEntries(false);
     loadRenderChat(false);
     startRenderChatPolling();
     loadSsalmeok(false);

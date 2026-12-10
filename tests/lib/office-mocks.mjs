@@ -124,6 +124,7 @@ const DEFAULT_OFFICE = {
     ok: true, configured: false, updated_at: "", source: "test",
     summary: {}, referral_codes: [], daily_income: [], surveys: [], routines: [], counts: {}
   },
+  ssalEntries: { ok: true, items: [] },
   marketQuotes: { ok: true, quotes: [] },
   groupChat: { ok: true }
 };
@@ -137,6 +138,7 @@ const OFFICE_PATHS = {
   "/api/office/news-analyses": "newsAnalyses",
   "/api/office/events": "events",
   "/api/office/ssalmeok": "ssalmeok",
+  "/api/ssalmeok-entries/list": "ssalEntries",
   "/api/office/market-quotes": "marketQuotes",
   "/api/office/group-chat": "groupChat"
 };
@@ -175,7 +177,7 @@ function isReplyEnvelope(value) {
 }
 
 const ALLOWED_OPTIONS = new Set([
-  "status", "ssalmeok", "events", "dashboard", "briefings", "automations", "openMemos",
+  "status", "ssalmeok", "ssalEntries", "events", "dashboard", "briefings", "automations", "openMemos",
   "newsAnalyses", "marketQuotes", "groupChat", "statusKey", "handlers", "fallback",
   "tasks", "pass", "postId", "onPost", "appsScript", "office", "gsi", "readViaPost", "kakao"
 ]);
@@ -343,7 +345,7 @@ function kakaoPayload(pathKey, ctx) {
 /* 페이지에 오피스 API·Apps Script·GSI 목을 한 번에 건다.
  *
  * options
- * - status / ssalmeok / events / dashboard / briefings / automations / openMemos /
+ * - status / ssalmeok / ssalEntries / events / dashboard / briefings / automations / openMemos /
  *   newsAnalyses / marketQuotes / groupChat : 그 경로의 응답(값 또는 함수)
  * - statusKey : `/status` 응답의 `status_key`(그리고 따로 주지 않으면 Apps Script 비밀번호)
  * - handlers : `{ "/api/office/...": (ctx) => 응답 }` — 경로별 맞춤. 경로는 endsWith 로 맞춘다

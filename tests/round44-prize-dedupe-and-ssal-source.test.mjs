@@ -194,7 +194,8 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
-    for (const id of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
+    /* 남는 쌀먹 자리 — 요약과 쿠팡 파트너스 패널이 ssalmeok.json 실패를 알린다. */
+    for (const id of ["dash-ssal-summary", "dash-ssal-coupang"]) {
       await page.waitForFunction(
         box => /ssalmeok\.json/.test((document.getElementById(box) || {}).textContent || ""),
         id, { timeout: 8000 }
@@ -202,6 +203,10 @@ test("ssalmeok.json 이 실패하면 그 파일 이름과 이유를, events.json
       const text = await readText(page, `#${id}`, /불러오지 못했어요/);
       assert.match(text, /불러오지 못했어요/, `${id}`);
       assert.match(text, /서버 응답 오류|연결을 확인|Google 세션/, `${id} 가 실패 이유를 알리지 않습니다`);
+    }
+    /* 없앤 네 패널은 DOM 에 없다. */
+    for (const id of ["dash-ssal-codes", "dash-ssal-income", "dash-ssal-surveys", "dash-ssal-routines"]) {
+      assert.equal(await page.locator(`#${id}`).count(), 0, `${id} 가 남아 있습니다`);
     }
     const note = await readText(page, "#dash-ssal-note", /ssalmeok\.json 을 불러오지 못했어요/);
   });

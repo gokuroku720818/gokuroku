@@ -2645,6 +2645,25 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
 .ssal-prize-name { flex: 1 1 110px; min-width: 0; color: var(--text); font-size: 10.5px; overflow-wrap: anywhere; }
 .ssal-prize-due { color: var(--warn, #ffd166); font: 700 9.5px var(--mono); white-space: nowrap; }
 
+/* 🤖 뮤즈 응모 — 경품 패널 안의 하위 섹션. 제목은 패널 h3 보다 한 단 작게, 행은 경품 행과 같은 톤. */
+.ssal-sub {
+  margin: 6px 0 0;
+  font: 700 10.5px var(--mono);
+  color: var(--muted);
+  letter-spacing: .02em;
+}
+.ssal-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+}
+.ssal-entry-meta { color: var(--muted-2); font-size: 9.5px; line-height: 1.45; overflow-wrap: anywhere; }
+
 /* 🛒 쿠팡 파트너스 (Round 54) — 클릭·구매·합산 판매액·예상 수익 + '누적 판매 15만 원 최종 승인' 진행률.
    진행률 폭은 `style="width:N%"` 한 번만 쓰고 값은 서버가 정리한 0~100 정수다(가로 스크롤 없음). */
 /* 쿠팡 파트너스 섹션은 .ssal-grid 밖의 전폭 블록이다 — 패널 클래스를 빌리지 않는다(그리드 열 수 계산에
