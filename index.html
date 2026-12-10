@@ -14,7 +14,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261207gc157" />
+<link rel="stylesheet" href="styles.css?v=20261210gc158" />
+<link rel="stylesheet" href="agent-chat.css?v=20261210gc158" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -96,7 +97,7 @@
   </div>
 </header>
 
-<nav class="office-nav" aria-label="주요 화면"><button type="button" data-screen="dashboard" class="active">대시보드</button><button type="button" data-screen="chat">🥒 피클 대화</button><button type="button" data-screen="kakao">💬 카톡</button><button type="button" data-screen="news">🗞️ 뉴스</button></nav>
+<nav class="office-nav" aria-label="주요 화면"><button type="button" data-screen="dashboard" class="active">대시보드</button><button type="button" data-screen="chat">🥒 피클 대화</button><button type="button" data-screen="kakao">💬 카톡</button><button type="button" data-screen="news">🗞️ 뉴스</button><button type="button" data-screen="agentchat">에이전트채팅방</button></nav>
 <main class="stage-wrap">
   <section class="work-home dash" id="work-home" aria-label="실전 관제 대시보드">
     <div class="dash-head">
@@ -212,7 +213,7 @@
       <section class="dash-card" id="dash-render-chat" aria-labelledby="dash-render-chat-title">
         <header class="dash-card-head">
           <h2 id="dash-render-chat-title">💬 렌더 채팅 · 핫딜 검증</h2>
-          <div class="dash-market-actions"><span class="dash-tag" id="dash-render-chat-tag">—</span><button type="button" class="dash-market-refresh" id="dash-render-chat-refresh" aria-label="렌더 채팅 새로고침">⟳</button></div>
+          <div class="dash-market-actions"><span class="dash-tag" id="dash-render-chat-tag">—</span><button type="button" class="dash-market-refresh" id="dash-render-chat-open" title="에이전트채팅방 탭에서 전체 대화 보기">전체 보기 →</button><button type="button" class="dash-market-refresh" id="dash-render-chat-refresh" aria-label="렌더 채팅 새로고침">⟳</button></div>
         </header>
         <div class="render-chat-list" id="dash-render-chat-list" aria-live="polite"></div>
         <p class="dash-foot" id="dash-render-chat-note">피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 읽기 전용 — 여기서 보낼 수 없습니다</p>
@@ -285,6 +286,17 @@
           <label class="sr" for="news-search">뉴스 검색</label><input id="news-search" class="news-search" type="search" placeholder="제목·요약 검색" autocomplete="off"><span class="news-count" id="news-count">—</span></div>
         <div class="news-grid" id="news-grid" aria-live="polite"><div class="news-state">뉴스 시트를 확인하고 있습니다…</div></div>
         <p class="news-footnote">시트에 기록된 내용만 표시합니다. 새 뉴스는 5분마다 자동 확인합니다.</p>
+      </section>
+
+
+      <section class="dash-card agent-chat-board" id="agent-chat-board" aria-labelledby="agent-chat-title">
+        <header class="dash-card-head">
+          <div><h2 id="agent-chat-title">💬 에이전트채팅방</h2><p class="news-subtitle">피클(본폰 자비스) ↔ 메타 뮤즈 · 렌더 릴레이 핫딜 검증 대화 · 읽기 전용</p></div>
+          <div class="dash-market-actions"><span class="dash-tag" id="agent-chat-tag">—</span><button type="button" class="dash-market-refresh" id="agent-chat-refresh" aria-label="에이전트채팅방 새로고침">⟳</button></div>
+        </header>
+        <p class="agent-chat-notice">읽기 전용입니다 — 여기서 메시지를 보낼 수 없습니다. 소통은 렌더 릴레이에서만 일어나고, 비서실 채팅(Sheet 작업함, 🤖 메타 자비스)으로 보내는 기능은 이 탭에 없습니다.</p>
+        <div class="render-chat-list agent-chat-list" id="agent-chat-list" aria-live="polite"></div>
+        <p class="dash-foot" id="agent-chat-note">피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 읽기 전용 — 여기서 보낼 수 없습니다</p>
       </section>
 
 
@@ -431,8 +443,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261207gc157"></script>
-<script src="app.js?v=20261207gc157"></script>
+<script src="contract-generated.js?v=20261210gc158"></script>
+<script src="app.js?v=20261210gc158"></script>
+<script src="agent-chat.js?v=20261210gc158"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

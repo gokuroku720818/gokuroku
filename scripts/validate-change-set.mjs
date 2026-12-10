@@ -6,6 +6,7 @@ import { checkRepoCacheVersionSync, checkCacheVersion } from "./cache-version.mj
 
 const ALLOWED_EXACT = new Set([
   "README.md", "index.html", "app.js", "contract-generated.js", "styles.css", "sw.js",
+  "agent-chat.js", "agent-chat.css",
   "manifest.json", "package.json", "package-lock.json", "version.json",
   "data/status.enc.json",
   /* Round 80 — 저장소에 **이미** 있는 설정 파일. 변경 검사는 '새로 들어오는 경로'를 막는

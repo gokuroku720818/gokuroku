@@ -2,8 +2,8 @@
  *
  * 이 파일이 고정하는 계약
  * 1. **캐시 버전 단일 파생** — 기준 값은 `version.json` 두 필드(`gc`, `stamp`)뿐이고, 서비스워커
- *    캐시 번호는 `gc + SW_OFFSET`(100)으로 파생한다. `index.html` 3곳 + `sw.js` 3곳 + 캐시 이름 1곳,
- *    총 7곳이 모두 같은 값이어야 한다(`node scripts/cache-version.mjs --check`).
+ *    캐시 번호는 `gc + SW_OFFSET`(100)으로 파생한다. `index.html` 5곳 + `sw.js` 5곳 + 캐시 이름 1곳,
+ *    총 11곳이 모두 같은 값이어야 한다(`node scripts/cache-version.mjs --check`).
  * 2. **어긋남은 바로 잡힌다** — 한 곳만 옛 값이어도 `checkCacheVersion` 이 파일 이름과 기대 값을
  *    말하며 실패하고, `validate-change-set.mjs`(CI 변경 검사)가 같은 판정을 모든 PR 에서 돌린다.
  * 3. **다시 쓰기는 멱등** — 지금 파일에 `--write` 를 돌려도 글자 하나 바뀌지 않는다(손편집 없음의 증거).
@@ -42,14 +42,14 @@ test("파생 스크립트와 테스트 헬퍼의 캐시 쌍 정책이 같다", (
   assert.equal(SW_OFFSET, SW_VERSION_OFFSET, "SW_OFFSET 과 테스트 헬퍼 SW_VERSION_OFFSET 이 갈렸습니다");
 });
 
-test("지금 파일 7곳이 모두 version.json 과 같다", () => {
+test("지금 파일 11곳이 모두 version.json 과 같다", () => {
   const result = checkCacheVersion({ record, files });
   assert.deepEqual(result.errors, []);
   assert.equal(result.ok, true);
   const { token } = result.version;
   const tokens = (name) => [...files[name].matchAll(/\?v=([0-9A-Za-z]+)/g)].map((m) => m[1]);
-  assert.deepEqual(tokens("index.html"), [token, token, token]);
-  assert.deepEqual(tokens("sw.js"), [token, token, token]);
+  assert.deepEqual(tokens("index.html"), [token, token, token, token, token]);
+  assert.deepEqual(tokens("sw.js"), [token, token, token, token, token]);
   assert.match(files["sw.js"], new RegExp(`CACHE_PREFIX \\+ "v${result.version.sw}"`));
 });
 
@@ -91,7 +91,7 @@ test("자리 수가 모자라거나 남아도 잡힌다", () => {
   ) };
   const result = checkCacheVersion({ record, files: extra });
   assert.equal(result.ok, false);
-  assert.ok(result.errors.some((line) => line.includes("4곳") || line.includes("3곳")), result.errors.join("\n"));
+  assert.ok(result.errors.some((line) => line.includes("6곳") || line.includes("4곳")), result.errors.join("\n"));
 });
 
 test("잘못된 기준 값은 조용히 통과하지 않는다", () => {
@@ -106,7 +106,7 @@ test("다시 쓰기는 멱등 — 지금 파일에 --write 를 돌려도 글자 
   const plan = rewriteCacheVersion({ record, files });
   assert.deepEqual(plan.changed, []);
   for (const name of Object.keys(files)) assert.equal(plan.files[name], files[name], name);
-  /* 옛 값으로 되돌린 파일은 한 번에 7곳이 같은 값으로 돌아온다. */
+  /* 옛 값으로 되돌린 파일은 한 번에 11곳이 같은 값으로 돌아온다. */
   const old = {
     ...files,
     "index.html": files["index.html"].replace(/gc\d+/g, "gc151"),

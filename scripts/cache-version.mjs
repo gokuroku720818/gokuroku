@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/* 캐시 버전 단일 파생 — `version.json` 하나에서 7곳을 만들고 검사한다 (Round 79).
+/* 캐시 버전 단일 파생 — `version.json` 하나에서 11곳을 만들고 검사한다 (Round 79).
  *
  * 왜 필요한가
  *   Round 78 까지 캐시 버전은 매 라운드 손으로 **여섯 곳**을 고쳐야 했다.
- *     · index.html: styles.css / contract-generated.js / app.js 의 `?v=`
- *     · sw.js: 같은 세 자산의 `?v=` + `CACHE_PREFIX + "v…"` 캐시 이름
+ *     · index.html: styles.css / contract-generated.js / app.js / agent-chat.js / agent-chat.css 의 `?v=`
+ *     · sw.js: 같은 다섯 자산의 `?v=` + `CACHE_PREFIX + "v…"` 캐시 이름
  *   한 곳을 빠뜨리면 화면은 새 `app.js` 를 받는데 서비스워커는 옛 파일을 캐시하거나(또는 반대로),
  *   옛 캐시가 남아 사용자가 새로고침을 두 번 해야 한다. 눈으로는 잘 보이지 않는 종류의 실수다.
  *   이제 기준 값은 `version.json` 의 두 필드뿐이다.
@@ -34,11 +34,11 @@ export const VERSION_FILE = "version.json";
 export const MIN_GC = 152;
 export const MAX_GC = 99999;
 /* 파생 값이 들어가는 파일과 그 안의 `?v=` 자리 수 — 파일이 늘면 여기만 고친다. */
-export const VERSIONED_FILES = { "index.html": 3, "sw.js": 3 };
+export const VERSIONED_FILES = { "index.html": 5, "sw.js": 5 };
 /* 각 파일이 반드시 같은 버전으로 가리켜야 하는 자산 — 화면 태그·서비스워커 캐시 목록. */
 export const VERSIONED_ASSETS = {
-  "index.html": ["styles.css", "contract-generated.js", "app.js"],
-  "sw.js": ["styles.css", "app.js", "contract-generated.js"]
+  "index.html": ["styles.css", "contract-generated.js", "app.js", "agent-chat.js", "agent-chat.css"],
+  "sw.js": ["styles.css", "app.js", "contract-generated.js", "agent-chat.js", "agent-chat.css"]
 };
 const TOKEN_RE = /\?v=([0-9A-Za-z]+)/g;
 const GC_ANY_RE = /gc(\d+)/g;
@@ -289,11 +289,11 @@ async function main(argv) {
   if (flag("--write")) {
     const plan = rewriteCacheVersion({ record, files });
     if (!plan.changed.length) {
-      console.log(`이미 파생 값과 같습니다 — gc${plan.version.gc} / sw v${plan.version.sw} (${plan.version.token}), 7곳`);
+      console.log(`이미 파생 값과 같습니다 — gc${plan.version.gc} / sw v${plan.version.sw} (${plan.version.token}), 11곳`);
       return 0;
     }
     await writeFiles(root, plan.files, plan.changed);
-    console.log(`캐시 버전 7곳을 다시 썼습니다 — gc${plan.version.gc} / sw v${plan.version.sw} (${plan.version.token}), ${plan.changed.join(", ")}`);
+    console.log(`캐시 버전 11곳을 다시 썼습니다 — gc${plan.version.gc} / sw v${plan.version.sw} (${plan.version.token}), ${plan.changed.join(", ")}`);
     return 0;
   }
   const result = checkCacheVersion({ record, files });

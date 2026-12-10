@@ -1,0 +1,15 @@
+/* 💬 에이전트채팅방 탭 — data-view="agentchat" 화면 규칙.
+   말풍선(.gc-turn·.render-chat-list·.render-chat-read·.render-chat-wait)은
+   styles.css 의 대시보드 렌더 채팅 규칙을 그대로 쓴다. 여기는 탭 전환 때
+   이 보드만 보이고, 하단 지시 바·상세 패널은 가리는 규칙만 둔다. */
+#agent-chat-board{display:none}
+html[data-view="agentchat"] #work-home,html[data-view="agentchat"] #dash-news{display:none!important}
+html[data-view="agentchat"] #agent-chat-board{display:block!important;flex:1 1 auto;min-height:0;overflow:auto}
+html[data-view="agentchat"] .stage-wrap{display:block;overflow:auto}
+html[data-view="agentchat"] .live{display:none!important}
+html[data-view="agentchat"] .cmd,html[data-view="agentchat"] .mstatus{display:none!important}
+html[data-view="agentchat"] .backdrop{display:none!important}
+@media(max-width:600px){html[data-view="agentchat"] #agent-chat-board{margin:0}}
+/* 탭에서는 카드의 420px 상한 없이 목록 전체를 보여 주고 페이지가 스크롤한다. */
+.agent-chat-list{max-height:none;overflow:visible}
+.agent-chat-notice{margin:10px 2px 0;color:var(--muted);font-size:11.5px;line-height:1.55}
