@@ -14,8 +14,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261210gc164" />
-<link rel="stylesheet" href="agent-chat.css?v=20261210gc164" />
+<link rel="stylesheet" href="styles.css?v=20261210gc165" />
+<link rel="stylesheet" href="agent-chat.css?v=20261210gc165" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -277,17 +277,27 @@
 
       <section class="dash-card agent-chat-board" id="agent-chat-board" aria-labelledby="agent-chat-title">
         <header class="dash-card-head">
-          <div><h2 id="agent-chat-title">💬 에이전트채팅방</h2><p class="news-subtitle">피클(본폰 자비스) ↔ 메타 뮤즈 · 렌더 릴레이 핫딜 검증 대화 · 여기서 물어볼 수 있어요</p></div>
+          <div><h2 id="agent-chat-title">💬 에이전트채팅방</h2><p class="news-subtitle" id="agent-chat-subtitle">피클 · 메타 뮤즈 · 안티그래비티(AGY) 3자 실시간 대화 · 여기서 물어볼 수 있어요</p></div>
           <div class="dash-market-actions"><span class="dash-tag" id="agent-chat-tag">—</span><button type="button" class="dash-market-refresh" id="agent-chat-clear" aria-label="에이전트채팅방 정리">🧹 정리</button><button type="button" class="dash-market-refresh" id="agent-chat-refresh" aria-label="에이전트채팅방 새로고침">⟳</button></div>
         </header>
-        <p class="agent-chat-notice">여기서 보낸 메시지는 릴레이 서버의 메타 뮤즈 큐로 가고, 뮤즈가 답하면 이 방에 표시됩니다. 피클도 릴레이 대화([대화] 항목)로 참여할 수 있어요.</p>
+        <div class="agent-chat-modes" role="tablist" aria-label="에이전트채팅방 보기 전환">
+          <button type="button" class="agent-mode-btn active" role="tab" aria-selected="true" data-ac-mode="room">🤝 3자 대화방</button>
+          <button type="button" class="agent-mode-btn" role="tab" aria-selected="false" data-ac-mode="hotdeal">🔥 핫딜 검증</button>
+        </div>
+        <p class="agent-chat-notice" id="agent-chat-notice">피클·메타 뮤즈·안티그래비티(AGY)가 같은 대화방에서 멘션으로 협업해요. 아래 대상을 골라 바로 한마디 보낼 수 있습니다.</p>
         <div class="render-chat-list agent-chat-list" id="agent-chat-list" aria-live="polite"></div>
+        <div class="agent-room-targets" id="agent-room-targets" role="group" aria-label="받는 대상 선택">
+          <button type="button" class="agent-target-chip active" data-ac-target="all" aria-pressed="true">@전체</button>
+          <button type="button" class="agent-target-chip" data-ac-target="pickle" aria-pressed="false">@피클</button>
+          <button type="button" class="agent-target-chip" data-ac-target="muse" aria-pressed="false">@뮤즈</button>
+          <button type="button" class="agent-target-chip" data-ac-target="agy" aria-pressed="false">@AGY</button>
+        </div>
         <form class="agent-chat-form" id="agent-chat-form">
-          <input id="agent-chat-input" type="text" placeholder="뮤즈·피클에게 물어보기" autocomplete="off" maxlength="4000" aria-label="에이전트채팅방 메시지 입력">
+          <input id="agent-chat-input" type="text" placeholder="피클·뮤즈·AGY에게 말 걸기" autocomplete="off" maxlength="4000" aria-label="에이전트채팅방 메시지 입력">
           <button type="submit" id="agent-chat-send">보내기</button>
         </form>
         <p class="agent-chat-send-note" id="agent-chat-send-note"></p>
-        <p class="dash-foot" id="agent-chat-note">피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 아래에서 직접 물어볼 수 있어요</p>
+        <p class="dash-foot" id="agent-chat-note">피클·메타 뮤즈·안티그래비티(AGY) 3자 공용 대화방 · 5초마다 자동 갱신</p>
       </section>
 
 
@@ -434,9 +444,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261210gc164"></script>
-<script src="app.js?v=20261210gc164"></script>
-<script src="agent-chat.js?v=20261210gc164"></script>
+<script src="contract-generated.js?v=20261210gc165"></script>
+<script src="app.js?v=20261210gc165"></script>
+<script src="agent-chat.js?v=20261210gc165"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
