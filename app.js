@@ -1198,7 +1198,7 @@
   var taskOwner = "jarvis";
   try {
     var savedOwner = localStorage.getItem(TASK_OWNER_KEY);
-    if (savedOwner === "uwon" || savedOwner === "jarvis" || savedOwner === "servant" || savedOwner === "relay") taskOwner = savedOwner;
+    if (savedOwner === "uwon" || savedOwner === "jarvis" || savedOwner === "servant" || savedOwner === "relay" || savedOwner === "muse") taskOwner = savedOwner;
   } catch (e) {}
 
   /* 지시 종류 — 시트 I열(Assignee)은 웹앱 GET에 오지 않으므로 Task 접두사로 담당 방을 가른다.
@@ -1359,6 +1359,7 @@
     servant: { label: "🕵️ 서브봇", name: "서브봇", emoji: "🕵️", color: "#b8e986" },
     uwon: { label: "🩷 우현피클", name: "우현피클", emoji: "🩷", color: "#e88db7" },
     relay: { label: "🔄 릴레이", name: "릴레이", emoji: "🔄", color: "#f0c674" },
+    muse: { label: "🤖 메타 자비스", name: "메타 자비스", emoji: "🤖", color: "#a78bfa" },
     news: { label: "📰 뉴스 분석", name: "뉴스 분석", emoji: "📰", color: "#8fd3c7" },
     obsidian: { label: "📚 옵시디언", name: "옵시디언", emoji: "📚", color: "#9fc4e8" }
   };
@@ -1631,6 +1632,8 @@
     tasksLoading = true;
     if (tasksReadMode === "post") readTasksViaPost(done);
     else readTasksViaQuery(done);
+    /* 🤖 메타 자비스 답장도 같은 25초 주기로 확인한다(시트 작업함 흐름과 별개). */
+    pollMuseChatReplies();
   }
 
   /* 지시를 하나 보내는 문 — 빈 입력·공백만 입력은 보내지 않고, 같은 내용의 연타(더블 클릭·
@@ -4903,8 +4906,8 @@
     var html = '<section class="gc-turn gc-task-turn gc-pending">';
     html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(p.text) + '</div><span class="gc-time">' + esc(hhmm()) + " · " + esc(name) + '</span></div>';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">' +
-      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : "작업함 등록 중") + '</span></span>' +
-      '<div class="gc-agent-bubble gc-wait">' + (p.failed ? "작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요." : "작업함에 넣는 중이에요…") +
+      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : (p.target === "muse" ? "메타 자비스에게 전송 중" : "작업함 등록 중")) + '</span></span>' +
+      '<div class="gc-agent-bubble gc-wait">' + (p.target === "muse" ? (p.failed ? "메타 자비스에게 보내지 못했어요. 잠시 뒤 다시 보내 주세요." : "메타 자비스에게 보내는 중이에요…") : (p.failed ? "작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요." : "작업함에 넣는 중이에요…")) +
       (p.failed ? "" : '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span>') + '</div></div></div>';
     return html + '</section>';
   }
@@ -4989,7 +4992,48 @@
 
   /* 대화 피드 — 지금 방의 작업(지시→답변)만 시간순으로 보여 준다.
      방을 바꿔도 다른 방의 기록은 섞이지 않는다. */
+  /* 메타 자비스 대화 한 건 → 지시 말풍선 + 답변 말풍선 (gcTaskTurnHTML 패턴) */
+  function museChatTurnHTML(m) {
+    var meta = OWNER_META.muse;
+    var k = kstUtcParts(m.at || Date.now());
+    var when = pad2(k.h) + ":" + pad2(k.mi);
+    var html = '<section class="gc-turn gc-task-turn">';
+    html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(m.message) + '</div><span class="gc-time">' + esc(when) + " · " + esc(meta.name) + '</span></div>';
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(meta.name) + ' <span>' + (m.status === "done" ? "답변 도착" : "확인 중") + '</span></span>';
+    if (m.reply) {
+      var flat = String(m.reply).replace(/\s+/g, " ").trim();
+      html += '<div class="gc-agent-bubble">' + esc(flat.length > 420 ? flat.slice(0, 420) + "…" : flat) + '</div>';
+    } else if (m.status === "done") {
+      html += '<div class="gc-agent-bubble gc-wait">답변이 도착했는데 본문이 비어 있어요.</div>';
+    } else {
+      html += '<div class="gc-agent-bubble gc-wait">메타 자비스가 확인 중이에요…<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
+    }
+    return html + '</div></div></section>';
+  }
+
+  /* 메타 자비스 방 피드 — 시트 작업함(roomTasks)은 보이지 않는다. 대화 비우기(gcClearedAt) 이후 기록만 보인다. */
+  function museChatFeedHTML() {
+    var rows = [];
+    museChat.forEach(function (m) {
+      if (m.at && m.at <= gcClearedAt) return;
+      rows.push({ ts: m.at || 0, seq: 1, html: museChatTurnHTML(m) });
+    });
+    pendingChat.forEach(function (p) {
+      if (p.target !== "muse") return;
+      rows.push({ ts: p.at, seq: 2, html: gcPendingTurnHTML(p) });
+    });
+    if (!rows.length) {
+      return '<div class="gc-empty"><div class="gc-empty-icon">🤖</div><strong>메타 자비스와의 대화가 비어 있습니다.</strong>' +
+        '<p>아래에 물어보면 구글 시트 작업함이 아니라 릴레이 서버의 메타 자비스 큐로 가고, 답변이 이 방에 표시됩니다. 본폰 자비스(🤖 자비스)와는 다른 대상이에요.</p></div>';
+    }
+    rows.sort(function (a, b) { return (a.ts - b.ts) || (a.seq - b.seq); });
+    if (rows.length > 40) rows = rows.slice(-40);
+    return rows.map(function (r) { return r.html; }).join("");
+  }
+
   function gcFeedHTML() {
+    if (gcOwner === "muse") return museChatFeedHTML();
     var kind = roomTaskKind();
     var rows = [];
     roomTasks().forEach(function (t) {
@@ -5057,13 +5101,15 @@
     servant: "🕵️ 서브봇 · 서브폰 피클이 자료조사·탐색을 맡습니다 (5분 워커가 집어 갑니다)",
     uwon: "🩷 우현피클 · 우현피클 작업함으로 전달합니다 (자비스는 처리하지 않아요)",
     relay: "🔄 3대장 릴레이 · 1단계 우현(프롬프트) → 2단계 자비스(초안) → 3단계 서브봇(팩트체크·실전팁) → 4단계 자비스(최종)가 바통을 이어받습니다",
+    muse: "🤖 메타 자비스 · 메타 Muse에게 직접 물어보고 답을 이 대화로 가져옵니다",
   };
-  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"]];
+  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"], ["muse", "🤖 메타 자비스"]];
   var GC_PLACEHOLDER = {
     jarvis: "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.",
     servant: "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요.",
     uwon: "🩷 우현피클에게 맡길 일을 적어 주세요.",
     relay: "🔄 3대장에게 맡길 일을 적어 주세요. 우현피클→자비스→서브봇→자비스 순서로 이어받습니다.",
+    muse: "🤖 메타 자비스에게 물어보세요.",
   };
   function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
@@ -5720,9 +5766,9 @@
   }
 
   function setGcOwner(next) {
-    if (next !== "jarvis" && next !== "servant" && next !== "uwon" && next !== "relay") return;
+    if (next !== "jarvis" && next !== "servant" && next !== "uwon" && next !== "relay" && next !== "muse") return;
     gcOwner = next;
-    if (next === "jarvis" || next === "servant" || next === "uwon" || next === "relay") {
+    if (next === "jarvis" || next === "servant" || next === "uwon" || next === "relay" || next === "muse") {
       taskOwner = next;
       try { localStorage.setItem(TASK_OWNER_KEY, next); } catch (e) {}
       if (cmdOwnerHint) paintOwnerUI();
@@ -5773,6 +5819,7 @@
 
   /* 지시 대상에 따라 시트 Task 앞에 붙일 접두사 — 워커들이 이 표시를 보고 자기 담당 행만 집어 간다 */
   function gcTaskPrefix(kind) {
+    if (kind === "muse") return "";
     if (kind === "uwon") return PARTNER_TAG + " ";
     if (kind === "servant") return SERVANT_TAG + " ";
     if (kind === "relay") return RELAY_PREFIX + " ";
@@ -5813,6 +5860,11 @@
     gcPaint();
     var feedBox = document.getElementById("gc-feed");
     if (feedBox) feedBox.scrollTop = feedBox.scrollHeight;
+    /* 🤖 메타 자비스는 시트 작업함(postTask)으로 가지 않고 릴레이 서버의 muse-chat 큐로 간다 */
+    if (kind === "muse") {
+      sendMuseChat(text, item);
+      return;
+    }
     postTask(payload, room, function (ok) {
       if (!ok) {
         item.failed = true;
@@ -5828,6 +5880,104 @@
       loadTasks();
       setTimeout(function () { loadTasks(); }, 4000);
       setTimeout(function () { loadTasks(); }, 15000);
+    });
+  }
+
+
+  /* ── 🤖 메타 자비스 채팅 (릴레이 서버 /api/muse-chat 큐) ─────────────
+     본폰 자비스(🤖 자비스)와는 다른 대상이다. 구글 시트 작업함으로 가지 않고
+     릴레이 서버의 muse-chat 큐로 가며, 메타 Muse가 답하면 같은 피클 대화
+     피드에 표시된다. 대화 기록은 이 탭의 sessionStorage에만 둔다(최대 40건).
+     브라우저 코드에 X-API-Key나 어떤 비밀키도 넣지 않는다 — Google 로그인
+     세션 토큰만 officeAuthHeaders로 Authorization: Bearer에 붙인다. */
+  var MUSE_CHAT_KEY = "jabis-office-muse-chat-v1";
+  var MUSE_CHAT_MAX = 40;
+  var museChat = [];
+  var museChatPolling = false;
+  function saveMuseChat() {
+    try { sessionStorage.setItem(MUSE_CHAT_KEY, JSON.stringify(museChat.slice(-MUSE_CHAT_MAX))); } catch (e) {}
+  }
+  function loadMuseChat() {
+    museChat = [];
+    try {
+      var raw = sessionStorage.getItem(MUSE_CHAT_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) museChat = parsed.filter(function (m) { return m && typeof m.message === "string"; }).slice(-MUSE_CHAT_MAX);
+    } catch (e) { museChat = []; }
+  }
+  loadMuseChat();
+  function museChatApiUrl() {
+    return String(loadBrainCfg().apiUrl || DEFAULT_BRAIN_API).replace(/\/+$/, "");
+  }
+  /* 메타 자비스에게 한 마디 보내기 — 시트 작업함(postTask)을 타지 않는다 */
+  function sendMuseChat(text, item) {
+    fetchWithTimeout(museChatApiUrl() + "/api/muse-chat/send", {
+      method: "POST",
+      headers: officeAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ message: text, source: "office" })
+    }, 12000).then(function (r) {
+      return r.json().then(function (j) { return { status: r.status, ok: r.ok, body: j }; });
+    }).then(function (res) {
+      if (!res.ok || !res.body || res.body.ok !== true) throw new Error("muse-chat send " + res.status);
+      var serverId = res.body.id ? String(res.body.id) : item.id;
+      museChat.push({ id: serverId, message: text, reply: "", status: "pending", at: Date.now() });
+      if (museChat.length > MUSE_CHAT_MAX) museChat = museChat.slice(-MUSE_CHAT_MAX);
+      saveMuseChat();
+      pendingChat = pendingChat.filter(function (p) { return p !== item; });
+      addLive("메타 자비스에게 보냄 · 답변이 오면 이 대화에 표시됩니다", "task");
+      pushToast("메타 자비스에게 보냈어요 · 답변이 오면 이 대화에 표시됩니다");
+      gcPaint();
+      loadTasks();
+      setTimeout(function () { loadTasks(); }, 4000);
+      setTimeout(function () { loadTasks(); }, 15000);
+    }).catch(function () {
+      item.failed = true;
+      addLive("메타 자비스 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
+      pushToast("메타 자비스에게 보내지 못했어요 · 연결을 확인해 주세요", "muse-chat-send-fail");
+      gcPaint();
+    });
+  }
+  /* 답이 도착했는지 확인하고, 받은 답은 ack로 지운다 */
+  function pollMuseChatReplies() {
+    if (museChatPolling) return;
+    var hasPending = false;
+    for (var i = 0; i < museChat.length; i++) { if (museChat[i].status !== "done") { hasPending = true; break; } }
+    if (!hasPending) return;
+    museChatPolling = true;
+    fetchWithTimeout(museChatApiUrl() + "/api/muse-chat/replies", {
+      method: "GET",
+      headers: officeAuthHeaders({ "Accept": "application/json" })
+    }, 12000).then(function (r) {
+      if (!r.ok) throw new Error("muse-chat replies " + r.status);
+      return r.json();
+    }).then(function (j) {
+      var items = (j && Array.isArray(j.items)) ? j.items : [];
+      var gotReply = false;
+      items.forEach(function (it) {
+        if (!it || it.id == null) return;
+        for (var k = 0; k < museChat.length; k++) {
+          if (String(museChat[k].id) !== String(it.id)) continue;
+          museChat[k].reply = it.reply != null ? String(it.reply) : "";
+          museChat[k].status = "done";
+          museChat[k].replied_at = it.replied_at || new Date().toISOString();
+          gotReply = true;
+          /* 답을 받은 항목은 ack로 지운다 — 실패해도 무시하고 다음 폴링에서 다시 시도한다 */
+          (function (id) {
+            fetchWithTimeout(museChatApiUrl() + "/api/muse-chat/ack", {
+              method: "POST",
+              headers: officeAuthHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({ id: id })
+            }, 12000).catch(function () {});
+          })(it.id);
+          break;
+        }
+      });
+      if (gotReply) { saveMuseChat(); gcPaint(); }
+      museChatPolling = false;
+    }).catch(function () {
+      /* 인증 실패(401/403)·네트워크 오류는 조용히 무시한다 */
+      museChatPolling = false;
     });
   }
 
@@ -6179,7 +6329,8 @@
     jarvis: "🤖 자비스가 직접 처리해요",
     servant: "🕵️ 서브봇이 조사·탐색을 맡아요 (5분 워커)",
     uwon: "🩷 우현피클 작업함으로 보내요 (자비스는 처리하지 않아요)",
-    relay: "🔄 우현→자비스→서브봇→자비스 4단계로 이어받아요"
+    relay: "🔄 우현→자비스→서브봇→자비스 4단계로 이어받아요",
+    muse: "🤖 메타 자비스에게 직접 물어봐요 · 릴레이 서버 큐로 갑니다"
   };
 
   function paintOwnerUI() {
@@ -6196,12 +6347,13 @@
       input.placeholder = taskOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
         : taskOwner === "servant" ? "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요."
         : taskOwner === "relay" ? "🔄 3대장에게 맡길 일을 적어 주세요."
+        : taskOwner === "muse" ? "🤖 메타 자비스에게 물어보세요."
         : "피클에게 질문하거나 업무를 맡겨 주세요.";
     }
   }
 
   function setTaskOwner(next) {
-    if (next !== "uwon" && next !== "jarvis" && next !== "servant" && next !== "relay") return;
+    if (next !== "uwon" && next !== "jarvis" && next !== "servant" && next !== "relay" && next !== "muse") return;
     taskOwner = next;
     try { localStorage.setItem(TASK_OWNER_KEY, next); } catch (e) {}
     paintOwnerUI();
@@ -6242,6 +6394,14 @@
       showScreen("chat");
       gcTab = "uwon";
       gcOwner = "uwon";
+      renderPanel();
+      gcSendMessage(text);
+      return;
+    }
+    if (taskOwner === "muse") {
+      showScreen("chat");
+      gcTab = "chat";
+      gcOwner = "muse";
       renderPanel();
       gcSendMessage(text);
       return;
