@@ -1,16 +1,35 @@
 /* =========================================================
    💬 에이전트채팅방 탭 — 피클(본폰 자비스) ↔ 메타 뮤즈 렌더 채팅 전체 대화
+   + 여기서 직접 물어보기 (릴레이 서버 /api/muse-chat 큐, source "agent-chat")
 
    대시보드 `💬 렌더 채팅 · 핫딜 검증` 카드와 같은 렌더 릴레이(`/api/muse-hotdeal` 큐)
    대화를 말풍선으로 보여 주되, 카드의 최근 30건 상한 없이 최대 100건까지 보여 준다.
    이 탭이 열려 있을 때만 28초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
-   숨겨지면 폴링을 멈추고, 다시 열면 재개한다. 읽기 전용이다 — 여기서 메시지를
-   보낼 수 없고, 비서실 채팅(Sheet 작업함, `🤖 메타 자비스` 대상)으로 보내는
-   기능은 이 탭에 없다.
+   숨겨지면 폴링을 멈추고, 다시 열면 재개한다.
+
+   feed 항목은 종류별로 가른다(source·제목 기준, 서버 kind 필드 없음):
+   - 진짜 검증(상품 후보, [재검증] 포함): 피클 후보 말풍선(왼쪽) + 뮤즈 검증
+     말풍선(왼쪽, ✅ 검증 통과 / ❌ 검증 실패) + 현재가·할인율·판정 이유 + 읽음 표시.
+   - 일반 대화(source muse-question·jarvis-reply, 제목 [질문]·[자비스→뮤즈 답변]·
+     [대화]): pass/fail 뱃지를 붙이지 않고 평범한 대화 말풍선 하나로 보여 준다.
+     본문은 [질문]·[대화]면 result.reason, [답변]이면 note 이고, 본문에 남은
+     "pass"/"fail" 이라는 말은 "통과"/"실패" 로 바꿔 화면에 fail 이 보이지 않게 한다.
+
+   여기서 보내기: 아래 입력창의 메시지는 office 세션 Bearer 토큰으로
+   POST /api/muse-chat/send (source "agent-chat") 에 간다. 보낸 메시지는
+   sessionStorage("jabis-office-agent-chat-v1", 최대 40건)에 남아 새로고침해도
+   유지되고, 뮤즈 답변은 GET /api/muse-chat/replies 폴링으로 받아 ack 한다.
+   피클도 같은 [대화] 항목을 feed 에서 읽고 답할 수 있다 — muse-chat-signal 훅이
+   agent-chat 메시지를 받으면 muse-chat reply 와 함께 feed 에 [대화] 항목을 올린다.
+
+   말풍선은 카카오톡식으로 작고 담백하게: 채팅 영역 최대 560px 가운데 정렬,
+   사용자 메시지는 오른쪽 노란 말풍선, 피클·뮤즈는 왼쪽 말풍선 + 아바타/이름,
+   날짜 구분선과 말풍선별 시간을 둔다. 이 compact 규칙은 agent-chat.css 에 있고,
+   대시보드 카드도 같은 클래스로 같은 모양을 쓴다.
 
    app.js 는 IIFE 라 대시보드 카드의 renderChat* 함수를 밖에서 부를 수 없다.
    그래서 말풍선 렌더링은 같은 규칙으로 이 파일에 둔다(같은 말풍선·같은 문구 —
-   왼쪽 🥒 피클 후보, 오른쪽 메타 뮤즈 검증, 판정 전 대기 문구, 읽음 표시).
+   왼쪽 🥒 피클 후보, 왼쪽 🤖 메타 뮤즈 검증·대화, 판정 전 대기 문구, 읽음 표시).
    달라지는 것은 상한뿐이다: 카드 30건 → 탭 100건.
 
    인증은 office Google 세션 Bearer 토큰만 쓴다. 브라우저 코드에 API 키
@@ -25,9 +44,17 @@
   var AGENT_CHAT_SESSION_KEY = "jabis-office-google-session";
   var AGENT_CHAT_CFG_KEY = "jabis-office-brain-cfg-v1";
   var AGENT_CHAT_TIMEOUT_MS = 12000;
+  /* 탭에서 보낸 메시지 기록 — 피클 대화 탭의 muse-chat 기록과 같은 방식
+     (sessionStorage, 최대 40건). 키만 다르고 같은 릴레이 /api/muse-chat 큐를 쓴다. */
+  var AGENT_CHAT_MSG_KEY = "jabis-office-agent-chat-v1";
+  var AGENT_CHAT_MSG_MAX = 40;
+  var AGENT_CHAT_MAX_MESSAGE = 4000;
 
   var agentChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
   var agentChatTimer = 0;
+  var agentChatMsgs = [];
+  var agentChatPollingReplies = false;
+  var agentChatSending = false;
 
   function esc(s) {
     /* app.js 의 esc 와 같은 규칙 — 눈에 보이지 않는 서식 문자(U+200B 제로폭 공백,
@@ -110,9 +137,91 @@
     return "";
   }
 
-  /* 렌더 채팅 한 건 → 피클 후보 말풍선(왼쪽) + 뮤즈 검증 말풍선(오른쪽).
-     판정이 아직 없으면 뮤즈 자리에는 대기 문구만 둔다. 대시보드 카드와 같은 출력이다. */
+  /* KST(UTC+9) 시각 — 로컬 메시지(at, ms epoch)는 서버 ISO 와 같은 KST 날짜·시간으로 본다. */
+  function agentChatKstParts(ms) {
+    var d = new Date(Number(ms) + 9 * 3600 * 1000);
+    return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, da: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes() };
+  }
+
+  function agentChatKstTime(ms) {
+    if (!ms) return "";
+    var k = agentChatKstParts(ms);
+    return (k.h < 10 ? "0" : "") + k.h + ":" + (k.mi < 10 ? "0" : "") + k.mi;
+  }
+
+  function agentChatDayKeyMs(ms) {
+    if (!ms) return "";
+    var k = agentChatKstParts(ms);
+    return k.y + "-" + (k.mo < 10 ? "0" : "") + k.mo + "-" + (k.da < 10 ? "0" : "") + k.da;
+  }
+
+  /* feed 항목의 created_at 은 KST 오프셋(+09:00)이 붙어 있으므로 날짜 부분 그대로가 KST 날짜다. */
+  function agentChatDayKeyIso(iso) {
+    var text = String(iso || "");
+    if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+    return "";
+  }
+
+  function agentChatDateLabel(dayKey) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey || "");
+    if (!m) return "";
+    return Number(m[1]) + "년 " + Number(m[2]) + "월 " + Number(m[3]) + "일";
+  }
+
+  /* feed 항목 종류 — source 와 제목으로 가른다. 서버에 kind 필드는 없다.
+     대화: source 가 muse-question·jarvis-reply 이거나 제목이 [질문]·[자비스→뮤즈 답변]·
+     [대화] 로 시작한다. 그 밖은 진짜 검증(상품 후보, [재검증] 포함)이다.
+     대시보드 카드의 renderChatKind 와 같은 규칙이다. */
+  var AGENT_CHAT_CHAT_SOURCES = { "muse-question": true, "jarvis-reply": true };
+  /* [자비스→뮤즈 답변 1/2] 처럼 뒤에 붙는 말이 있어 닫는 괄호는 빼고 검사한다. */
+  var AGENT_CHAT_CHAT_PREFIXES = ["[질문]", "[자비스→뮤즈 답변", "[대화]"];
+  function agentChatKind(item) {
+    var source = String((item && item.source) || "");
+    var title = String((item && item.title) || "");
+    if (AGENT_CHAT_CHAT_SOURCES[source]) return "chat";
+    for (var i = 0; i < AGENT_CHAT_CHAT_PREFIXES.length; i++) {
+      if (title.indexOf(AGENT_CHAT_CHAT_PREFIXES[i]) === 0) return "chat";
+    }
+    return "deal";
+  }
+
+  /* 대화 말풍선 화자 — [답변]은 피클이, [질문]·[대화]는 뮤즈가 쓴 글이다. */
+  function agentChatChatSpeaker(item) {
+    var title = String((item && item.title) || "");
+    if (title.indexOf("[자비스→뮤즈 답변") === 0) return "pickle";
+    return "muse";
+  }
+
+  /* 대화 말풍선 본문 — 판정 뱃지가 없으므로 본문에 남은 "pass"/"fail" 이라는 말도
+     "통과"/"실패" 로 바꿔 화면에 fail 이 보이지 않게 한다. 본문은 [질문]·[대화]면
+     result.reason(뮤즈가 적는 본문), [답변]이면 note(피클이 적는 본문)가 길다.
+     줄바꿈은 유지해 한 줄씩 <span> 으로 나눈다. */
+  function agentChatChatBody(item) {
+    var result = (item && item.result) || {};
+    var title = String((item && item.title) || "");
+    var reason = String(result.reason || "");
+    var note = String((item && item.note) || "");
+    var body = "";
+    if (title.indexOf("[자비스→뮤즈 답변") === 0) body = note || reason;
+    else if (reason) body = reason;
+    else body = note;
+    body = body.replace(/\bfail\b/gi, "실패").replace(/\bpass\b/gi, "통과");
+    var lines = body.split(/\n/).map(function (l) {
+      return l.replace(/[\u0000-\u0020\u007f-\u009f\u2028\u2029\ufeff]+/g, " ").replace(/ {2,}/g, " ").trim();
+    }).filter(function (l) { return l; });
+    if (!lines.length) lines = [title ? title : "대화 내용 없음"];
+    return lines.map(function (l) { return "<span>" + esc(l) + "</span>"; }).join("");
+  }
+
+  /* 렌더 채팅 한 건 → 종류별로 가른다. 대시보드 카드의 renderChatTurnHTML 과 같은 규칙이다. */
   function agentChatTurnHTML(item) {
+    if (agentChatKind(item) === "chat") return agentChatChatTurnHTML(item);
+    return agentChatDealTurnHTML(item);
+  }
+
+  /* 진짜 검증 한 건 → 피클 후보 말풍선(왼쪽) + 뮤즈 검증 말풍선(왼쪽).
+     판정이 아직 없으면 뮤즈 자리에는 대기 문구만 둔다. */
+  function agentChatDealTurnHTML(item) {
     var result = (item && item.result) || {};
     var verdict = String(result.verdict || "").toLowerCase();
     var when = agentChatTime(item.created_at);
@@ -122,11 +231,11 @@
     if (agentChatPct(item.reported_discount)) reported.push("신고 할인율 " + agentChatPct(item.reported_discount));
     var html = '<section class="gc-turn render-chat-turn">';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🥒</span><div class="gc-agent-content">' +
-      '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스 <span>' + esc(when || "시간 없음") + '</span></span>' +
+      '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스</span>' +
       '<div class="gc-agent-bubble"><strong>' + esc(item.title || "제목 없음") + '</strong>' +
       (reported.length ? '<span>' + esc(reported.join(" · ")) + '</span>' : "") +
       (url ? '<span><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
-      '</div></div></div>';
+      '</div></div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div>';
     if (verdict === "pass" || verdict === "fail") {
       var ok = verdict === "pass";
       var bits = [];
@@ -135,11 +244,13 @@
       var reasonText = String(result.reason || "").replace(/\s+/g, " ").trim();
       var reason = oneLine(reasonText, 140);
       if (reasonText.length > 140) reason += "…";
-      html += '<div class="gc-user-row"><div class="gc-user-bubble">' +
+      html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🤖</span><div class="gc-agent-content">' +
+        '<span class="gc-agent-name" style="color:#a78bfa">메타 뮤즈</span>' +
+        '<div class="gc-agent-bubble">' +
         '<strong>' + (ok ? "✅ 검증 통과" : "❌ 검증 실패") + '</strong>' +
         (bits.length ? '<span>' + esc(bits.join(" · ")) + '</span>' : "") +
         (reason ? '<span>' + esc(reason) + '</span>' : "") +
-        '</div><span class="gc-time">메타 뮤즈 · ' + esc(agentChatTime(result.received_at) || when || "시간 없음") + '</span></div>';
+        '</div></div><span class="gc-time">' + esc(agentChatTime(result.received_at) || when || "시간 없음") + '</span></div>';
       html += '<div class="render-chat-read">' + (item.applied ? "✓ 피클이 읽음" : "⏳ 피클 확인 대기") + '</div>';
     } else {
       html += '<div class="render-chat-wait">⏳ 메타 뮤즈 검증 대기 중</div>';
@@ -147,17 +258,71 @@
     return html + '</section>';
   }
 
+  /* 일반 대화 한 건 → pass/fail 뱃지 없이 평범한 대화 말풍선 하나.
+     "fail" 이라는 말은 본문에서도 지워졌으므로 화면에 보이지 않는다. */
+  function agentChatChatTurnHTML(item) {
+    var speaker = agentChatChatSpeaker(item);
+    var when = agentChatTime(item.created_at);
+    var avatar = speaker === "pickle" ? "🥒" : "🤖";
+    var name = speaker === "pickle" ? "피클 · 본폰 자비스" : "메타 뮤즈";
+    var color = speaker === "pickle" ? "#7fd4ff" : "#a78bfa";
+    return '<section class="gc-turn render-chat-turn render-chat-chat">' +
+      '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + avatar + '</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:' + color + '">' + name + '</span>' +
+      '<div class="gc-agent-bubble">' + agentChatChatBody(item) + '</div>' +
+      '</div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div></section>';
+  }
+
+  /* 탭에서 보낸 내 메시지 한 건 → 오른쪽 노란 말풍선 + 뮤즈 답(왼쪽).
+     답이 아직 없으면 확인 중 문구만 둔다. */
+  function agentChatLocalTurnHTML(m) {
+    var when = agentChatKstTime(m.at);
+    var html = '<section class="gc-turn render-chat-turn render-chat-mine">';
+    html += '<div class="gc-user-row"><span class="gc-time">' + esc(when || "시간 없음") + '</span><div class="gc-user-bubble">' + esc(m.message) + '</div></div>';
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🤖</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:#a78bfa">메타 뮤즈</span>';
+    if (m.reply) {
+      var flat = String(m.reply).replace(/\s+/g, " ").trim();
+      if (flat.length > 600) flat = flat.slice(0, 600) + "…";
+      html += '<div class="gc-agent-bubble">' + esc(flat) + '</div>';
+    } else if (m.status === "done") {
+      html += '<div class="gc-agent-bubble gc-wait">답변이 도착했는데 본문이 비어 있어요.</div>';
+    } else {
+      html += '<div class="gc-agent-bubble gc-wait">메타 뮤즈가 확인 중이에요…</div>';
+    }
+    var rwhen = m.replied_at ? agentChatTime(m.replied_at) : "";
+    return html + '</div><span class="gc-time">' + esc(rwhen || when || "시간 없음") + '</span></div></section>';
+  }
+
+  /* feed 대화 + 탭에서 보낸 내 메시지 — 시간 순으로 합치고 날짜가 바뀌면 구분선을 넣는다. */
   function agentChatListHTML(items) {
     var rows = (items || []).filter(function (it) { return it && String(it.title || "").trim(); });
     if (rows.length > AGENT_CHAT_MAX) rows = rows.slice(-AGENT_CHAT_MAX);
-    return rows.map(agentChatTurnHTML).join("");
+    var turns = rows.map(function (it) {
+      return { ts: Date.parse(it.created_at || "") || 0, day: agentChatDayKeyIso(it.created_at), html: agentChatTurnHTML(it) };
+    });
+    agentChatMsgs.forEach(function (m) {
+      if (!m || typeof m.message !== "string") return;
+      turns.push({ ts: Number(m.at) || 0, day: agentChatDayKeyMs(m.at), html: agentChatLocalTurnHTML(m) });
+    });
+    turns.sort(function (a, b) { return a.ts - b.ts; });
+    var out = "";
+    var lastDay = "";
+    turns.forEach(function (t) {
+      if (t.day && t.day !== lastDay) {
+        out += '<div class="render-chat-date">' + esc(agentChatDateLabel(t.day)) + '</div>';
+        lastDay = t.day;
+      }
+      out += t.html;
+    });
+    return out;
   }
 
   function agentChatHTML() {
     if (!agentChat.loaded && !agentChat.error) return emptyStateHTML("dash-empty", "에이전트채팅방을 불러오는 중…");
     if (!agentChat.loaded && agentChat.error) return emptyStateHTML("dash-empty", "에이전트채팅방을 불러오지 못했어요 · " + agentChatFailReason(agentChat.error));
     var stale = agentChat.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 대화입니다") : "";
-    if (!agentChat.items.length) return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓입니다");
+    if (!agentChat.items.length && !agentChatMsgs.length) return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓이고, 아래에서 직접 물어볼 수도 있어요");
     return stale + agentChatListHTML(agentChat.items);
   }
 
@@ -169,8 +334,8 @@
     if (tag) tag.textContent = agentChat.items.length ? "검증완료 " + done + "건 / 전체 " + agentChat.items.length + "건 · 최대 100건" : "—";
     var note = document.getElementById("agent-chat-note");
     if (note) note.textContent = agentChat.error && agentChat.loaded
-      ? "갱신 실패 · 마지막 대화입니다 · 렌더 릴레이 읽기 전용 — 여기서 보낼 수 없습니다"
-      : "피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 읽기 전용 — 여기서 보낼 수 없습니다";
+      ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 물어볼 수 있어요"
+      : "피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 아래에서 직접 물어볼 수 있어요";
   }
 
   /* app.js 의 loadBrainCfg 와 같은 허용 규칙 — 저장된 API 주소가 운영 서버와
@@ -219,6 +384,116 @@
       .catch(function (err) { clearTimeout(timer); done(null, (err && err.status) || 0); });
   }
 
+  /* 보내기(send)·확인(ack) — 읽기와 같은 인증(세션 토큰만 Bearer)이다.
+     서버는 send·replies·ack 에 세션 또는 키를 받는다. 브라우저 코드에 키를 넣지 않는다. */
+  function agentChatPost(path, body, done) {
+    var token = "";
+    try { token = sessionStorage.getItem(AGENT_CHAT_SESSION_KEY) || ""; } catch (e) {}
+    if (!token) { done(null, 401); return; }
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, AGENT_CHAT_TIMEOUT_MS);
+    fetch(agentChatApiUrl() + path, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+      cache: "no-store",
+      credentials: "omit",
+      signal: ctrl ? ctrl.signal : undefined
+    })
+      .then(function (r) {
+        clearTimeout(timer);
+        if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+        return r.json();
+      })
+      .then(function (j) { done(j || {}, 200); })
+      .catch(function (err) { clearTimeout(timer); done(null, (err && err.status) || 0); });
+  }
+
+  /* 탭에서 보낸 메시지 기록 — 피클 대화 탭의 muse-chat 기록과 같은 방식이다. */
+  function saveAgentChatMsgs() {
+    try { sessionStorage.setItem(AGENT_CHAT_MSG_KEY, JSON.stringify(agentChatMsgs.slice(-AGENT_CHAT_MSG_MAX))); } catch (e) {}
+  }
+
+  function loadAgentChatMsgs() {
+    agentChatMsgs = [];
+    try {
+      var raw = sessionStorage.getItem(AGENT_CHAT_MSG_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) agentChatMsgs = parsed.filter(function (m) { return m && typeof m.message === "string"; }).slice(-AGENT_CHAT_MSG_MAX);
+    } catch (e) { agentChatMsgs = []; }
+  }
+
+  function agentChatSendNote(text) {
+    var note = document.getElementById("agent-chat-send-note");
+    if (note) note.textContent = text || "";
+  }
+
+  /* 탭 입력창에서 한 마디 보내기 — 릴레이 서버의 muse-chat 큐로 간다(source "agent-chat").
+     답은 아래 pollAgentChatReplies 가 받아 온다. */
+  function sendAgentChatMessage(text) {
+    var input = document.getElementById("agent-chat-input");
+    var button = document.getElementById("agent-chat-send");
+    if (agentChatSending) return;
+    agentChatSending = true;
+    if (button) button.disabled = true;
+    agentChatPost("/api/muse-chat/send", { message: text, source: "agent-chat" }, function (j, status) {
+      agentChatSending = false;
+      if (button) button.disabled = false;
+      if (j && j.ok === true) {
+        var serverId = j.id ? String(j.id) : ("local-" + Date.now());
+        agentChatMsgs.push({ id: serverId, message: text, reply: "", status: "pending", at: Date.now() });
+        if (agentChatMsgs.length > AGENT_CHAT_MSG_MAX) agentChatMsgs = agentChatMsgs.slice(-AGENT_CHAT_MSG_MAX);
+        saveAgentChatMsgs();
+        if (input) input.value = "";
+        agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
+        paintAgentChat();
+        setTimeout(function () { pollAgentChatReplies(); }, 8000);
+        setTimeout(function () { pollAgentChatReplies(); }, 30000);
+      } else {
+        agentChatSendNote(status === 401 || status === 403
+          ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
+          : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+      }
+    });
+  }
+
+  /* 답이 도착했는지 확인하고, 받은 답은 ack 로 지운다.
+     replies 에는 다른 방(source "office")의 답도 섞여 올 수 있는데, 내 기록에 없는
+     id 는 건드리지 않고(ack 도 하지 않고) 그냥 둔다. */
+  function pollAgentChatReplies() {
+    if (agentChatPollingReplies) return;
+    var hasPending = false;
+    for (var i = 0; i < agentChatMsgs.length; i++) { if (agentChatMsgs[i].status !== "done") { hasPending = true; break; } }
+    if (!hasPending) return;
+    agentChatPollingReplies = true;
+    agentChatFetch("/api/muse-chat/replies", function (j, status) {
+      agentChatPollingReplies = false;
+      if (!j || !Array.isArray(j.items)) return;
+      var gotReply = false;
+      j.items.forEach(function (it) {
+        if (!it || it.id == null) return;
+        for (var k = 0; k < agentChatMsgs.length; k++) {
+          if (String(agentChatMsgs[k].id) !== String(it.id)) continue;
+          agentChatMsgs[k].reply = it.reply != null ? String(it.reply) : "";
+          agentChatMsgs[k].status = "done";
+          agentChatMsgs[k].replied_at = it.replied_at || new Date().toISOString();
+          gotReply = true;
+          /* 답을 받은 항목은 ack 로 지운다 — 실패해도 무시하고 다음 폴링에서 다시 시도한다 */
+          (function (id) {
+            agentChatPost("/api/muse-chat/ack", { id: id }, function () {});
+          })(it.id);
+          break;
+        }
+      });
+      if (gotReply) {
+        saveAgentChatMsgs();
+        agentChatSendNote("");
+        paintAgentChat();
+      }
+    });
+  }
+
   function loadAgentChat(force) {
     if (agentChat.loading) return;
     if (!force && agentChat.at && Date.now() - agentChat.at < AGENT_CHAT_POLL_MS) return;
@@ -248,6 +523,7 @@
       if (document.hidden) return;
       if (!agentChatViewOpen()) { stopAgentChatPolling(); return; }
       loadAgentChat(true);
+      pollAgentChatReplies();
     }, AGENT_CHAT_POLL_MS);
   }
 
@@ -258,6 +534,7 @@
   function openAgentChatTab() {
     paintAgentChat();
     loadAgentChat(false);
+    pollAgentChatReplies();
     startAgentChatPolling();
   }
 
@@ -271,6 +548,7 @@
   }
 
   function initAgentChat() {
+    loadAgentChatMsgs();
     var navBtn = document.querySelector('.office-nav [data-screen="agentchat"]');
     if (navBtn) {
       navBtn.addEventListener("click", function () {
@@ -297,6 +575,18 @@
         agentChat.error = "";
         loadAgentChat(true);
         setTimeout(function () { refresh.disabled = false; refresh.textContent = idle; }, 400);
+      });
+    }
+    var form = document.getElementById("agent-chat-form");
+    if (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var input = document.getElementById("agent-chat-input");
+        if (!input) return;
+        var text = String(input.value || "").trim();
+        if (!text) return;
+        if (text.length > AGENT_CHAT_MAX_MESSAGE) text = text.slice(0, AGENT_CHAT_MAX_MESSAGE);
+        sendAgentChatMessage(text);
       });
     }
     /* 탭 전환은 data-view 로 본다 — app.js 의 showScreen 이 어느 경로로 화면을

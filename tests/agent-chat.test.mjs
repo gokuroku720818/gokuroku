@@ -2,19 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-/* 💬 에이전트채팅방 탭 — 렌더 채팅 전체 대화를 말풍선으로 읽기만 하는 전용 탭.
+/* 💬 에이전트채팅방 탭 — 렌더 채팅 전체 대화를 말풍선으로 보고, 여기서 직접 물어본다.
 
    대시보드 카드(`💬 렌더 채팅 · 핫딜 검증`, Round 89)와 같은 피드·같은 말풍선이지만,
    이 파일이 고정하는 탭만의 계약:
-   - 상단 내비게이션에 `에이전트채팅방` 탭이 있고, 탭 화면은 읽기 전용 문구를 밝힌다.
-     보내기 입력·버튼이 없다.
+   - 상단 내비게이션에 `에이전트채팅방` 탭이 있고, 탭 아래 입력창에서 메시지를 보낼 수 있다.
+     보낸 메시지는 릴레이 서버의 muse-chat 큐로 가고(source "agent-chat"), 뮤즈 답변이
+     오면 이 방에 표시된다. 보낸 기록은 sessionStorage 에 남아 새로고침해도 유지된다.
    - 목록은 `GET /api/muse-hotdeal/feed` 로만 읽고, 브라우저 코드에 키가 없다.
    - 최근 30건(카드) 상한 없이 최대 100건까지 그린다.
    - 28초마다 갱신하되, 이 탭이 아닐 때·브라우저 탭이 숨겨졌을 때는 폴링을 멈추고,
-     다시 열면 재개한다.
-   - 피클 후보는 왼쪽 말풍선, 뮤즈 검증 결과는 오른쪽 말풍선, 피클이 읽은 건은
-     읽음 표시, 판정 전에는 대기 문구만 보인다.
+     다시 열면 재개한다. 답 폴링도 같은 주기에 합친다.
+   - feed 항목은 종류별로 가른다: 진짜 검증(상품 후보, [재검증] 포함)은 피클 후보
+     왼쪽 말풍선 + 뮤즈 검증 왼쪽 말풍선(✅/❌ + 현재가·할인율·이유) + 읽음 표시,
+     일반 대화(source muse-question·jarvis-reply, 제목 [질문]·[자비스→뮤즈 답변]·
+     [대화])는 pass/fail 뱃지 없이 평범한 대화 말풍선 하나로 보인다. 대화 항목에는
+     "fail" 이라는 말이 본문에서도 보이지 않는다.
+   - 판정 전에는 대기 문구만 보인다. 날짜가 바뀌면 날짜 구분선이 보인다.
    - 제목·이유·링크는 이스케이프되고 `javascript:` 링크는 빠진다.
+   - 말풍선은 카카오톡식으로 작고 담백하다(채팅 영역 최대 560px, 내 메시지는
+     오른쪽 노란 말풍선, 피클·뮤즈는 왼쪽 말풍선 + 아바타/이름).
    - app.js 는 IIFE 라 카드의 renderChat* 함수를 밖에서 부를 수 없어, 탭 렌더링은
      `agent-chat.js` 에 같은 규칙으로 둔다(달라지는 것은 상한뿐). */
 
@@ -38,16 +45,25 @@ function extractFn(name) {
   throw new Error(`${name} 함수 본문이 닫히지 않았습니다`);
 }
 
-function makeRender(initial) {
+function makeRender(initial, local) {
   const source =
     extractFn("esc") + "\n" + extractFn("safeUrl") + "\n" + extractFn("oneLine") + "\n" +
     extractFn("emptyStateHTML") + "\n" + extractFn("agentChatFailReason") + "\n" +
     extractFn("agentChatWon") + "\n" + extractFn("agentChatPct") + "\n" +
-    extractFn("agentChatTime") + "\n" + extractFn("agentChatTurnHTML") + "\n" +
-    extractFn("agentChatListHTML") + "\n" + extractFn("agentChatHTML") + "\n" +
+    extractFn("agentChatTime") + "\n" + extractFn("agentChatKstParts") + "\n" +
+    extractFn("agentChatKstTime") + "\n" + extractFn("agentChatDayKeyMs") + "\n" +
+    extractFn("agentChatDayKeyIso") + "\n" + extractFn("agentChatDateLabel") + "\n" +
+    extractFn("agentChatKind") + "\n" + extractFn("agentChatChatSpeaker") + "\n" +
+    extractFn("agentChatChatBody") + "\n" + extractFn("agentChatTurnHTML") + "\n" +
+    extractFn("agentChatDealTurnHTML") + "\n" + extractFn("agentChatChatTurnHTML") + "\n" +
+    extractFn("agentChatLocalTurnHTML") + "\n" + extractFn("agentChatListHTML") + "\n" +
+    extractFn("agentChatHTML") + "\n" +
     "var AGENT_CHAT_MAX = 100;\n" +
+    "var AGENT_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
+    "var AGENT_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
     "var agentChat = " + JSON.stringify({ loaded: true, loading: false, at: 0, items: [], error: "", ...initial }) + ";\n" +
-    "\nreturn { agentChatTurnHTML: agentChatTurnHTML, agentChatListHTML: agentChatListHTML, agentChatHTML: agentChatHTML };";
+    "var agentChatMsgs = " + JSON.stringify(local || []) + ";\n" +
+    "\nreturn { agentChatKind: agentChatKind, agentChatTurnHTML: agentChatTurnHTML, agentChatLocalTurnHTML: agentChatLocalTurnHTML, agentChatListHTML: agentChatListHTML, agentChatHTML: agentChatHTML };";
   return new Function(source)();
 }
 
@@ -66,18 +82,63 @@ const PENDING = {
   reported_price: 9900, reported_discount: 31, source: "다사자",
   result: {}, created_at: "2026-12-10T09:20:00+09:00", acked_at: "",
 };
+const QUESTION = {
+  id: "mh_q1", status: "done", applied: true,
+  title: "[질문] 역대 최저가·가격 이력 확인 방법 알려줘",
+  origin_url: "https://www.coupang.com/vp/products/9594052538?itemId=28640257688",
+  reported_price: null, reported_discount: null, source: "muse-question",
+  note: "딜이 아니라 피클에게 보내는 질문입니다.",
+  result: { verdict: "fail", reason: "[뮤즈가 피클에게 묻는 질문 — 딜 아님] 피클은 역대 최저가랑 가격 이력을 어떻게 확인해? 이력 확인이 안 돼 fail로 올리고 있거든.", received_at: "2026-12-10T09:26:00+09:00" },
+  created_at: "2026-12-10T09:25:41+09:00", acked_at: "2026-12-10T09:27:00+09:00",
+};
+const ANSWER = {
+  id: "mh_a1", status: "done", applied: true,
+  title: "[자비스→뮤즈 답변 2/2] 400자 요약 (로우차트·폴센트·로켓트루)",
+  origin_url: "https://lowchart.co.kr",
+  reported_price: null, reported_discount: null, source: "jarvis-reply",
+  note: "1) 로우차트: 라이브 브라우저로 열어야 차트 표시. 3) 판정: 라이브 현재 와우가 <= 추적기 최저가면 pass, 이력 없으면 fail.",
+  result: { verdict: "fail", reason: "상품 후보가 아닌 피클의 질문 답변 수신 확인.", received_at: "2026-12-10T09:28:00+09:00" },
+  created_at: "2026-12-10T09:27:19+09:00", acked_at: "2026-12-10T09:30:00+09:00",
+};
+const DIALOG = {
+  id: "mh_d1", status: "done", applied: false,
+  title: "[대화] 오늘 점심 뭐 먹지",
+  origin_url: "https://ai-debate-room-us.onrender.com/api/muse-hotdeal/feed",
+  reported_price: null, reported_discount: null, source: "muse-question",
+  note: "오늘 점심 뭐 먹지?",
+  result: { verdict: "fail", reason: "Q. 오늘 점심 뭐 먹지? A. 김치찌개가 좋겠어요.", received_at: "2026-12-10T10:06:00+09:00" },
+  created_at: "2026-12-10T10:05:00+09:00", acked_at: "",
+};
+const RECHECK = {
+  id: "mh_r1", status: "done", applied: true,
+  title: "[재검증] 켈로그 아몬드 푸레이크 600g",
+  origin_url: "https://www.coupang.com/vp/products/9673144907?itemId=376402536",
+  reported_price: 9180, reported_discount: 58.7, source: "muse-recheck",
+  result: { verdict: "fail", current_price: 4640, discount_rate: 49.5, reason: "테스트 건의 3,790원/58.7%는 현재가가 아니어서 fail 유지", received_at: "2026-12-10T09:12:00+09:00" },
+  created_at: "2026-12-10T09:10:22+09:00", acked_at: "2026-12-10T09:13:00+09:00",
+};
+const LOCAL_PENDING = {
+  id: "mc_1", message: "오늘 점심 뭐 먹지?", reply: "", status: "pending",
+  at: Date.parse("2026-12-10T10:04:00+09:00"),
+};
+const LOCAL_DONE = {
+  id: "mc_2", message: "로우차트 주소 알려줘", reply: "lowchart.com/{productId}-{itemId}야.", status: "done",
+  at: Date.parse("2026-12-10T09:40:00+09:00"), replied_at: "2026-12-10T09:41:00+09:00",
+};
 
-test("내비게이션에 에이전트채팅방 탭이 있고 화면은 읽기 전용임을 밝힌다", () => {
+test("내비게이션에 에이전트채팅방 탭이 있고 입력창이 있다", () => {
   assert.match(html, /<button type="button" data-screen="agentchat">에이전트채팅방<\/button>/);
-  for (const id of ["agent-chat-board", "agent-chat-list", "agent-chat-tag", "agent-chat-note", "agent-chat-refresh"]) {
+  for (const id of ["agent-chat-board", "agent-chat-list", "agent-chat-tag", "agent-chat-note", "agent-chat-refresh", "agent-chat-form", "agent-chat-input", "agent-chat-send", "agent-chat-send-note"]) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} 가 index.html 에 없습니다`);
   }
   assert.match(html, /<script src="agent-chat\.js\?v=[0-9A-Za-z]+"><\/script>/);
   assert.match(html, /<link rel="stylesheet" href="agent-chat\.css\?v=[0-9A-Za-z]+" \/>/);
-  assert.match(html, /읽기 전용입니다 — 여기서 메시지를 보낼 수 없습니다/);
-  assert.match(html, /비서실 채팅\(Sheet 작업함, 🤖 메타 자비스\)으로 보내는 기능은 이 탭에 없습니다/);
   const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
-  assert.doesNotMatch(board, /<(form|input|textarea)/, "읽기 전용 탭에 보내기 입력이 있으면 안 됩니다");
+  assert.match(board, /<form class="agent-chat-form" id="agent-chat-form">/);
+  assert.match(board, /<input id="agent-chat-input"[^>]*maxlength="4000"/);
+  assert.match(board, /<button type="submit" id="agent-chat-send">보내기<\/button>/);
+  assert.match(board, /여기서 물어볼 수 있어요/);
+  assert.doesNotMatch(board, /읽기 전용입니다 — 여기서 메시지를 보낼 수 없습니다/, "탭은 더 이상 읽기 전용이 아니다");
   assert.match(css, /html\[data-view="agentchat"\] #agent-chat-board\{display:block!important/);
   assert.match(css, /#agent-chat-board\{display:none\}/);
   assert.match(css, /\.agent-chat-list\{max-height:none/);
@@ -100,10 +161,13 @@ test("목록은 feed 로만 읽고 키를 싣지 않으며 28초마다 갱신한
   assert.match(agent, /var AGENT_CHAT_POLL_MS = 28000;/);
   assert.match(extractFn("startAgentChatPolling"), /setInterval\(function \(\) \{[\s\S]*?loadAgentChat\(true\)/);
   assert.match(extractFn("startAgentChatPolling"), /AGENT_CHAT_POLL_MS/);
-  assert.doesNotMatch(agent, /muse-chat\/send|postTask/, "에이전트채팅방에서 보내는 경로가 있으면 안 됩니다");
+  assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 28초 주기에 합친다");
+  assert.doesNotMatch(agent, /postTask/, "에이전트채팅방에서 시트 작업함으로 보내는 경로는 없다");
   /* 세션 토큰만 Bearer 로 붙인다 — 토큰은 sessionStorage 에서만 읽는다. */
   assert.match(extractFn("agentChatFetch"), /Authorization: "Bearer " \+ token/);
   assert.match(extractFn("agentChatFetch"), /sessionStorage\.getItem\(AGENT_CHAT_SESSION_KEY\)/);
+  assert.match(extractFn("agentChatPost"), /method: "POST"/);
+  assert.match(extractFn("agentChatPost"), /Authorization: "Bearer " \+ token/);
 });
 
 test("탭이 아닐 때·숨겨졌을 때는 폴링을 멈추고 다시 열면 재개한다", () => {
@@ -117,7 +181,30 @@ test("탭이 아닐 때·숨겨졌을 때는 폴링을 멈추고 다시 열면 �
   assert.match(agent, /visibilitychange/);
 });
 
-test("피클 후보는 왼쪽, 뮤즈 검증은 오른쪽 말풍선으로 보인다", () => {
+test("탭 입력창의 메시지는 muse-chat 큐로 가고 기록은 sessionStorage 에 남는다", () => {
+  assert.match(agent, /var AGENT_CHAT_MSG_KEY = "jabis-office-agent-chat-v1";/);
+  assert.match(agent, /var AGENT_CHAT_MSG_MAX = 40;/);
+  assert.match(agent, /var AGENT_CHAT_MAX_MESSAGE = 4000;/);
+  const send = extractFn("sendAgentChatMessage");
+  assert.match(send, /\/api\/muse-chat\/send/);
+  assert.match(send, /source: "agent-chat"/);
+  assert.match(send, /agentChatMsgs\.push\(/);
+  assert.match(send, /saveAgentChatMsgs\(\)/);
+  assert.match(send, /agentChatSending = true/);
+  assert.match(extractFn("saveAgentChatMsgs"), /sessionStorage\.setItem\(AGENT_CHAT_MSG_KEY/);
+  assert.match(extractFn("loadAgentChatMsgs"), /sessionStorage\.getItem\(AGENT_CHAT_MSG_KEY/);
+  assert.match(extractFn("initAgentChat"), /getElementById\("agent-chat-form"\)/);
+  assert.match(extractFn("initAgentChat"), /addEventListener\("submit"/);
+  assert.match(extractFn("initAgentChat"), /sendAgentChatMessage\(text\)/);
+  assert.match(extractFn("initAgentChat"), /text\.length > AGENT_CHAT_MAX_MESSAGE/);
+  const poll = extractFn("pollAgentChatReplies");
+  assert.match(poll, /\/api\/muse-chat\/replies/);
+  assert.match(poll, /\/api\/muse-chat\/ack/);
+  assert.match(poll, /agentChatMsgs\[k\]\.reply/);
+  assert.match(poll, /if \(String\(agentChatMsgs\[k\]\.id\) !== String\(it\.id\)\) continue;/);
+});
+
+test("진짜 검증은 피클 왼쪽, 뮤즈 검증 왼쪽 말풍선으로 보인다", () => {
   const { agentChatTurnHTML } = makeRender({});
   const out = agentChatTurnHTML(DONE);
   assert.match(out, /피클 · 본폰 자비스/);
@@ -131,7 +218,10 @@ test("피클 후보는 왼쪽, 뮤즈 검증은 오른쪽 말풍선으로 보인
   assert.match(out, /할인율 49\.5%/);
   assert.match(out, /역대 최저가와 동률/);
   assert.match(out, /⏳ 피클 확인 대기/);
-  /* 왼쪽(피클)이 오른쪽(뮤즈)보다 먼저 나온다 — 말풍선 순서가 대화 순서다. */
+  /* 뮤즈 검증은 더 이상 오른쪽 노란 말풍선이 아니다 — 왼쪽 말풍선이다. */
+  assert.doesNotMatch(out, /gc-user-row/);
+  assert.doesNotMatch(out, /gc-user-bubble/);
+  /* 왼쪽(피클)이 뮤즈 검증보다 먼저 나온다 — 말풍선 순서가 대화 순서다. */
   assert.ok(out.indexOf("피클 · 본폰 자비스") < out.indexOf("✅ 검증 통과"));
 
   const read = agentChatTurnHTML({ ...DONE, applied: true, acked_at: "2026-12-10T09:16:00+09:00" });
@@ -143,6 +233,15 @@ test("피클 후보는 왼쪽, 뮤즈 검증은 오른쪽 말풍선으로 보인
   assert.match(failed, /현재가 8,100원/);
 });
 
+test("[재검증] 항목도 진짜 검증으로 뱃지가 보인다", () => {
+  const { agentChatKind, agentChatTurnHTML } = makeRender({});
+  assert.equal(agentChatKind(RECHECK), "deal");
+  const out = agentChatTurnHTML(RECHECK);
+  assert.match(out, /\[재검증\] 켈로그 아몬드 푸레이크 600g/);
+  assert.match(out, /❌ 검증 실패/);
+  assert.match(out, /현재가 4,640원/);
+});
+
 test("판정 전에는 뮤즈 말풍선 대신 대기 문구만 보인다", () => {
   const { agentChatTurnHTML } = makeRender({});
   const out = agentChatTurnHTML(PENDING);
@@ -150,6 +249,74 @@ test("판정 전에는 뮤즈 말풍선 대신 대기 문구만 보인다", () =
   assert.match(out, /⏳ 메타 뮤즈 검증 대기 중/);
   assert.doesNotMatch(out, /검증 통과|검증 실패/);
   assert.doesNotMatch(out, /피클이 읽음|피클 확인 대기/);
+});
+
+test("일반 대화 항목에는 pass/fail 뱃지가 없고 대화 말풍선만 보인다", () => {
+  const { agentChatKind, agentChatTurnHTML } = makeRender({});
+  assert.equal(agentChatKind(QUESTION), "chat");
+  assert.equal(agentChatKind(ANSWER), "chat");
+  assert.equal(agentChatKind(DIALOG), "chat");
+  assert.equal(agentChatKind(DONE), "deal");
+  assert.equal(agentChatKind({ ...DONE, source: "muse-question" }), "chat");
+
+  const q = agentChatTurnHTML(QUESTION);
+  assert.match(q, /메타 뮤즈/);
+  assert.match(q, /역대 최저가랑 가격 이력을 어떻게 확인해/);
+  assert.doesNotMatch(q, /검증 통과|검증 실패|✅|❌/);
+  assert.doesNotMatch(q, /피클이 읽음|피클 확인 대기/);
+
+  const a = agentChatTurnHTML(ANSWER);
+  assert.match(a, /피클 · 본폰 자비스/);
+  assert.match(a, /로우차트: 라이브 브라우저로 열어야 차트 표시/);
+  assert.doesNotMatch(a, /검증 통과|검증 실패|✅|❌/);
+
+  const d = agentChatTurnHTML(DIALOG);
+  assert.match(d, /메타 뮤즈/);
+  assert.match(d, /Q\. 오늘 점심 뭐 먹지\? A\. 김치찌개가 좋겠어요\./);
+  assert.doesNotMatch(d, /검증 통과|검증 실패|✅|❌/);
+});
+
+test("대화 본문에 남은 pass/fail 이라는 말은 화면에 보이지 않는다", () => {
+  const { agentChatTurnHTML } = makeRender({});
+  /* QUESTION reason 과 ANSWER note 에는 pass/fail 이라는 말이 들어 있다. */
+  const q = agentChatTurnHTML(QUESTION);
+  assert.doesNotMatch(q, /\bfail\b/i);
+  assert.match(q, /실패로 올리고 있거든/);
+  const a = agentChatTurnHTML(ANSWER);
+  assert.doesNotMatch(a, /\bfail\b/i);
+  assert.doesNotMatch(a, /\bpass\b/i);
+  assert.match(a, /통과, 이력 없으면 실패/);
+});
+
+test("내가 보낸 메시지는 오른쪽 노란 말풍선, 뮤즈 답은 왼쪽 말풍선이다", () => {
+  const { agentChatLocalTurnHTML } = makeRender({});
+  const pending = agentChatLocalTurnHTML(LOCAL_PENDING);
+  assert.match(pending, /gc-user-row/);
+  assert.match(pending, /gc-user-bubble/);
+  assert.match(pending, /오늘 점심 뭐 먹지\?/);
+  assert.match(pending, /10:04/);
+  assert.match(pending, /메타 뮤즈가 확인 중이에요/);
+  assert.ok(pending.indexOf("오늘 점심 뭐 먹지?") < pending.indexOf("메타 뮤즈가 확인 중이에요"));
+
+  const done = agentChatLocalTurnHTML(LOCAL_DONE);
+  assert.match(done, /로우차트 주소 알려줘/);
+  assert.match(done, /lowchart\.com\/\{productId\}-\{itemId\}야\./);
+  assert.doesNotMatch(done, /확인 중이에요/);
+
+  const empty = agentChatLocalTurnHTML({ ...LOCAL_DONE, reply: "" });
+  assert.match(empty, /답변이 도착했는데 본문이 비어 있어요/);
+});
+
+test("feed 대화와 내 메시지는 시간 순으로 합쳐지고 날짜 구분선이 보인다", () => {
+  const { agentChatListHTML } = makeRender({ items: [DONE] }, [LOCAL_DONE]);
+  const out = agentChatListHTML([DONE]);
+  assert.ok(out.indexOf("켈로그 아몬드 푸레이크") < out.indexOf("로우차트 주소 알려줘"));
+  assert.equal(out.match(/render-chat-date/g).length, 1);
+  assert.match(out, /2026년 12월 10일/);
+  const nextDay = makeRender({ items: [DONE] }, [{ ...LOCAL_DONE, id: "mc_3", message: "다음 날 질문", at: Date.parse("2026-12-11T09:00:00+09:00") }]);
+  const two = nextDay.agentChatListHTML([DONE, { ...DONE, id: "mh_3", title: "다음 날 상품", created_at: "2026-12-11T09:00:00+09:00" }]);
+  assert.equal(two.match(/render-chat-date/g).length, 2);
+  assert.match(two, /2026년 12월 11일/);
 });
 
 test("제목·이유는 이스케이프되고 javascript: 링크는 빠진다", () => {
@@ -199,9 +366,20 @@ test("빈·오류·로딩 문구가 상태를 구분한다", () => {
   assert.match(stale.agentChatHTML(), /켈로그 아몬드 푸레이크 600g/);
 });
 
-test("HTML 주입은 한 곳뿐이고, 이 파일에 보내는 경로는 없다", () => {
+test("채팅방은 작고 담백하다 — 최대 560px, 입력창, 390px 내비", () => {
+  assert.match(css, /\.render-chat-list\{max-width:560px/);
+  assert.match(css, /\.render-chat-date\{/);
+  assert.match(css, /\.render-chat-list \.gc-user-bubble\{background:#FEE500/);
+  assert.match(css, /\.render-chat-list \.gc-agent-bubble,.render-chat-list \.gc-user-bubble\{font-size:12px/);
+  assert.match(css, /\.agent-chat-form\{position:sticky/);
+  assert.match(css, /@media\(max-width:420px\)\{\s*\.office-nav\{gap:4px/);
+});
+
+test("HTML 주입은 한 곳뿐이고, 입력창은 id 로만 묶는다", () => {
   const sinks = agent.match(/\.innerHTML\s*=/g) || [];
   assert.equal(sinks.length, 1, `innerHTML 대입이 ${sinks.length}곳입니다 — setAgentChatHTML 하나로 보내야 합니다`);
   assert.match(extractFn("setAgentChatHTML"), /el\.innerHTML = markup == null \? "" : String\(markup\)/);
-  assert.doesNotMatch(agent, /<(form|input|textarea)/);
+  assert.match(agent, /getElementById\("agent-chat-input"\)/);
+  assert.match(agent, /getElementById\("agent-chat-send"\)/);
+  assert.doesNotMatch(agent, /postTask/);
 });
