@@ -117,3 +117,21 @@ test("3자 대화방 말풍선 렌더링·화자 구분·대상 배지·XSS 방�
   const full = agentRoomHTML();
   assert.match(full, /2026년 12월 10일/);
 });
+
+test("모드 전환 비동기 가드 · 429 안내 · 핫딜 진입 · 배지 CSS 명시도를 검증한다", () => {
+  const pollRepliesFn = extractFn("pollAgentChatReplies");
+  const loadChatFn = extractFn("loadAgentChat");
+  const sendRoomFn = extractFn("sendAgentRoomMessage");
+  const sendChatFn = extractFn("sendAgentChatMessage");
+  const paintRoomFn = extractFn("paintAgentRoom");
+  const initFn = extractFn("initAgentChat");
+
+  assert.match(pollRepliesFn, /agentChatMode === "hotdeal"/);
+  assert.match(loadChatFn, /agentChatMode === "hotdeal"/);
+  assert.match(sendRoomFn, /agentChatViewOpen\(\)\s*&&\s*agentChatMode === "room"/);
+  assert.match(sendRoomFn, /status === 429/);
+  assert.match(sendChatFn, /agentChatViewOpen\(\)\s*&&\s*agentChatMode === "hotdeal"/);
+  assert.match(paintRoomFn, /String\(it\.message \|\| ""\)\.trim\(\)/);
+  assert.match(initFn, /dash-render-chat-open[\s\S]*?agentChatMode = "hotdeal"/);
+  assert.match(css, /\.render-chat-turn \.gc-agent-bubble \.agent-room-to-badge/);
+});

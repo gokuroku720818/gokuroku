@@ -66,5 +66,5 @@ html[data-view="agentchat"] .backdrop{display:none!important}
 .agent-target-chip{padding:4px 10px;border:1px solid var(--line-2,var(--line));border-radius:999px;background:var(--card-2,transparent);color:var(--muted);font-family:var(--sans);font-size:11px;font-weight:700;cursor:pointer}
 .agent-target-chip.active{border-color:var(--accent);background:var(--accent-soft,rgba(59,130,246,.16));color:var(--text)}
 .render-chat-bubble-agy{background:rgba(99,102,241,.14);border:1px solid rgba(129,140,248,.32)}
-.agent-room-to-badge{display:inline-block;margin-right:5px;padding:1px 6px;border-radius:999px;background:rgba(127,127,127,.16);font-size:10px;font-weight:700;vertical-align:baseline}
+.render-chat-turn .gc-agent-bubble .agent-room-to-badge,.render-chat-turn .gc-user-bubble .agent-room-to-badge{display:inline-block;margin:0 5px 0 0;padding:1px 6px;border-radius:999px;background:rgba(127,127,127,.16);color:inherit;font-size:10px;font-weight:700;vertical-align:baseline}
 .agent-room-ref-link{display:block;margin-top:4px;font-size:10.5px;text-decoration:underline;word-break:break-all}

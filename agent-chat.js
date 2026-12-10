@@ -462,7 +462,7 @@
   function paintAgentRoom() {
     var list = document.getElementById("agent-chat-list");
     if (list) setAgentChatHTML(list, agentRoomHTML());
-    var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it); });
+    var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
     var tag = document.getElementById("agent-chat-tag");
     if (tag) tag.textContent = visible.length ? "대화 " + visible.length + "건 · 실시간" : ((agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기");
     var sub = document.getElementById("agent-chat-subtitle");
@@ -533,14 +533,20 @@
         agentRoom.loaded = true;
         agentRoom.error = "";
         if (input) input.value = "";
-        agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
-        paintAgentRoom();
-        setTimeout(function () { loadAgentRoom(true); }, 3000);
-        setTimeout(function () { loadAgentRoom(true); }, 8000);
+        if (agentChatMode === "room") {
+          agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
+          paintAgentRoom();
+        }
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 3000);
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 8000);
       } else {
-        agentChatSendNote(status === 401 || status === 403
-          ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
-          : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        if (agentChatMode === "room") {
+          agentChatSendNote(status === 401 || status === 403
+            ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
+            : status === 429
+              ? "보내지 못했어요 · 요청이 잠시 많거나 자동 대화 한도(6회)에 도달했어요"
+              : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        }
       }
     });
   }
@@ -674,14 +680,18 @@
         if (agentChatMsgs.length > AGENT_CHAT_MSG_MAX) agentChatMsgs = agentChatMsgs.slice(-AGENT_CHAT_MSG_MAX);
         saveAgentChatMsgs();
         if (input) input.value = "";
-        agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
-        paintAgentChat();
-        setTimeout(function () { pollAgentChatReplies(); }, 8000);
-        setTimeout(function () { pollAgentChatReplies(); }, 30000);
+        if (agentChatMode === "hotdeal") {
+          agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
+          paintAgentChat();
+        }
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "hotdeal") pollAgentChatReplies(); }, 8000);
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "hotdeal") pollAgentChatReplies(); }, 30000);
       } else {
-        agentChatSendNote(status === 401 || status === 403
-          ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
-          : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        if (agentChatMode === "hotdeal") {
+          agentChatSendNote(status === 401 || status === 403
+            ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
+            : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        }
       }
     });
   }
@@ -716,8 +726,10 @@
       });
       if (gotReply) {
         saveAgentChatMsgs();
-        agentChatSendNote("");
-        paintAgentChat();
+        if (agentChatMode === "hotdeal") {
+          agentChatSendNote("");
+          paintAgentChat();
+        }
       }
     });
   }
@@ -737,7 +749,7 @@
         agentChat.at = Date.now();
         agentChat.error = agentChatFailKind(status);
       }
-      paintAgentChat();
+      if (agentChatMode === "hotdeal") paintAgentChat();
     });
   }
 
@@ -798,6 +810,7 @@
     var openBtn = document.getElementById("dash-render-chat-open");
     if (openBtn) {
       openBtn.addEventListener("click", function () {
+        agentChatMode = "hotdeal";
         if (navBtn) navBtn.click();
         else { document.documentElement.dataset.view = "agentchat"; syncAgentChatView(); }
       });
