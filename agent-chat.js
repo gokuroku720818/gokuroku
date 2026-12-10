@@ -132,6 +132,7 @@
     if (value === null || value === undefined || value === "") return "";
     var n = Number(value);
     if (!isFinite(n)) return "";
+    if (n <= 0) return "";
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원";
   }
 
@@ -273,6 +274,7 @@
     var url = safeUrl(item.origin_url);
     var reported = [];
     if (agentChatWon(item.reported_price)) reported.push("신고가 " + agentChatWon(item.reported_price));
+    else if (item.reported_price !== null && item.reported_price !== undefined && item.reported_price !== "") reported.push("신고가 확인 불가");
     if (agentChatPct(item.reported_discount)) reported.push("신고 할인율 " + agentChatPct(item.reported_discount));
     var html = '<section class="gc-turn render-chat-turn">';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🥒</span><div class="gc-agent-content">' +
@@ -285,6 +287,7 @@
       var ok = verdict === "pass";
       var bits = [];
       if (agentChatWon(result.current_price)) bits.push("현재가 " + agentChatWon(result.current_price));
+      else bits.push("현재가 확인 불가");
       if (agentChatPct(result.discount_rate)) bits.push("할인율 " + agentChatPct(result.discount_rate));
       var reasonText = String(result.reason || "").replace(/\s+/g, " ").trim();
       var reason = oneLine(reasonText, 140);

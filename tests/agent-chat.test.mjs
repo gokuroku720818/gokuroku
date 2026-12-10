@@ -238,6 +238,26 @@ test("진짜 검증은 피클 왼쪽, 뮤즈 검증 왼쪽 말풍선으로 보�
   assert.match(failed, /현재가 8,100원/);
 });
 
+test("현재가 0인 fail 항목은 '현재가 확인 불가'로 보이고 '0원'이 안 보인다", () => {
+  const { agentChatTurnHTML } = makeRender({});
+  /* 옛 fail 항목에 current_price 0이 들어 있으면 화면에 '현재가 0원'이 아니라 '현재가 확인 불가'가 보인다. */
+  const zero = agentChatTurnHTML({ ...DONE, result: { verdict: "fail", current_price: 0, discount_rate: 12.3, reason: "현재가를 확인하지 못했어요", received_at: "2026-12-10T09:15:00+09:00" } });
+  assert.match(zero, /❌ 검증 실패/);
+  assert.match(zero, /현재가 확인 불가/);
+  assert.doesNotMatch(zero, /현재가 0원/);
+  assert.doesNotMatch(zero, /신고가 0원/);
+  /* 신고가 0원도 '신고가 확인 불가'가 된다. */
+  const zeroReported = agentChatTurnHTML({ ...DONE, reported_price: 0, result: { verdict: "fail", current_price: 0, discount_rate: 12.3, reason: "가격을 확인하지 못했어요", received_at: "2026-12-10T09:15:00+09:00" } });
+  assert.match(zeroReported, /신고가 확인 불가/);
+  assert.doesNotMatch(zeroReported, /현재가 0원/);
+  assert.doesNotMatch(zeroReported, /신고가 0원/);
+  /* current_price가 아예 없어도 '현재가 확인 불가', 정상이면 기존처럼 '현재가 X원'. */
+  const missing = agentChatTurnHTML({ ...DONE, result: { verdict: "fail", discount_rate: 12.3, reason: "가격 이력이 없어요", received_at: "2026-12-10T09:15:00+09:00" } });
+  assert.match(missing, /현재가 확인 불가/);
+  const ok = agentChatTurnHTML({ ...DONE, result: { ...DONE.result, verdict: "fail", current_price: 8100, discount_rate: 12.3, reason: "역대 최저가 아님" } });
+  assert.match(ok, /현재가 8,100원/);
+});
+
 test("[재검증] 항목도 진짜 검증으로 뱃지가 보인다", () => {
   const { agentChatKind, agentChatTurnHTML } = makeRender({});
   assert.equal(agentChatKind(RECHECK), "deal");

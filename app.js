@@ -1386,7 +1386,7 @@
     servant: { label: "🕵️ 서브봇", name: "서브봇", emoji: "🕵️", color: "#b8e986" },
     uwon: { label: "🩷 우현피클", name: "우현피클", emoji: "🩷", color: "#e88db7" },
     relay: { label: "🔄 릴레이", name: "릴레이", emoji: "🔄", color: "#f0c674" },
-    muse: { label: "🤖 메타 자비스", name: "메타 자비스", emoji: "🤖", color: "#a78bfa" },
+    muse: { label: "🤖 메타 뮤즈", name: "메타 뮤즈", emoji: "🤖", color: "#a78bfa" },
     news: { label: "📰 뉴스 분석", name: "뉴스 분석", emoji: "📰", color: "#8fd3c7" },
     obsidian: { label: "📚 옵시디언", name: "옵시디언", emoji: "📚", color: "#9fc4e8" }
   };
@@ -1659,7 +1659,7 @@
     tasksLoading = true;
     if (tasksReadMode === "post") readTasksViaPost(done);
     else readTasksViaQuery(done);
-    /* 🤖 메타 자비스 답장도 같은 25초 주기로 확인한다(시트 작업함 흐름과 별개). */
+    /* 🤖 메타 뮤즈 답장도 같은 25초 주기로 확인한다(시트 작업함 흐름과 별개). */
     pollMuseChatReplies();
   }
 
@@ -4933,8 +4933,8 @@
     var html = '<section class="gc-turn gc-task-turn gc-pending">';
     html += '<div class="gc-user-row"><div class="gc-user-bubble">' + esc(p.text) + '</div><span class="gc-time">' + esc(hhmm()) + " · " + esc(name) + '</span></div>';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.emoji + '</span><div class="gc-agent-content">' +
-      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : (p.target === "muse" ? "메타 자비스에게 전송 중" : "작업함 등록 중")) + '</span></span>' +
-      '<div class="gc-agent-bubble gc-wait">' + (p.target === "muse" ? (p.failed ? "메타 자비스에게 보내지 못했어요. 잠시 뒤 다시 보내 주세요." : "메타 자비스에게 보내는 중이에요…") : (p.failed ? "작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요." : "작업함에 넣는 중이에요…")) +
+      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(name) + ' <span>' + (p.failed ? "전송 실패" : (p.target === "muse" ? "메타 뮤즈에게 전송 중" : "작업함 등록 중")) + '</span></span>' +
+      '<div class="gc-agent-bubble gc-wait">' + (p.target === "muse" ? (p.failed ? "메타 뮤즈에게 보내지 못했어요. 잠시 뒤 다시 보내 주세요." : "메타 뮤즈에게 보내는 중이에요…") : (p.failed ? "작업함에 넣지 못했어요. 잠시 뒤 다시 보내 주세요." : "작업함에 넣는 중이에요…")) +
       (p.failed ? "" : '<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span>') + '</div></div></div>';
     return html + '</section>';
   }
@@ -5019,7 +5019,7 @@
 
   /* 대화 피드 — 지금 방의 작업(지시→답변)만 시간순으로 보여 준다.
      방을 바꿔도 다른 방의 기록은 섞이지 않는다. */
-  /* 메타 자비스 대화 한 건 → 지시 말풍선 + 답변 말풍선 (gcTaskTurnHTML 패턴) */
+  /* 메타 뮤즈 대화 한 건 → 지시 말풍선 + 답변 말풍선 (gcTaskTurnHTML 패턴) */
   function museChatTurnHTML(m) {
     var meta = OWNER_META.muse;
     var k = kstUtcParts(m.at || Date.now());
@@ -5034,12 +5034,12 @@
     } else if (m.status === "done") {
       html += '<div class="gc-agent-bubble gc-wait">답변이 도착했는데 본문이 비어 있어요.</div>';
     } else {
-      html += '<div class="gc-agent-bubble gc-wait">메타 자비스가 확인 중이에요…<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
+      html += '<div class="gc-agent-bubble gc-wait">메타 뮤즈가 확인 중이에요…<span class="gc-typing" aria-hidden="true"><span></span><span></span><span></span></span></div>';
     }
     return html + '</div></div></section>';
   }
 
-  /* 메타 자비스 방 피드 — 시트 작업함(roomTasks)은 보이지 않는다. 대화 비우기(gcClearedAt) 이후 기록만 보인다. */
+  /* 메타 뮤즈 방 피드 — 시트 작업함(roomTasks)은 보이지 않는다. 대화 비우기(gcClearedAt) 이후 기록만 보인다. */
   function museChatFeedHTML() {
     var rows = [];
     museChat.forEach(function (m) {
@@ -5051,8 +5051,8 @@
       rows.push({ ts: p.at, seq: 2, html: gcPendingTurnHTML(p) });
     });
     if (!rows.length) {
-      return '<div class="gc-empty"><div class="gc-empty-icon">🤖</div><strong>메타 자비스와의 대화가 비어 있습니다.</strong>' +
-        '<p>아래에 물어보면 구글 시트 작업함이 아니라 릴레이 서버의 메타 자비스 큐로 가고, 답변이 이 방에 표시됩니다. 본폰 자비스(🤖 자비스)와는 다른 대상이에요.</p></div>';
+      return '<div class="gc-empty"><div class="gc-empty-icon">🤖</div><strong>메타 뮤즈와의 대화가 비어 있습니다.</strong>' +
+        '<p>아래에 물어보면 구글 시트 작업함이 아니라 릴레이 서버의 메타 뮤즈 큐로 가고, 답변이 이 방에 표시됩니다. 본폰 자비스(🤖 자비스)와는 다른 대상이에요.</p></div>';
     }
     rows.sort(function (a, b) { return (a.ts - b.ts) || (a.seq - b.seq); });
     if (rows.length > 40) rows = rows.slice(-40);
@@ -5128,15 +5128,15 @@
     servant: "🕵️ 서브봇 · 서브폰 피클이 자료조사·탐색을 맡습니다 (5분 워커가 집어 갑니다)",
     uwon: "🩷 우현피클 · 우현피클 작업함으로 전달합니다 (자비스는 처리하지 않아요)",
     relay: "🔄 3대장 릴레이 · 1단계 우현(프롬프트) → 2단계 자비스(초안) → 3단계 서브봇(팩트체크·실전팁) → 4단계 자비스(최종)가 바통을 이어받습니다",
-    muse: "🤖 메타 자비스 · 메타 Muse에게 직접 물어보고 답을 이 대화로 가져옵니다",
+    muse: "🤖 메타 뮤즈 · 메타 Muse에게 직접 물어보고 답을 이 대화로 가져옵니다",
   };
-  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"], ["muse", "🤖 메타 자비스"]];
+  var GC_TARGETS = [["jarvis", "🤖 자비스"], ["servant", "🕵️ 서브봇"], ["uwon", "🩷 우현피클"], ["relay", "🔄 3대장 릴레이"], ["muse", "🤖 메타 뮤즈"]];
   var GC_PLACEHOLDER = {
     jarvis: "🤖 자비스에게 질문하거나 업무를 맡겨 주세요.",
     servant: "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요.",
     uwon: "🩷 우현피클에게 맡길 일을 적어 주세요.",
     relay: "🔄 3대장에게 맡길 일을 적어 주세요. 우현피클→자비스→서브봇→자비스 순서로 이어받습니다.",
-    muse: "🤖 메타 자비스에게 물어보세요.",
+    muse: "🤖 메타 뮤즈에게 물어보세요.",
   };
   function gcPlaceholder(kind) { return GC_PLACEHOLDER[kind] || GC_PLACEHOLDER.jarvis; }
   var GC_CHIPS = ["오늘 일정 정리해줘", "증시 브리핑 확인해줘", "블로그 조회수 알려줘", "광주 날씨 알려줘", "내일 할 일 정리해줘"];
@@ -5887,7 +5887,7 @@
     gcPaint();
     var feedBox = document.getElementById("gc-feed");
     if (feedBox) feedBox.scrollTop = feedBox.scrollHeight;
-    /* 🤖 메타 자비스는 시트 작업함(postTask)으로 가지 않고 릴레이 서버의 muse-chat 큐로 간다 */
+    /* 🤖 메타 뮤즈는 시트 작업함(postTask)으로 가지 않고 릴레이 서버의 muse-chat 큐로 간다 */
     if (kind === "muse") {
       sendMuseChat(text, item);
       return;
@@ -5911,7 +5911,7 @@
   }
 
 
-  /* ── 🤖 메타 자비스 채팅 (릴레이 서버 /api/muse-chat 큐) ─────────────
+  /* ── 🤖 메타 뮤즈 채팅 (릴레이 서버 /api/muse-chat 큐) ─────────────
      본폰 자비스(🤖 자비스)와는 다른 대상이다. 구글 시트 작업함으로 가지 않고
      릴레이 서버의 muse-chat 큐로 가며, 메타 Muse가 답하면 같은 피클 대화
      피드에 표시된다. 대화 기록은 이 탭의 sessionStorage에만 둔다(최대 40건).
@@ -5937,7 +5937,7 @@
   function museChatApiUrl() {
     return String(loadBrainCfg().apiUrl || DEFAULT_BRAIN_API).replace(/\/+$/, "");
   }
-  /* 메타 자비스에게 한 마디 보내기 — 시트 작업함(postTask)을 타지 않는다 */
+  /* 메타 뮤즈에게 한 마디 보내기 — 시트 작업함(postTask)을 타지 않는다 */
   function sendMuseChat(text, item) {
     fetchWithTimeout(museChatApiUrl() + "/api/muse-chat/send", {
       method: "POST",
@@ -5952,16 +5952,16 @@
       if (museChat.length > MUSE_CHAT_MAX) museChat = museChat.slice(-MUSE_CHAT_MAX);
       saveMuseChat();
       pendingChat = pendingChat.filter(function (p) { return p !== item; });
-      addLive("메타 자비스에게 보냄 · 답변이 오면 이 대화에 표시됩니다", "task");
-      pushToast("메타 자비스에게 보냈어요 · 답변이 오면 이 대화에 표시됩니다");
+      addLive("메타 뮤즈에게 보냄 · 답변이 오면 이 대화에 표시됩니다", "task");
+      pushToast("메타 뮤즈에게 보냈어요 · 답변이 오면 이 대화에 표시됩니다");
       gcPaint();
       loadTasks();
       setTimeout(function () { loadTasks(); }, 4000);
       setTimeout(function () { loadTasks(); }, 15000);
     }).catch(function () {
       item.failed = true;
-      addLive("메타 자비스 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
-      pushToast("메타 자비스에게 보내지 못했어요 · 연결을 확인해 주세요", "muse-chat-send-fail");
+      addLive("메타 뮤즈 전송 실패 · 잠시 뒤 다시 시도합니다", "warn");
+      pushToast("메타 뮤즈에게 보내지 못했어요 · 연결을 확인해 주세요", "muse-chat-send-fail");
       gcPaint();
     });
   }
@@ -6357,7 +6357,7 @@
     servant: "🕵️ 서브봇이 조사·탐색을 맡아요 (5분 워커)",
     uwon: "🩷 우현피클 작업함으로 보내요 (자비스는 처리하지 않아요)",
     relay: "🔄 우현→자비스→서브봇→자비스 4단계로 이어받아요",
-    muse: "🤖 메타 자비스에게 직접 물어봐요 · 릴레이 서버 큐로 갑니다"
+    muse: "🤖 메타 뮤즈에게 직접 물어봐요 · 릴레이 서버 큐로 갑니다"
   };
 
   function paintOwnerUI() {
@@ -6374,7 +6374,7 @@
       input.placeholder = taskOwner === "uwon" ? "🩷 우현피클에게 맡길 일을 적어 주세요."
         : taskOwner === "servant" ? "🕵️ 서브봇에게 조사·탐색할 일을 적어 주세요."
         : taskOwner === "relay" ? "🔄 3대장에게 맡길 일을 적어 주세요."
-        : taskOwner === "muse" ? "🤖 메타 자비스에게 물어보세요."
+        : taskOwner === "muse" ? "🤖 메타 뮤즈에게 물어보세요."
         : "피클에게 질문하거나 업무를 맡겨 주세요.";
     }
   }
@@ -7670,7 +7670,7 @@
      저기는 오공·우현 응모 현황만 보인다. 브라우저 코드에 키를 넣지 않는다 —
      `fetchDashJson` 이 office 세션 토큰만 Authorization: Bearer 에 붙인다.
      마감 지난 건은 `expired` 로 "마감됨"을 달고 진행 중 건 아래에 두고,
-     `archived` 건은 맨 아래에 "보관됨"으로 둔다(삭제가 아니다). */
+     `archived` 건은 보드에서 아예 그리지 않는다(삭제 API가 없어 화면에서만 숨긴다). */
   var prizeEvents = { loaded: false, loading: false, at: 0, items: [], error: "" };
   function loadPrizeEvents(force) {
     if (!dashViewStart(prizeEvents, force)) return;
@@ -7719,17 +7719,18 @@
     if (!prizeEvents.loaded && !prizeEvents.error) return emptyStateHTML("dash-empty", "경품이벤트현황을 불러오는 중…");
     if (!prizeEvents.loaded && prizeEvents.error) return emptyStateHTML("dash-empty", "경품이벤트현황을 불러오지 못했어요 · " + ssalFailReason(prizeEvents.error));
     var stale = prizeEvents.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 목록입니다") : "";
-    if (!prizeEvents.items.length) return stale + emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 쌀먹 cron이 새 이벤트를 찾으면 여기에 쌓입니다");
-    /* 보관됨은 맨 아래로 — 진행 중·마감됨은 서버 순서(진행 중 먼저·마감일 순) 그대로 둔다. */
-    var rows = prizeEvents.items.filter(function (it) { return !it.archived; })
-      .concat(prizeEvents.items.filter(function (it) { return !!it.archived; }));
+    /* 보관됨은 보드에서 아예 그리지 않는다 — 삭제 API가 없어 화면에서만 숨긴다.
+       보관됨만 남았으면 빈 목록으로 본다. */
+    var rows = prizeEvents.items.filter(function (it) { return !it.archived; });
+    if (!rows.length) return stale + emptyStateHTML("dash-empty", "등록된 경품 이벤트가 없습니다 · 쌀먹 cron이 새 이벤트를 찾으면 여기에 쌓입니다");
     return stale + rows.map(prizeEventRowHTML).join("");
   }
   function paintPrizeEvents() {
     var list = document.getElementById("dash-prize-events-list");
     if (list) setHTML(list, prizeEventsHTML());
-    var active = prizeEvents.items.filter(function (it) { return !it.archived && !it.expired; }).length;
-    dashText("dash-prize-events-tag", prizeEvents.items.length ? "진행중 " + active + "건 / 전체 " + prizeEvents.items.length + "건" : "—");
+    var visible = prizeEvents.items.filter(function (it) { return !it.archived; });
+    var active = visible.filter(function (it) { return !it.expired; }).length;
+    dashText("dash-prize-events-tag", visible.length ? "진행중 " + active + "건 / 전체 " + visible.length + "건" : "—");
     dashText("dash-prize-events-note", prizeEvents.error && prizeEvents.loaded
       ? "갱신 실패 · 마지막 목록입니다 · 릴레이 서버 등록(읽기 전용)"
       : "쌀먹 cron이 릴레이 서버에 등록한 이벤트 · 읽기 전용");
@@ -7766,6 +7767,7 @@
     if (value === null || value === undefined || value === "") return "";
     var n = Number(value);
     if (!isFinite(n)) return "";
+    if (n <= 0) return "";
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원";
   }
   function renderChatPct(value) {
@@ -7849,6 +7851,7 @@
     var url = safeUrl(item.origin_url);
     var reported = [];
     if (renderChatWon(item.reported_price)) reported.push("신고가 " + renderChatWon(item.reported_price));
+    else if (item.reported_price !== null && item.reported_price !== undefined && item.reported_price !== "") reported.push("신고가 확인 불가");
     if (renderChatPct(item.reported_discount)) reported.push("신고 할인율 " + renderChatPct(item.reported_discount));
     var html = '<section class="gc-turn render-chat-turn">';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🥒</span><div class="gc-agent-content">' +
@@ -7861,6 +7864,7 @@
       var ok = verdict === "pass";
       var bits = [];
       if (renderChatWon(result.current_price)) bits.push("현재가 " + renderChatWon(result.current_price));
+      else bits.push("현재가 확인 불가");
       if (renderChatPct(result.discount_rate)) bits.push("할인율 " + renderChatPct(result.discount_rate));
       var reasonText = String(result.reason || "").replace(/\s+/g, " ").trim();
       var reason = oneLine(reasonText, 140);
