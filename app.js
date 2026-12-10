@@ -7720,8 +7720,10 @@
      여기서 메시지를 보낼 수 없다(읽기 전용): 소통은 렌더에서만 일어나고, 비서실은
      `feed` 로 읽어 보여주기만 한다. 브라우저 코드에 키를 넣지 않는다 —
      `fetchDashJson` 이 office 세션 토큰만 Authorization: Bearer 에 붙인다.
-     피클 후보는 왼쪽 말풍선(🥒 피클), 뮤즈 검증 결과는 오른쪽 말풍선(메타 뮤즈),
-     피클이 읽은 건(ack)은 읽음 표시로 보인다. 28초마다 갱신한다. */
+     feed 항목은 종류별로 가른다: 진짜 검증은 피클 후보(왼쪽) + 뮤즈 검증(왼쪽,
+     ✅/❌ + 현재가·할인율·이유) + 읽음 표시, 일반 대화([질문]·[자비스→뮤즈 답변]·
+     [대화])는 pass/fail 뱃지 없이 평범한 대화 말풍선 하나로 보인다.
+     날짜 구분선과 말풍선별 시간을 둔다(에이전트채팅방 탭과 같은 규칙). 28초마다 갱신한다. */
   var RENDER_CHAT_POLL_MS = 28000;
   var RENDER_CHAT_MAX = 30;
   var renderChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
@@ -7743,9 +7745,70 @@
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) return text.slice(11, 16);
     return "";
   }
-  /* 렌더 채팅 한 건 → 피클 후보 말풍선(왼쪽) + 뮤즈 검증 말풍선(오른쪽).
-     판정이 아직 없으면 뮤즈 자리에는 대기 문구만 둔다. */
+
+  function renderChatDayKeyIso(iso) {
+    var text = String(iso || "");
+    if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+    return "";
+  }
+  function renderChatDateLabel(dayKey) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey || "");
+    if (!m) return "";
+    return Number(m[1]) + "년 " + Number(m[2]) + "월 " + Number(m[3]) + "일";
+  }
+
+  /* feed 항목 종류 — source 와 제목으로 가른다. 서버에 kind 필드는 없다.
+     대화: source 가 muse-question·jarvis-reply 이거나 제목이 [질문]·[자비스→뮤즈 답변]·
+     [대화] 로 시작한다. 그 밖은 진짜 검증(상품 후보, [재검증] 포함)이다.
+     에이전트채팅방 탭의 agentChatKind 와 같은 규칙이다. */
+  var RENDER_CHAT_CHAT_SOURCES = { "muse-question": true, "jarvis-reply": true };
+  var RENDER_CHAT_CHAT_PREFIXES = ["[질문]", "[자비스→뮤즈 답변", "[대화]"];
+  function renderChatKind(item) {
+    var source = String((item && item.source) || "");
+    var title = String((item && item.title) || "");
+    if (RENDER_CHAT_CHAT_SOURCES[source]) return "chat";
+    for (var i = 0; i < RENDER_CHAT_CHAT_PREFIXES.length; i++) {
+      if (title.indexOf(RENDER_CHAT_CHAT_PREFIXES[i]) === 0) return "chat";
+    }
+    return "deal";
+  }
+
+  /* 대화 말풍선 화자 — [답변]은 피클이, [질문]·[대화]는 뮤즈가 쓴 글이다. */
+  function renderChatChatSpeaker(item) {
+    var title = String((item && item.title) || "");
+    if (title.indexOf("[자비스→뮤즈 답변") === 0) return "pickle";
+    return "muse";
+  }
+
+  /* 대화 말풍선 본문 — 판정 뱃지가 없으므로 본문에 남은 "pass"/"fail" 이라는 말도
+     "통과"/"실패" 로 바꿔 화면에 fail 이 보이지 않게 한다. 본문은 [질문]·[대화]면
+     result.reason(뮤즈가 적는 본문), [답변]이면 note(피클이 적는 본문)가 길다.
+     줄바꿈은 유지해 한 줄씩 <span> 으로 나눈다. */
+  function renderChatChatBody(item) {
+    var result = (item && item.result) || {};
+    var title = String((item && item.title) || "");
+    var reason = String(result.reason || "");
+    var note = String((item && item.note) || "");
+    var body = "";
+    if (title.indexOf("[자비스→뮤즈 답변") === 0) body = note || reason;
+    else if (reason) body = reason;
+    else body = note;
+    body = body.replace(/\bfail\b/gi, "실패").replace(/\bpass\b/gi, "통과");
+    var lines = body.split(/\n/).map(function (l) {
+      return l.replace(/[\u0000-\u0020\u007f-\u009f\u2028\u2029\ufeff]+/g, " ").replace(/ {2,}/g, " ").trim();
+    }).filter(function (l) { return l; });
+    if (!lines.length) lines = [title ? title : "대화 내용 없음"];
+    return lines.map(function (l) { return "<span>" + esc(l) + "</span>"; }).join("");
+  }
+  /* 렌더 채팅 한 건 → 종류별로 가른다. 에이전트채팅방 탭의 agentChatTurnHTML 과 같은 규칙이다. */
   function renderChatTurnHTML(item) {
+    if (renderChatKind(item) === "chat") return renderChatChatTurnHTML(item);
+    return renderChatDealTurnHTML(item);
+  }
+
+  /* 진짜 검증 한 건 → 피클 후보 말풍선(왼쪽) + 뮤즈 검증 말풍선(왼쪽).
+     판정이 아직 없으면 뮤즈 자리에는 대기 문구만 둔다. */
+  function renderChatDealTurnHTML(item) {
     var result = (item && item.result) || {};
     var verdict = String(result.verdict || "").toLowerCase();
     var when = renderChatTime(item.created_at);
@@ -7755,11 +7818,11 @@
     if (renderChatPct(item.reported_discount)) reported.push("신고 할인율 " + renderChatPct(item.reported_discount));
     var html = '<section class="gc-turn render-chat-turn">';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🥒</span><div class="gc-agent-content">' +
-      '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스 <span>' + esc(when || "시간 없음") + '</span></span>' +
+      '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스</span>' +
       '<div class="gc-agent-bubble"><strong>' + esc(item.title || "제목 없음") + '</strong>' +
       (reported.length ? '<span>' + esc(reported.join(" · ")) + '</span>' : "") +
       (url ? '<span><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
-      '</div></div></div>';
+      '</div></div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div>';
     if (verdict === "pass" || verdict === "fail") {
       var ok = verdict === "pass";
       var bits = [];
@@ -7768,21 +7831,48 @@
       var reasonText = String(result.reason || "").replace(/\s+/g, " ").trim();
       var reason = oneLine(reasonText, 140);
       if (reasonText.length > 140) reason += "…";
-      html += '<div class="gc-user-row"><div class="gc-user-bubble">' +
+      html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🤖</span><div class="gc-agent-content">' +
+        '<span class="gc-agent-name" style="color:#a78bfa">메타 뮤즈</span>' +
+        '<div class="gc-agent-bubble">' +
         '<strong>' + (ok ? "✅ 검증 통과" : "❌ 검증 실패") + '</strong>' +
         (bits.length ? '<span>' + esc(bits.join(" · ")) + '</span>' : "") +
         (reason ? '<span>' + esc(reason) + '</span>' : "") +
-        '</div><span class="gc-time">메타 뮤즈 · ' + esc(renderChatTime(result.received_at) || when || "시간 없음") + '</span></div>';
+        '</div></div><span class="gc-time">' + esc(renderChatTime(result.received_at) || when || "시간 없음") + '</span></div>';
       html += '<div class="render-chat-read">' + (item.applied ? "✓ 피클이 읽음" : "⏳ 피클 확인 대기") + '</div>';
     } else {
       html += '<div class="render-chat-wait">⏳ 메타 뮤즈 검증 대기 중</div>';
     }
     return html + '</section>';
   }
+
+  /* 일반 대화 한 건 → pass/fail 뱃지 없이 평범한 대화 말풍선 하나.
+     "fail" 이라는 말은 본문에서도 지워졌으므로 화면에 보이지 않는다. */
+  function renderChatChatTurnHTML(item) {
+    var speaker = renderChatChatSpeaker(item);
+    var when = renderChatTime(item.created_at);
+    var avatar = speaker === "pickle" ? "🥒" : "🤖";
+    var name = speaker === "pickle" ? "피클 · 본폰 자비스" : "메타 뮤즈";
+    var color = speaker === "pickle" ? "#7fd4ff" : "#a78bfa";
+    return '<section class="gc-turn render-chat-turn render-chat-chat">' +
+      '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + avatar + '</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:' + color + '">' + name + '</span>' +
+      '<div class="gc-agent-bubble">' + renderChatChatBody(item) + '</div>' +
+      '</div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div></section>';
+  }
   function renderChatListHTML(items) {
     var rows = (items || []).filter(function (it) { return it && String(it.title || "").trim(); });
     if (rows.length > RENDER_CHAT_MAX) rows = rows.slice(-RENDER_CHAT_MAX);
-    return rows.map(renderChatTurnHTML).join("");
+    var out = "";
+    var lastDay = "";
+    rows.forEach(function (it) {
+      var day = renderChatDayKeyIso(it.created_at);
+      if (day && day !== lastDay) {
+        out += '<div class="render-chat-date">' + esc(renderChatDateLabel(day)) + '</div>';
+        lastDay = day;
+      }
+      out += renderChatTurnHTML(it);
+    });
+    return out;
   }
   function renderChatHTML() {
     if (!renderChat.loaded && !renderChat.error) return emptyStateHTML("dash-empty", "렌더 채팅을 불러오는 중…");
