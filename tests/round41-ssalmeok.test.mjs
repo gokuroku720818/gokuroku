@@ -40,7 +40,8 @@ function bodyOf(source, marker) {
 
 test("카드 마크업·데이터 계약·캐시 버전이 한 곳에 정의되어 있다", () => {
   assert.match(html, /id="dash-ssalmeok"/);
-  assert.match(html, /🪙 쌀먹 대시보드/);
+  /* Round 92 — 카드 주인은 뮤즈 대시보드다(릴레이 요약이 메인, 피클 실적은 접힌 채로 남는다). */
+  assert.match(html, /🤖 뮤즈 쌀먹 대시보드/);
   assert.match(html, /id="dash-ssal-summary"/);
   /* 추천코드·최근 수익·설문 패널·쌀먹 루틴 패널은 그리지 않는다(2026-12-10 사용자 지시) —
      마크업에 남아 있으면 안 된다. 경품 패널과 그 아래 🤖 뮤즈 응모만 남는다. */
@@ -48,7 +49,7 @@ test("카드 마크업·데이터 계약·캐시 버전이 한 곳에 정의되�
     assert.doesNotMatch(html, new RegExp(`id="${id}"`), `${id} 패널이 남아 있습니다`);
   }
   assert.doesNotMatch(html, /설문 · 리뷰 · 경품/, "옛 부제가 남아 있습니다");
-  assert.match(html, /\(경품 · 리뷰\)/);
+  assert.match(html, /\(응모 · 기프티콘 · 수익\)/);
   assert.match(html, /id="dash-ssal-prizes"/);
   assert.match(html, /id="dash-ssal-entries"/);
   assert.match(html, /뮤즈 응모/);
@@ -280,6 +281,9 @@ test("데스크톱 1440×900 — 타일과 패널이 여러 열로 펼쳐진다"
   await withDashboard({ width: 1440, height: 900 }, {}, async ({ page }) => {
     await page.waitForFunction(() =>
       (document.getElementById("dash-ssal-prizes")?.textContent || "").includes("동해소주"));
+    /* Round 92 — 펼침은 뮤즈 요약(메인)이 본다. 피클 실적은 접힌 <details> 안에 있다. */
+    await page.waitForFunction(() =>
+      (document.getElementById("dash-ssal-muse-summary")?.textContent || "").includes("총 번 돈"));
     const boxes = await page.evaluate(() => {
       const pick = id => {
         const el = document.querySelector(id);
@@ -288,18 +292,18 @@ test("데스크톱 1440×900 — 타일과 패널이 여러 열로 펼쳐진다"
         return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) };
       };
       return {
-        panels: Array.from(document.querySelectorAll("#dash-ssalmeok .ssal-panel")).map(el => {
+        panels: Array.from(document.querySelectorAll("#dash-ssalmeok .muse-panel")).map(el => {
           const r = el.getBoundingClientRect();
           return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) };
         }),
-        tiles: Array.from(document.querySelectorAll("#dash-ssal-summary .ssal-tile")).map(el => {
+        tiles: Array.from(document.querySelectorAll("#dash-ssal-muse-summary .ssal-tile")).map(el => {
           const r = el.getBoundingClientRect();
           return { x: Math.round(r.x), y: Math.round(r.y) };
         })
       };
     });
-    /* 남는 패널은 경품(뮤즈 응모 포함) 하나, 요약 타일은 네 개다. */
-    assert.equal(boxes.panels.length, 1);
+    /* 뮤즈 요약 패널은 네 개(최근 응모·기프티콘·최근 수익·리뷰 일정), 요약 타일은 네 개다. */
+    assert.equal(boxes.panels.length, 4);
     assert.equal(boxes.tiles.length, 4);
     const tileRow = boxes.tiles.filter(t => t.y === boxes.tiles[0].y);
     assert.ok(tileRow.length >= 4, "요약 타일이 4열 이상으로 펼쳐지지 않았습니다");

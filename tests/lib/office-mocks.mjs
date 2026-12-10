@@ -125,6 +125,26 @@ const DEFAULT_OFFICE = {
     summary: {}, referral_codes: [], daily_income: [], surveys: [], routines: [], counts: {}
   },
   ssalEntries: { ok: true, items: [] },
+  museDashboard: {
+    ok: true, rev: 1, updated_at: "2026-12-10T20:00:00+09:00",
+    summary: {
+      total_earned: 16679, today_earned: 0, usable_gifticons: 0,
+      counts: { entries: 20, won: 0, lost: 0, waiting: 8 },
+      recent_entries: [
+        { title: "행정안전부 풍수해·지진재해보험 OX 퀴즈", prize: "편의점 상품권 5천원", deadline: "2026-12-12", applied_at: "2026-12-10", status: "발표대기" },
+        { title: "울산문화관광재단 2026 고객 만족도조사", prize: "커피 쿠폰 5천원", deadline: "2026-12-13", applied_at: "2026-12-10", status: "발표대기" }
+      ],
+      recent_earnings: [
+        { date: "2026-12-08", title: "약사몰 4곳 실측 적립", kind: "약사몰 적립", amount: 3800 },
+        { date: "2026-12-02", title: "네이버 한달사용 리뷰", kind: "리뷰", amount: 600 }
+      ],
+      expiring_gifticons: [],
+      reviews: [
+        { platform: "네이버", product: "코지24", due_date: "2026-12-11", note: "한달사용 리뷰" },
+        { platform: "네이버", product: "동해소주", due_date: "2026-12-11", note: "한달사용 리뷰" }
+      ]
+    }
+  },
   marketQuotes: { ok: true, quotes: [] },
   groupChat: { ok: true }
 };
@@ -139,6 +159,7 @@ const OFFICE_PATHS = {
   "/api/office/events": "events",
   "/api/office/ssalmeok": "ssalmeok",
   "/api/ssalmeok-entries/list": "ssalEntries",
+  "/api/muse-dashboard/summary": "museDashboard",
   "/api/office/market-quotes": "marketQuotes",
   "/api/office/group-chat": "groupChat"
 };
@@ -177,7 +198,7 @@ function isReplyEnvelope(value) {
 }
 
 const ALLOWED_OPTIONS = new Set([
-  "status", "ssalmeok", "ssalEntries", "events", "dashboard", "briefings", "automations", "openMemos",
+  "status", "ssalmeok", "ssalEntries", "museDashboard", "events", "dashboard", "briefings", "automations", "openMemos",
   "newsAnalyses", "marketQuotes", "groupChat", "statusKey", "handlers", "fallback",
   "tasks", "pass", "postId", "onPost", "appsScript", "office", "gsi", "readViaPost", "kakao"
 ]);

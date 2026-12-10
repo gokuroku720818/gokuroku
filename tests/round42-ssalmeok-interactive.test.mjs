@@ -147,6 +147,8 @@ for (const viewport of [MOBILE, DESKTOP]) {
 
   test(`${label} — 경품 D-Day 를 일정 등록 시트로 접수한다`, async () => {
     await withDashboard(viewport, async ({ page, posts, errors }) => {
+      /* Round 92 — 경품 패널은 접힌 피클 실적 안에 있다. 펼치고 접수한다. */
+      await page.evaluate(() => { document.getElementById("dash-ssal-legacy").open = true; });
       const cal = page.locator('[data-prize-cal]').first();
       assert.equal(await cal.count(), 1);
       await cal.click();

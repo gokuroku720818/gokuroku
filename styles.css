@@ -2533,7 +2533,7 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
   gap: 10px;
   align-items: start;
 }
-.ssal-panel {
+.ssal-panel, .muse-panel {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2543,7 +2543,7 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
   border-radius: 12px;
   background: var(--card-2);
 }
-.ssal-panel h3 {
+.ssal-panel h3, .muse-panel h3 {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2552,6 +2552,10 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
   color: var(--muted);
   letter-spacing: .02em;
 }
+/* 피클 실적(이전 기록)은 접은 채로 둔다 — 뮤즈 요약이 카드의 주인공이다. */
+.ssal-legacy { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.ssal-legacy > summary { cursor: pointer; font: 700 10.5px var(--mono); color: var(--muted-2); }
+.ssal-legacy .ssal-summary, .ssal-legacy .ssal-coupang, .ssal-legacy .ssal-grid { margin-top: 8px; }
 .ssal-chip {
   margin-left: auto;
   padding: 2px 6px;

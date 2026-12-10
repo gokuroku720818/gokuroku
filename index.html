@@ -14,8 +14,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261210gc167" />
-<link rel="stylesheet" href="agent-chat.css?v=20261210gc167" />
+<link rel="stylesheet" href="styles.css?v=20261210gc168" />
+<link rel="stylesheet" href="agent-chat.css?v=20261210gc168" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -242,23 +242,46 @@
 
     <section class="dash-card ssal-board" id="dash-ssalmeok" aria-labelledby="dash-ssal-title">
       <header class="dash-card-head">
-        <h2 id="dash-ssal-title">🪙 쌀먹 대시보드 <span class="dash-subtitle">(경품 · 리뷰)</span></h2>
+        <h2 id="dash-ssal-title">🤖 뮤즈 쌀먹 대시보드 <span class="dash-subtitle">(응모 · 기프티콘 · 수익)</span></h2>
         <div class="dash-market-actions"><span class="dash-tag" id="dash-ssal-tag">—</span><button type="button" class="dash-market-refresh" id="dash-ssal-refresh" aria-label="쌀먹 현황 새로고침">⟳</button></div>
       </header>
-      <ul class="ssal-summary" id="dash-ssal-summary" aria-label="쌀먹 요약 수치"></ul>
-      <section class="ssal-coupang" aria-labelledby="dash-ssal-coupang-title">
-        <h3 id="dash-ssal-coupang-title">🛒 쿠팡 파트너스</h3>
-        <ul class="ssal-list" id="dash-ssal-coupang" aria-live="polite"></ul>
-      </section>
+      <p class="dash-foot" id="dash-ssal-muse-note">자세한 내용은 뮤즈 앱의 쌀먹 대시보드에서 확인해 주세요</p>
+      <ul class="ssal-summary muse-summary" id="dash-ssal-muse-summary" aria-label="뮤즈 쌀먹 요약 수치"></ul>
       <div class="ssal-grid">
-        <section class="ssal-panel" aria-labelledby="dash-ssal-prizes-title">
-          <h3 id="dash-ssal-prizes-title">🎁 경품 응모</h3>
-          <ul class="ssal-list" id="dash-ssal-prizes" aria-live="polite"></ul>
-          <h4 class="ssal-sub" id="dash-ssal-entries-title">🤖 뮤즈 응모</h4>
-          <ul class="ssal-list" id="dash-ssal-entries" aria-live="polite"></ul>
+        <section class="muse-panel" aria-labelledby="dash-ssal-muse-entries-title">
+          <h3 id="dash-ssal-muse-entries-title">📋 최근 응모</h3>
+          <ul class="ssal-list" id="dash-ssal-muse-entries" aria-live="polite"></ul>
+        </section>
+        <section class="muse-panel" aria-labelledby="dash-ssal-muse-gifts-title">
+          <h3 id="dash-ssal-muse-gifts-title">🎁 기프티콘 만료 임박</h3>
+          <ul class="ssal-list" id="dash-ssal-muse-gifts" aria-live="polite"></ul>
+        </section>
+        <section class="muse-panel" aria-labelledby="dash-ssal-muse-earn-title">
+          <h3 id="dash-ssal-muse-earn-title">💰 최근 수익</h3>
+          <ul class="ssal-list" id="dash-ssal-muse-earn" aria-live="polite"></ul>
+        </section>
+        <section class="muse-panel" aria-labelledby="dash-ssal-muse-reviews-title">
+          <h3 id="dash-ssal-muse-reviews-title">🛒 리뷰 일정</h3>
+          <ul class="ssal-list" id="dash-ssal-muse-reviews" aria-live="polite"></ul>
         </section>
       </div>
-      <p class="dash-foot" id="dash-ssal-note">볼트 state 브랜치 ssalmeok.json · 읽기 전용</p>
+      <details class="ssal-legacy" id="dash-ssal-legacy">
+        <summary>피클 실적 (이전 기록)</summary>
+        <ul class="ssal-summary" id="dash-ssal-summary" aria-label="쌀먹 요약 수치"></ul>
+        <section class="ssal-coupang" aria-labelledby="dash-ssal-coupang-title">
+          <h3 id="dash-ssal-coupang-title">🛒 쿠팡 파트너스</h3>
+          <ul class="ssal-list" id="dash-ssal-coupang" aria-live="polite"></ul>
+        </section>
+        <div class="ssal-grid">
+          <section class="ssal-panel" aria-labelledby="dash-ssal-prizes-title">
+            <h3 id="dash-ssal-prizes-title">🎁 경품 응모</h3>
+            <ul class="ssal-list" id="dash-ssal-prizes" aria-live="polite"></ul>
+            <h4 class="ssal-sub" id="dash-ssal-entries-title">🤖 뮤즈 응모</h4>
+            <ul class="ssal-list" id="dash-ssal-entries" aria-live="polite"></ul>
+          </section>
+        </div>
+        <p class="dash-foot" id="dash-ssal-note">볼트 state 브랜치 ssalmeok.json · 읽기 전용</p>
+      </details>
     </section>
   </section>
       <section class="dash-card news-board" id="dash-news" aria-labelledby="dash-news-title">
@@ -454,9 +477,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261210gc167"></script>
-<script src="app.js?v=20261210gc167"></script>
-<script src="agent-chat.js?v=20261210gc167"></script>
+<script src="contract-generated.js?v=20261210gc168"></script>
+<script src="app.js?v=20261210gc168"></script>
+<script src="agent-chat.js?v=20261210gc168"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

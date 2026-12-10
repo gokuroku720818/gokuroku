@@ -8552,6 +8552,7 @@
       ssal.error = "";
       paintSsalmeok();
       loadSsalmeok(true);
+      loadMuseDash(true);
       loadEvents(true);
       loadSsalEntries(true);
       setTimeout(end, 400);
@@ -8584,6 +8585,140 @@
       }
     });
   })();
+
+  /* 🤖 뮤즈 쌀먹 대시보드 — 뮤즈 앱(스페이스)의 쌀먹 대시보드 요약을 릴레이
+     `/api/muse-dashboard/summary` 로 받아 카드 맨 위에 그린다(풀스택 스페이스는 공개 URL이
+     없어 iframe 임베드가 안 된다). 피클 실적은 아래 접힌 <details> 에 그대로 남는다.
+     응답 계약: { ok, rev, updated_at,
+                  summary: { total_earned, today_earned, usable_gifticons,
+                             counts: { entries, won, lost, waiting },
+                             recent_entries: [{ title, prize, deadline, applied_at, status }],
+                             recent_earnings: [{ date, title, kind, amount }],
+                             expiring_gifticons: [{ brand, product, expiry_date, days_left }],
+                             reviews: [{ platform, product, due_date, note }] } }
+     세션 토큰만으로 읽는다(키는 브라우저로 오지 않는다). */
+  var museDash = { loaded: false, loading: false, at: 0, error: "", summary: null, rev: 0, updated: "" };
+  var MUSE_DASH_ENTRIES_MAX = 5;
+  var MUSE_DASH_EARN_MAX = 5;
+  var MUSE_DASH_GIFTS_MAX = 5;
+  var MUSE_DASH_REVIEWS_MAX = 3;
+
+  function museDaysLeft(dateStr) {
+    var m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    var now = new Date(Date.now() + 9 * 60 * 60 * 1000);   /* KST 오늘 기준 */
+    var today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    var due = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    return Math.round((due - today) / 86400000);
+  }
+
+  function museSummaryHTML() {
+    var s = museDash.summary || {};
+    var c = (s.counts && typeof s.counts === "object") ? s.counts : {};
+    return ssalTileHTML("총 번 돈", ssalMoney(s.total_earned) + "원", "리뷰·적립·당첨 합산") +
+      ssalTileHTML("오늘 번 돈", ssalMoney(s.today_earned) + "원", "") +
+      ssalTileHTML("기프티콘", ssalMoney(s.usable_gifticons) + "개", "미사용") +
+      ssalTileHTML("응모", ssalMoney(c.entries) + "건", "당첨 " + ssalMoney(c.won) + " · 발표대기 " + ssalMoney(c.waiting));
+  }
+
+  function museEntriesHTML() {
+    var s = museDash.summary || {};
+    var rows = ssalRows(s.recent_entries, MUSE_DASH_ENTRIES_MAX);
+    if (!rows.length) return '<li class="ssal-empty">아직 뮤즈 응모 기록이 없어요</li>';
+    return rows.map(function (r) {
+      var due = ssalDay(r.deadline);
+      var meta = [ssalText(r.prize, 40), due ? "마감 " + due : "마감 미정", ssalText(r.status, 20) || "발표대기"]
+        .filter(Boolean).join(" · ");
+      return '<li class="ssal-panel-row"><span class="ssal-panel-name">' + esc(ssalText(r.title, 60) || "이름 없음") + '</span>' +
+        '<span class="ssal-panel-meta">' + esc(meta) + '</span></li>';
+    }).join("");
+  }
+
+  function museEarningsHTML() {
+    var s = museDash.summary || {};
+    var rows = ssalRows(s.recent_earnings, MUSE_DASH_EARN_MAX);
+    if (!rows.length) return '<li class="ssal-empty">아직 수익 기록이 없어요</li>';
+    return rows.map(function (r) {
+      return '<li class="ssal-panel-row"><span class="ssal-panel-name">' + esc(ssalText(r.title, 60) || "수익") + '</span>' +
+        '<span class="ssal-panel-meta">' + esc([ssalDay(r.date), ssalText(r.kind, 20)].filter(Boolean).join(" · ")) +
+        ' · +' + esc(ssalMoney(r.amount)) + '원</span></li>';
+    }).join("");
+  }
+
+  function museGiftsHTML() {
+    var s = museDash.summary || {};
+    var rows = ssalRows(s.expiring_gifticons, MUSE_DASH_GIFTS_MAX);
+    if (!rows.length) return '<li class="ssal-empty">만료 임박 기프티콘이 없어요</li>';
+    return rows.map(function (r) {
+      var left = museDaysLeft(r.expiry_date);
+      var when = left == null ? "만료일 미정" : (left < 0 ? "만료됨" : left === 0 ? "오늘 만료" : "D-" + left);
+      return '<li class="ssal-panel-row"><span class="ssal-panel-name">' + esc(ssalText(r.brand, 20) + " " + ssalText(r.product, 40)) + '</span>' +
+        '<span class="ssal-panel-meta">' + esc(ssalDay(r.expiry_date) + " · " + when) + '</span></li>';
+    }).join("");
+  }
+
+  function museReviewsHTML() {
+    var s = museDash.summary || {};
+    var rows = ssalRows(s.reviews, MUSE_DASH_REVIEWS_MAX);
+    if (!rows.length) return '<li class="ssal-empty">대기 중인 리뷰 일정이 없어요</li>';
+    return rows.map(function (r) {
+      return '<li class="ssal-panel-row"><span class="ssal-panel-name">' + esc(ssalText(r.platform, 20) + " · " + ssalText(r.product, 40)) + '</span>' +
+        '<span class="ssal-panel-meta">' + esc(ssalDay(r.due_date) + (r.note ? " · " + ssalText(r.note, 30) : "")) + '</span></li>';
+    }).join("");
+  }
+
+  function paintMuseDash() {
+    var box = document.getElementById("dash-ssal-muse-summary");
+    if (!box) return;
+    var entriesBox = document.getElementById("dash-ssal-muse-entries");
+    var giftsBox = document.getElementById("dash-ssal-muse-gifts");
+    var earnBox = document.getElementById("dash-ssal-muse-earn");
+    var reviewsBox = document.getElementById("dash-ssal-muse-reviews");
+    if (museDash.loading) {
+      setHTML(box, '<li class="ssal-empty">불러오는 중…</li>');
+      setHTML(entriesBox, '<li class="ssal-empty">불러오는 중…</li>');
+      setHTML(giftsBox, '<li class="ssal-empty">불러오는 중…</li>');
+      setHTML(earnBox, '<li class="ssal-empty">불러오는 중…</li>');
+      setHTML(reviewsBox, '<li class="ssal-empty">불러오는 중…</li>');
+      return;
+    }
+    if (museDash.error || !museDash.summary) {
+      var reason = museDash.error ? ssalFailReason(museDash.error) : "요약이 없습니다";
+      var fail = '<li class="ssal-empty">요약을 불러오지 못했어요 · ' + esc(reason) + '</li>';
+      setHTML(box, fail);
+      setHTML(entriesBox, fail);
+      setHTML(giftsBox, fail);
+      setHTML(earnBox, fail);
+      setHTML(reviewsBox, fail);
+      return;
+    }
+    setHTML(box, museSummaryHTML());
+    setHTML(entriesBox, museEntriesHTML());
+    setHTML(giftsBox, museGiftsHTML());
+    setHTML(earnBox, museEarningsHTML());
+    setHTML(reviewsBox, museReviewsHTML());
+  }
+
+  function loadMuseDash(force) {
+    if (!dashViewStart(museDash, force)) { paintMuseDash(); return; }
+    paintMuseDash();
+    fetchDashJson("/api/muse-dashboard/summary", function (j, status) {
+      museDash.loading = false;
+      if (j && j.ok && j.summary && typeof j.summary === "object") {
+        museDash.at = Date.now();   /* 성공만 5분 캐시 — 실패가 갱신을 5분씩 막지 않게 */
+        museDash.summary = j.summary;
+        museDash.rev = ssalAmount(j.rev);
+        museDash.updated = ssalText(j.updated_at, 40);
+        museDash.error = "";
+        museDash.loaded = true;
+      } else {
+        museDash.at = Date.now() - DASH_VIEW_TTL_MS + 30000;  /* 30초 뒤 재시도 */
+        museDash.summary = null;
+        museDash.error = ssalFailKind(status);
+      }
+      paintMuseDash();
+    });
+  }
 
   /* 📓 옵시디언 퀵 메모 인박스 — 본폰이 볼트 `state` 브랜치 `06_Archive/_system/dashboard.json`
      에 올린 현황을 백엔드(`/api/office/dashboard`)가 정리해 준다(볼트 토큰은 브라우저로 오지 않는다).
@@ -10055,6 +10190,7 @@
     loadRenderChat(false);
     startRenderChatPolling();
     loadSsalmeok(false);
+    loadMuseDash(false);
     loadObsidianInbox(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
     paintToday();   /* gc165 — 현황·할 일·일정이 도착했으니 오늘 뷰를 그린다 */
@@ -10130,6 +10266,7 @@
       loadTasks(function () { rearmNewsSync({ resetBackoff: false }); });   /* 작업함을 받은 뒤 멈춘 뉴스 취소·결과 동기화를 다시 건다(대기 여부는 목록이 있어야 안다) — 진행 중인 백오프는 건드리지 않는다 */
       loadOpenMemos(false);   /* 현황(status.enc.json)을 못 풀어도 기기·서버 메모는 바로 보여 준다 */
       loadSsalmeok(false);
+      loadMuseDash(false);
       loadObsidianInbox(false);
       pingBrainStatus();
       startTaskPolling();

@@ -241,6 +241,8 @@ test("경품 마감을 접수하면 버튼이 '접수됨(비활성)'으로 바�
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
+    /* Round 92 — 경품 패널은 접힌 피클 실적 안에 있다. 펼치고 접수한다. */
+    await page.evaluate(() => { document.getElementById("dash-ssal-legacy").open = true; });
     await page.waitForSelector("[data-prize-cal]");
     await page.click("[data-prize-cal]");
     await page.waitForSelector("#cal-modal.open");

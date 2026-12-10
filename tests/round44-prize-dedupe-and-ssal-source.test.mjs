@@ -147,6 +147,8 @@ test("다른 기기에서도 작업함에 접수된 마감은 '접수됨(비활�
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
+    /* Round 92 — 경품 패널은 접힌 피클 실적 안에 있다. 펼치고 확인한다. */
+    await page.evaluate(() => { document.getElementById("dash-ssal-legacy").open = true; });
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
     await expectText(page, ".ssal-prize-cal.is-done", /접수됨/);
     assert.equal(await page.locator("[data-prize-cal]").count(), 0, "서버에 접수된 마감의 버튼이 남아 있습니다");
@@ -166,6 +168,8 @@ test("취소된 일정 행은 다시 접수할 수 있다", async () => {
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
+    /* Round 92 — 경품 패널은 접힌 피클 실적 안에 있다. 펼치고 접수한다. */
+    await page.evaluate(() => { document.getElementById("dash-ssal-legacy").open = true; });
     await page.waitForSelector("[data-prize-cal]", { timeout: 8000 });
     await page.click("[data-prize-cal]");
     await page.waitForSelector("#cal-modal.open");
@@ -180,6 +184,8 @@ test("작업함이 늦게 도착해도 접수된 마감 버튼이 뒤늦게 잠�
     await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     await drain(page);
+    /* Round 92 — 경품 패널은 접힌 피클 실적 안에 있다. 펼치고 확인한다. */
+    await page.evaluate(() => { document.getElementById("dash-ssal-legacy").open = true; });
     await page.waitForSelector("[data-prize-cal]", { timeout: 8000 });
     await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
     assert.equal(await page.locator("[data-prize-cal]").count(), 0);
@@ -233,6 +239,8 @@ for (const [label, viewport] of [["모바일 390×844", { width: 390, height: 84
       await page.goto(officeUrl(`http://127.0.0.1:${port}/`, { e2e: true }), { waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => !!(window.__office && window.__office.ready));
       await drain(page);
+      /* Round 92 — 경품 패널은 접힌 피클 실적 안에 있다. 펼친 채로 넘침을 본다. */
+      await page.evaluate(() => { document.getElementById("dash-ssal-legacy").open = true; });
       await page.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
       const overflow = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
