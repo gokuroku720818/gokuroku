@@ -1329,6 +1329,19 @@ html[data-theme="light"] .dash-badges li { color: #8a6412; }
 html[data-theme="light"] .ev-filter.is-on { background: #e7f4fb; }
 html[data-theme="light"] .ev-link { color: #145070; border-color: #a9d4ee; }
 
+/* 💬 렌더 채팅 · 핫딜 검증 — 피클 후보(왼쪽)와 메타 뮤즈 검증(오른쪽) 말풍선.
+   말풍선 자체는 피클 대화의 .gc-* 를 그대로 쓰고, 여기서는 행 간격·줄바꿈·읽음 표시만 둔다. */
+.render-chat-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 2px; max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
+.render-chat-turn { gap: 6px; }
+.render-chat-turn .gc-agent-row { max-width: 100%; }
+.render-chat-turn .gc-user-row { align-items: flex-start; }
+.render-chat-turn .gc-agent-bubble span,
+.render-chat-turn .gc-user-bubble span { display: block; margin-top: 2px; font-size: 11px; }
+.render-chat-turn .gc-agent-bubble span { color: var(--muted); }
+.render-chat-turn .gc-agent-bubble a { color: var(--accent); }
+.render-chat-wait { align-self: center; color: var(--muted-2); font-size: 10.5px; }
+.render-chat-read { align-self: flex-end; color: var(--muted-2); font-size: 9.5px; }
+
 /* 열린 일 체크리스트 */
 .dash-todo { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
 .dash-todo li {

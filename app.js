@@ -7715,6 +7715,124 @@
     };
   }
 
+  /* 💬 렌더 채팅 · 핫딜 검증 — 피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이
+     (`/api/muse-hotdeal` 큐)로 주고받는 내용을 대시보드에서 말풍선으로 읽기만 한다.
+     여기서 메시지를 보낼 수 없다(읽기 전용): 소통은 렌더에서만 일어나고, 비서실은
+     `feed` 로 읽어 보여주기만 한다. 브라우저 코드에 키를 넣지 않는다 —
+     `fetchDashJson` 이 office 세션 토큰만 Authorization: Bearer 에 붙인다.
+     피클 후보는 왼쪽 말풍선(🥒 피클), 뮤즈 검증 결과는 오른쪽 말풍선(메타 뮤즈),
+     피클이 읽은 건(ack)은 읽음 표시로 보인다. 28초마다 갱신한다. */
+  var RENDER_CHAT_POLL_MS = 28000;
+  var RENDER_CHAT_MAX = 30;
+  var renderChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  var renderChatTimer = 0;
+  function renderChatWon(value) {
+    if (value === null || value === undefined || value === "") return "";
+    var n = Number(value);
+    if (!isFinite(n)) return "";
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "원";
+  }
+  function renderChatPct(value) {
+    if (value === null || value === undefined || value === "") return "";
+    var n = Number(value);
+    if (!isFinite(n)) return "";
+    return String(Math.round(n * 10) / 10) + "%";
+  }
+  function renderChatTime(iso) {
+    var text = String(iso || "");
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) return text.slice(11, 16);
+    return "";
+  }
+  /* 렌더 채팅 한 건 → 피클 후보 말풍선(왼쪽) + 뮤즈 검증 말풍선(오른쪽).
+     판정이 아직 없으면 뮤즈 자리에는 대기 문구만 둔다. */
+  function renderChatTurnHTML(item) {
+    var result = (item && item.result) || {};
+    var verdict = String(result.verdict || "").toLowerCase();
+    var when = renderChatTime(item.created_at);
+    var url = safeUrl(item.origin_url);
+    var reported = [];
+    if (renderChatWon(item.reported_price)) reported.push("신고가 " + renderChatWon(item.reported_price));
+    if (renderChatPct(item.reported_discount)) reported.push("신고 할인율 " + renderChatPct(item.reported_discount));
+    var html = '<section class="gc-turn render-chat-turn">';
+    html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🥒</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스 <span>' + esc(when || "시간 없음") + '</span></span>' +
+      '<div class="gc-agent-bubble"><strong>' + esc(item.title || "제목 없음") + '</strong>' +
+      (reported.length ? '<span>' + esc(reported.join(" · ")) + '</span>' : "") +
+      (url ? '<span><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
+      '</div></div></div>';
+    if (verdict === "pass" || verdict === "fail") {
+      var ok = verdict === "pass";
+      var bits = [];
+      if (renderChatWon(result.current_price)) bits.push("현재가 " + renderChatWon(result.current_price));
+      if (renderChatPct(result.discount_rate)) bits.push("할인율 " + renderChatPct(result.discount_rate));
+      var reasonText = String(result.reason || "").replace(/\s+/g, " ").trim();
+      var reason = oneLine(reasonText, 140);
+      if (reasonText.length > 140) reason += "…";
+      html += '<div class="gc-user-row"><div class="gc-user-bubble">' +
+        '<strong>' + (ok ? "✅ 검증 통과" : "❌ 검증 실패") + '</strong>' +
+        (bits.length ? '<span>' + esc(bits.join(" · ")) + '</span>' : "") +
+        (reason ? '<span>' + esc(reason) + '</span>' : "") +
+        '</div><span class="gc-time">메타 뮤즈 · ' + esc(renderChatTime(result.received_at) || when || "시간 없음") + '</span></div>';
+      html += '<div class="render-chat-read">' + (item.applied ? "✓ 피클이 읽음" : "⏳ 피클 확인 대기") + '</div>';
+    } else {
+      html += '<div class="render-chat-wait">⏳ 메타 뮤즈 검증 대기 중</div>';
+    }
+    return html + '</section>';
+  }
+  function renderChatListHTML(items) {
+    var rows = (items || []).filter(function (it) { return it && String(it.title || "").trim(); });
+    if (rows.length > RENDER_CHAT_MAX) rows = rows.slice(-RENDER_CHAT_MAX);
+    return rows.map(renderChatTurnHTML).join("");
+  }
+  function renderChatHTML() {
+    if (!renderChat.loaded && !renderChat.error) return emptyStateHTML("dash-empty", "렌더 채팅을 불러오는 중…");
+    if (!renderChat.loaded && renderChat.error) return emptyStateHTML("dash-empty", "렌더 채팅을 불러오지 못했어요 · " + ssalFailReason(renderChat.error));
+    var stale = renderChat.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 대화입니다") : "";
+    if (!renderChat.items.length) return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓입니다");
+    return stale + renderChatListHTML(renderChat.items);
+  }
+  function paintRenderChat() {
+    var list = document.getElementById("dash-render-chat-list");
+    if (list) setHTML(list, renderChatHTML());
+    var done = renderChat.items.filter(function (it) { return it && it.status === "done"; }).length;
+    dashText("dash-render-chat-tag", renderChat.items.length ? "검증완료 " + done + "건 / 전체 " + renderChat.items.length + "건" : "—");
+    dashText("dash-render-chat-note", renderChat.error && renderChat.loaded
+      ? "갱신 실패 · 마지막 대화입니다 · 렌더 릴레이 읽기 전용 — 여기서 보낼 수 없습니다"
+      : "피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 읽기 전용 — 여기서 보낼 수 없습니다");
+    var refresh = document.getElementById("dash-render-chat-refresh");
+    if (refresh) refresh.onclick = function () {
+      var end = beginBusyButton(refresh, "…", "⟳");
+      renderChat.error = "";
+      loadRenderChat(true);
+      setTimeout(end, 400);
+    };
+  }
+  function loadRenderChat(force) {
+    if (renderChat.loading || !isUnlocked()) return;
+    if (!force && renderChat.at && Date.now() - renderChat.at < RENDER_CHAT_POLL_MS) return;
+    renderChat.loading = true;
+    fetchDashJson("/api/muse-hotdeal/feed", function (j, status) {
+      renderChat.loading = false;
+      if (j && j.ok === true && Array.isArray(j.items)) {
+        renderChat.at = Date.now();
+        renderChat.items = j.items.filter(function (it) { return it && String(it.title || "").trim(); });
+        renderChat.loaded = true;
+        renderChat.error = "";
+      } else {
+        renderChat.at = Date.now();
+        renderChat.error = ssalFailKind(status);
+      }
+      paintRenderChat();
+    });
+  }
+  function startRenderChatPolling() {
+    if (renderChatTimer) return;
+    renderChatTimer = setInterval(function () {
+      if (document.hidden) return;
+      loadRenderChat(true);
+    }, RENDER_CHAT_POLL_MS);
+  }
+
   /* 🪙 쌀먹 대시보드 — 본폰 자비스(@ajiu1)가 미니앱으로 모아 볼트 state 브랜치
      `06_Archive/_system/ssalmeok.json` 에 올린 설문 패널·추천코드·수익 내역·루틴을
      백엔드(`/api/office/ssalmeok`)가 정리해 내려준다. 경품 '목록'은 기존
@@ -9458,6 +9576,8 @@
     loadBriefings(false);
     loadEvents(false);
     loadPrizeEvents(false);
+    loadRenderChat(false);
+    startRenderChatPolling();
     loadSsalmeok(false);
     loadObsidianInbox(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
