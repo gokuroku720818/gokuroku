@@ -1180,6 +1180,33 @@
   var tasksSeq = 0;
   var tasksKeyMissing = false;   /* 현황 키(status_key)가 없어 작업함을 열 수 없을 때 */
   var seenTaskState = {};
+  /* 완료 토스트는 브라우저당 한 번만 — 시트 목록이 done↔pending 으로 흔들리거나
+     같은 Id 행이 겹치면 예전 완료를 새 완료로 오인해 같은 토스트가 반복된다.
+     seenTaskState 는 이 페이지 안에서만 기억하므로 새로고침·오래된 스냅샷에는
+     속수무책이다. localStorage 에 완료 지문을 남겨 같은 완료에는 다시 알리지 않는다.
+     지문은 Id~생성시각~수정시각: 워커가 진짜 다시 완료하면 수정시각이 바뀌어 다시 알린다. */
+  var DONE_TOAST_KEY = "jabis-office-done-toast-v1";
+  var DONE_TOAST_MAX = 200;
+  var doneToasted = {};
+  try { doneToasted = JSON.parse(localStorage.getItem(DONE_TOAST_KEY) || "{}") || {}; } catch (e) { doneToasted = {}; }
+  function doneToastKey(t) {
+    return String((t && t.Id) || "") + "~" + String((t && t.CreatedAt) || "") + "~" + String((t && t.UpdatedAt) || "");
+  }
+  function doneToastedSave() {
+    try {
+      var keys = Object.keys(doneToasted);
+      if (keys.length > DONE_TOAST_MAX) keys.slice(0, keys.length - DONE_TOAST_MAX).forEach(function (k) { delete doneToasted[k]; });
+      localStorage.setItem(DONE_TOAST_KEY, JSON.stringify(doneToasted));
+    } catch (e) {}
+  }
+  /* 이미 알린 완료면 true — 부를 때마다 그 완료를 알림済으로 기록한다. */
+  function doneToastAlready(t) {
+    var key = doneToastKey(t);
+    if (doneToasted[key]) return true;
+    doneToasted[key] = 1;
+    doneToastedSave();
+    return false;
+  }
   var taskFilter = "all";   /* all | jarvis | uwon — 작업함 패널 필터 */
   var gcFilter = "all";     /* all | jarvis | uwon | done — 피클 대화 화면 작업함 보드 필터 */
   var gcOwner = "jarvis";   /* jarvis | servant | uwon | relay — 지금 방의 담당(입력 접두사) */
@@ -1549,7 +1576,7 @@
         if (donePeriod) { delete newsRequested[donePeriod]; delete newsCancelled[donePeriod]; }
         if (donePeriod && finishedNews.indexOf(donePeriod) < 0) finishedNews.push(donePeriod);
       }
-      if (prev && prev !== t.Status && t.Status === "done") {
+      if (prev && prev !== t.Status && t.Status === "done" && !doneToastAlready(t)) {
         var doneMeta = taskOwnerMeta(t);
         var donePrefix = taskKind(t) === "jarvis" ? "작업함 완료 · " : doneMeta.label + " 완료 · ";
         var doneToast = taskKind(t) === "jarvis" ? "작업 완료 · " : doneMeta.label + " 답변 도착 · ";
