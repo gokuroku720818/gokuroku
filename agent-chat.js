@@ -395,7 +395,7 @@
     var key = String(actor || "").toLowerCase();
     if (key === "pickle") return { avatar: "🥒", name: "피클 · 본폰 자비스", color: "#7fd4ff", cls: "" };
     if (key === "muse") return { avatar: "🤖", name: "메타 뮤즈", color: "#a78bfa", cls: "" };
-    if (key === "agy") return { avatar: "🚀", name: "안티그래비티(AGY)", color: "#818cf8", cls: " render-chat-bubble-agy" };
+    if (key === "agy") return { avatar: "🚀", name: "아기 (AGY)", color: "#818cf8", cls: " render-chat-bubble-agy" };
     return { avatar: "👤", name: "대표님", color: "#fbbf24", cls: "" };
   }
 
@@ -403,7 +403,7 @@
     var key = String(target || "all").toLowerCase();
     if (key === "pickle") return "@피클";
     if (key === "muse") return "@뮤즈";
-    if (key === "agy") return "@AGY";
+    if (key === "agy") return "@아기";
     return "@전체";
   }
 
@@ -454,7 +454,7 @@
     var banner = agentChatClearedHTML(hidden);
     if (!visible.length) {
       if (hidden > 0) return stale + banner + emptyStateHTML("dash-empty", "정리했어요 · 새 대화가 오면 여기에 보여요");
-      return stale + emptyStateHTML("dash-empty", "아직 3자 대화방 메시지가 없습니다 · 아래에서 @피클·@뮤즈·@AGY에게 바로 말을 걸어보세요");
+      return stale + emptyStateHTML("dash-empty", "아직 3자 대화방 메시지가 없습니다 · 아래에서 @피클·@뮤즈·@아기에게 바로 말을 걸어보세요");
     }
     return stale + banner + agentRoomListHTML(agentRoom.items);
   }
@@ -466,13 +466,13 @@
     var tag = document.getElementById("agent-chat-tag");
     if (tag) tag.textContent = visible.length ? "대화 " + visible.length + "건 · 실시간" : ((agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기");
     var sub = document.getElementById("agent-chat-subtitle");
-    if (sub) sub.textContent = "피클 · 메타 뮤즈 · 안티그래비티(AGY) 3자 실시간 대화 · 여기서 물어볼 수 있어요";
+    if (sub) sub.textContent = "피클 · 메타 뮤즈 · 아기(AGY) 3자 실시간 대화 · 여기서 물어볼 수 있어요";
     var notice = document.getElementById("agent-chat-notice");
-    if (notice) notice.textContent = "피클·메타 뮤즈·안티그래비티(AGY)가 같은 대화방에서 멘션으로 협업해요. 아래 대상을 골라 바로 한마디 보낼 수 있습니다.";
+    if (notice) notice.textContent = "피클·메타 뮤즈·아기(AGY)가 같은 대화방에서 멘션으로 협업해요. 아래 대상을 골라 바로 한마디 보낼 수 있습니다.";
     var note = document.getElementById("agent-chat-note");
     if (note) note.textContent = agentRoom.error && agentRoom.loaded
       ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 말 걸 수 있어요"
-      : "피클·메타 뮤즈·안티그래비티(AGY) 3자 공용 대화방 · 5초마다 자동 갱신";
+      : "피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 5초마다 자동 갱신";
   }
 
   function paintActiveAgentChat() {
@@ -480,7 +480,7 @@
     var input = document.getElementById("agent-chat-input");
     if (targetsEl) targetsEl.hidden = agentChatMode !== "room";
     if (input) {
-      input.placeholder = agentChatMode === "room" ? "피클·뮤즈·AGY에게 말 걸기" : "뮤즈·피클에게 물어보기";
+      input.placeholder = agentChatMode === "room" ? "피클·뮤즈·아기에게 말 걸기" : "뮤즈·피클에게 물어보기";
     }
     document.querySelectorAll(".agent-mode-btn").forEach(function (btn) {
       var active = btn.getAttribute("data-ac-mode") === agentChatMode;

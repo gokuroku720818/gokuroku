@@ -60,10 +60,10 @@ test("브라우저 코드에 API 키·비밀값이 없고 agent-room 엔드포�
   assert.match(agent, /\/api\/agent-room\/post/);
 });
 
-test("캐시 버전 gc166 · sw v266 쌍 정책이 일치한다", () => {
-  assert.equal(version.gc, 166);
-  assert.match(html, /agent-chat\.js\?v=20261210gc166/);
-  assert.match(sw, /CACHE_PREFIX \+ "v266"/);
+test("캐시 버전 gc167 · sw v267 쌍 정책이 일치한다", () => {
+  assert.equal(version.gc, 167);
+  assert.match(html, /agent-chat\.js\?v=20261210gc167/);
+  assert.match(sw, /CACHE_PREFIX \+ "v267"/);
 });
 
 test("3자 대화방 말풍선 렌더링·화자 구분·대상 배지·XSS 방어를 검증한다", () => {
@@ -103,13 +103,13 @@ test("3자 대화방 말풍선 렌더링·화자 구분·대상 배지·XSS 방�
     { seq: 4, id: "arm_4", from: "user", to: "all", message: "고생했어!", ref_url: "", created_at: "2026-12-10T15:53:00+09:00" },
   ]);
 
-  assert.match(out, /안티그래비티/);
+  assert.match(out, /아기 \(AGY\)/);
   assert.match(out, /피클 · 본폰 자비스/);
   assert.match(out, /메타 뮤즈/);
   assert.match(out, /gc-user-bubble/);
   assert.match(out, /@피클/);
   assert.match(out, /@전체/);
-  assert.match(out, /@AGY/);
+  assert.match(out, /@아기/);
   assert.match(out, /https:\/\/example\.com\/v3\.html/);
   assert.doesNotMatch(out, /<script>/);
   assert.doesNotMatch(out, /javascript:alert/);
