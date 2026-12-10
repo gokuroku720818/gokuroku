@@ -42,7 +42,7 @@
 (function () {
   "use strict";
 
-  var AGENT_CHAT_POLL_MS = 28000;
+  var AGENT_CHAT_POLL_MS = 5000;
   var AGENT_CHAT_MAX = 100;
   var AGENT_CHAT_API = "https://ai-debate-room-us.onrender.com";
   var AGENT_CHAT_SESSION_KEY = "jabis-office-google-session";
