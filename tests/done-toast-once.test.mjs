@@ -107,3 +107,17 @@ test("applyTasksPayload 의 완료 토스트 분기는 doneToastAlready 로 가�
   assert.ok(toastAt > guardAt, "가드가 토스트 호출보다 뒤에 있습니다");
   assert.ok(app.includes("답변 도착"), "완료 토스트 문구가 사라지면 안 됩니다");
 });
+
+test("완료 토스트는 TASK_CANCEL 내부 제어 행에는 뜨지 않는다", () => {
+  /* 같은 대상(#2)을 여러 번 눌러 생긴 여러 TASK_CANCEL 행은 Id가 달라 gc161의
+     Id~생성~수정시각 지문으로 막히지 않고 차례로 완료될 때마다 같은 팝업을 띄운다.
+     취소 요청 때는 이미 "취소 요청을 접수했어요" 토스트가 나가므로, 완료 토스트는
+     제어 행을 건너뛰어야 한다. */
+  const toastAt = app.indexOf("pushToast(doneToast");
+  assert.ok(toastAt >= 0, "완료 토스트 호출을 찾지 못했습니다");
+  const guardAt = app.lastIndexOf("CANCEL_ROW_RE.test(cellText(t && t.Task))", toastAt);
+  assert.ok(guardAt >= 0 && guardAt < toastAt, "TASK_CANCEL 행을 거르는 가드가 토스트 호출보다 앞에 없습니다");
+  /* 거르는 것은 팝업뿐 — 완료 기록(addLive)은 감사 추적으로 남는다. */
+  const liveAt = app.lastIndexOf("addLive(donePrefix", toastAt);
+  assert.ok(liveAt >= 0 && liveAt < guardAt, "TASK_CANCEL 행의 완료 기록(addLive)이 토스트 가드보다 앞에 있어야 합니다");
+});

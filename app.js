@@ -1579,9 +1579,17 @@
       if (prev && prev !== t.Status && t.Status === "done" && !doneToastAlready(t)) {
         var doneMeta = taskOwnerMeta(t);
         var donePrefix = taskKind(t) === "jarvis" ? "작업함 완료 · " : doneMeta.label + " 완료 · ";
-        var doneToast = taskKind(t) === "jarvis" ? "작업 완료 · " : doneMeta.label + " 답변 도착 · ";
         addLive(donePrefix + taskTitle(t), "done");
-        pushToast(doneToast + taskTitle(t));
+        /* TASK_CANCEL 행은 내부 제어 행이다 — 완료돼도 "답변 도착" 팝업이 아니다.
+           취소 요청 때는 이미 "🛑 취소 요청을 접수했어요" 토스트가 나가고, 완료 여부는
+           reconcileCancelReplies 가 조용히 처리한다. 같은 대상(#2)을 여러 번 눌러 생긴
+           여러 TASK_CANCEL 행이 차례로 완료될 때마다 같은 팝업이 반복되는 것을 막는다
+           (사용자 제보: "서브봇 답변 도착 · TASK_CANCEL #2" 팝업이 계속 뜸 — gc161의
+           Id~생성~수정시각 지문은 행마다 Id가 달라 막지 못한다). */
+        if (!CANCEL_ROW_RE.test(cellText(t && t.Task))) {
+          var doneToast = taskKind(t) === "jarvis" ? "작업 완료 · " : doneMeta.label + " 답변 도착 · ";
+          pushToast(doneToast + taskTitle(t));
+        }
       }
     });
     seenTaskState = next;
