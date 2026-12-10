@@ -49,12 +49,16 @@ function makeRender(initial) {
     extractFn("renderChatChatSpeaker") + "\n" + extractFn("renderChatChatBody") + "\n" +
     extractFn("renderChatTurnHTML") + "\n" + extractFn("renderChatDealTurnHTML") + "\n" +
     extractFn("renderChatChatTurnHTML") + "\n" +
+    extractFn("renderChatItemTs") + "\n" + extractFn("renderChatIsCleared") + "\n" +
+    extractFn("renderChatVisibleItems") + "\n" + extractFn("renderChatHiddenCount") + "\n" +
+    extractFn("renderChatClearedHTML") + "\n" + extractFn("renderChatSetClearedAt") + "\n" +
     extractFn("renderChatListHTML") + "\n" + extractFn("renderChatHTML") + "\n" +
     "var RENDER_CHAT_MAX = 30;\n" +
     "var RENDER_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
     "var RENDER_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
+    "var renderChatClearedAt = " + JSON.stringify((initial && initial.clearedAt) || 0) + ";\n" +
     "var renderChat = " + JSON.stringify({ loaded: true, loading: false, at: 0, items: [], error: "", ...initial }) + ";\n" +
-    "\nreturn { renderChatKind: renderChatKind, renderChatTurnHTML: renderChatTurnHTML, renderChatListHTML: renderChatListHTML, renderChatHTML: renderChatHTML };";
+    "\nreturn { renderChatKind: renderChatKind, renderChatTurnHTML: renderChatTurnHTML, renderChatListHTML: renderChatListHTML, renderChatHTML: renderChatHTML, renderChatSetClearedAt: renderChatSetClearedAt, renderChatVisibleItems: renderChatVisibleItems, renderChatHiddenCount: renderChatHiddenCount, renderChatClearedHTML: renderChatClearedHTML };";
   return new Function(source)();
 }
 
@@ -110,7 +114,7 @@ const RECHECK = {
 };
 
 test("카드 자리가 대시보드에 있고 읽기 전용임을 밝힌다", () => {
-  for (const id of ["dash-render-chat", "dash-render-chat-list", "dash-render-chat-tag", "dash-render-chat-note", "dash-render-chat-refresh"]) {
+  for (const id of ["dash-render-chat", "dash-render-chat-list", "dash-render-chat-tag", "dash-render-chat-note", "dash-render-chat-refresh", "dash-render-chat-clear"]) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} 가 index.html 에 없습니다`);
   }
   assert.match(html, /렌더 채팅 · 핫딜 검증/);
@@ -263,6 +267,45 @@ test("목록은 최근 30건까지만 시간 순으로 그린다", () => {
   assert.match(out, /상품 34/);
   assert.doesNotMatch(out, /상품 4<\/strong>/);
   assert.ok(out.indexOf("상품 5") < out.indexOf("상품 34"));
+});
+
+test("🧹 정리 버튼은 화면에서만 숨기고 다시 보기로 되돌린다", () => {
+  assert.match(html, /id="dash-render-chat-clear"/);
+  const card = html.slice(html.indexOf('id="dash-render-chat"'), html.indexOf('id="dash-briefings"'));
+  assert.match(card, /🧹 정리<\/button>/);
+  assert.match(app, /var RENDER_CHAT_CLEAR_KEY = "jabis-office-render-chat-cleared-v1";/);
+  /* 탭과 같은 키를 쓴다 — 두 화면이 같은 정리 상태를 본다. */
+  assert.match(app, /jabis-office-render-chat-cleared-v1/);
+  assert.match(extractFn("renderChatSetClearedAt"), /sessionStorage\.setItem\(RENDER_CHAT_CLEAR_KEY/);
+  assert.match(extractFn("renderChatSetClearedAt"), /sessionStorage\.removeItem\(RENDER_CHAT_CLEAR_KEY/);
+  assert.doesNotMatch(extractFn("renderChatSetClearedAt"), /fetch|archive/, "정리는 서버를 건드리지 않는다");
+  assert.match(extractFn("paintRenderChat"), /getElementById\("dash-render-chat-clear"\)/);
+  assert.match(extractFn("paintRenderChat"), /renderChatSetClearedAt\(Date\.now\(\)\)/);
+  assert.match(extractFn("paintRenderChat"), /dash-render-chat-clear-restore/);
+  assert.match(agentCss, /\.render-chat-cleared\{/);
+
+  /* cutoff 이전 항목은 숨기고, 이후 항목은 보인다. */
+  const cleared = makeRender({ items: [DONE, PENDING], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  const out = cleared.renderChatHTML();
+  assert.match(out, /🧹 정리됨 · 1건 숨김/);
+  assert.match(out, /다시 보기/);
+  assert.doesNotMatch(out, /켈로그 아몬드 푸레이크 600g/);
+  assert.match(out, /락앤락 실리콘 멀티 찜기 1\.2L/);
+  /* 새로 들어온 항목은 다음 폴링 때 정상적으로 보인다. */
+  const fresh = makeRender({ items: [DONE, PENDING, { ...PENDING, id: "mh_9", title: "새로 온 상품", created_at: "2026-12-10T09:30:00+09:00" }], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  assert.match(fresh.renderChatHTML(), /새로 온 상품/);
+  /* 전부 정리하면 정리 문구가 보인다. */
+  const all = makeRender({ items: [DONE], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  assert.match(all.renderChatHTML(), /정리했어요 · 새 대화가 오면 여기에 보여요/);
+  assert.doesNotMatch(all.renderChatHTML(), /아직 주고받은 핫딜 검증 대화가 없습니다/);
+  /* 날짜 없는 항목은 정리로 사라지지 않는다. */
+  const nodate = makeRender({ items: [{ ...DONE, created_at: "" }], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  assert.match(nodate.renderChatHTML(), /켈로그 아몬드 푸레이크 600g/);
+  /* 다시 보기는 정리 시각을 지운다. */
+  const r = makeRender({ items: [DONE], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  r.renderChatSetClearedAt(0);
+  assert.match(r.renderChatHTML(), /켈로그 아몬드 푸레이크 600g/);
+  assert.doesNotMatch(r.renderChatHTML(), /정리됨/);
 });
 
 test("빈·오류·로딩 문구가 상태를 구분한다", () => {

@@ -27,6 +27,10 @@
    날짜 구분선과 말풍선별 시간을 둔다. 이 compact 규칙은 agent-chat.css 에 있고,
    대시보드 카드도 같은 클래스로 같은 모양을 쓴다.
 
+   🧹 정리 버튼을 누르면 누른 시각 이전의 메시지를 화면에서만 숨긴다(서버
+   데이터는 그대로, "다시 보기"로 되돌릴 수 있다). 정리 시각은 sessionStorage
+   에만 남고 대시보드 카드와 같은 키를 써서 두 화면이 같은 정리 상태를 본다.
+
    app.js 는 IIFE 라 대시보드 카드의 renderChat* 함수를 밖에서 부를 수 없다.
    그래서 말풍선 렌더링은 같은 규칙으로 이 파일에 둔다(같은 말풍선·같은 문구 —
    왼쪽 🥒 피클 후보, 왼쪽 🤖 메타 뮤즈 검증·대화, 판정 전 대기 문구, 읽음 표시).
@@ -49,6 +53,13 @@
   var AGENT_CHAT_MSG_KEY = "jabis-office-agent-chat-v1";
   var AGENT_CHAT_MSG_MAX = 40;
   var AGENT_CHAT_MAX_MESSAGE = 4000;
+  /* 🧹 정리(cutoff) — 버튼을 누른 시각(ms). 이 시각 이전에 만들어진 항목은
+     화면에서만 숨긴다. 서버 데이터는 건드리지 않는다. sessionStorage 에만 남고
+     탭을 닫으면 사라진다. 대시보드 카드(app.js)와 같은 키를 써서 두 화면이
+     같은 정리 상태를 본다. */
+  var AGENT_CHAT_CLEAR_KEY = "jabis-office-render-chat-cleared-v1";
+  var agentChatClearedAt = 0;
+  try { agentChatClearedAt = Number(sessionStorage.getItem(AGENT_CHAT_CLEAR_KEY)) || 0; } catch (e) { agentChatClearedAt = 0; }
 
   var agentChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
   var agentChatTimer = 0;
@@ -166,6 +177,40 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey || "");
     if (!m) return "";
     return Number(m[1]) + "년 " + Number(m[2]) + "월 " + Number(m[3]) + "일";
+  }
+
+  /* 정리 시각과 항목 시각 비교 — created_at 을 못 읽는 항목(ts 0)은 새 것으로
+     보고 숨기지 않는다(날짜 없는 항목이 정리로 통째로 사라지지 않게). */
+  function agentChatItemTs(iso) {
+    var ts = Date.parse(String(iso || ""));
+    return isFinite(ts) ? ts : 0;
+  }
+  function agentChatIsCleared(item) {
+    if (!agentChatClearedAt) return false;
+    var ts = agentChatItemTs(item && item.created_at);
+    return ts > 0 && ts <= agentChatClearedAt;
+  }
+  function agentChatLocalIsCleared(m) {
+    return !!(agentChatClearedAt && m && Number(m.at) > 0 && Number(m.at) <= agentChatClearedAt);
+  }
+  function agentChatVisibleItems(items) {
+    return (items || []).filter(function (it) { return it && !agentChatIsCleared(it); });
+  }
+  function agentChatHiddenCount(items) {
+    var n = 0;
+    (items || []).forEach(function (it) { if (it && agentChatIsCleared(it)) n += 1; });
+    return n;
+  }
+  function agentChatClearedHTML(hidden) {
+    if (!agentChatClearedAt || !(hidden > 0)) return "";
+    return '<div class="render-chat-cleared">🧹 정리됨 · ' + hidden + '건 숨김 <button type="button" id="agent-chat-clear-restore">다시 보기</button></div>';
+  }
+  function agentChatSetClearedAt(ms) {
+    agentChatClearedAt = ms > 0 ? ms : 0;
+    try {
+      if (agentChatClearedAt) sessionStorage.setItem(AGENT_CHAT_CLEAR_KEY, String(agentChatClearedAt));
+      else sessionStorage.removeItem(AGENT_CHAT_CLEAR_KEY);
+    } catch (e) {}
   }
 
   /* feed 항목 종류 — source 와 제목으로 가른다. 서버에 kind 필드는 없다.
@@ -296,13 +341,14 @@
 
   /* feed 대화 + 탭에서 보낸 내 메시지 — 시간 순으로 합치고 날짜가 바뀌면 구분선을 넣는다. */
   function agentChatListHTML(items) {
-    var rows = (items || []).filter(function (it) { return it && String(it.title || "").trim(); });
+    var rows = agentChatVisibleItems(items).filter(function (it) { return String(it.title || "").trim(); });
     if (rows.length > AGENT_CHAT_MAX) rows = rows.slice(-AGENT_CHAT_MAX);
     var turns = rows.map(function (it) {
       return { ts: Date.parse(it.created_at || "") || 0, day: agentChatDayKeyIso(it.created_at), html: agentChatTurnHTML(it) };
     });
     agentChatMsgs.forEach(function (m) {
       if (!m || typeof m.message !== "string") return;
+      if (agentChatLocalIsCleared(m)) return;
       turns.push({ ts: Number(m.at) || 0, day: agentChatDayKeyMs(m.at), html: agentChatLocalTurnHTML(m) });
     });
     turns.sort(function (a, b) { return a.ts - b.ts; });
@@ -322,16 +368,29 @@
     if (!agentChat.loaded && !agentChat.error) return emptyStateHTML("dash-empty", "에이전트채팅방을 불러오는 중…");
     if (!agentChat.loaded && agentChat.error) return emptyStateHTML("dash-empty", "에이전트채팅방을 불러오지 못했어요 · " + agentChatFailReason(agentChat.error));
     var stale = agentChat.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 대화입니다") : "";
-    if (!agentChat.items.length && !agentChatMsgs.length) return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓이고, 아래에서 직접 물어볼 수도 있어요");
-    return stale + agentChatListHTML(agentChat.items);
+    var hidden = agentChatHiddenCount(agentChat.items);
+    var visibleLocal = [];
+    agentChatMsgs.forEach(function (m) {
+      if (!m || typeof m.message !== "string") return;
+      if (agentChatLocalIsCleared(m)) hidden += 1;
+      else visibleLocal.push(m);
+    });
+    var banner = agentChatClearedHTML(hidden);
+    var visible = agentChatVisibleItems(agentChat.items);
+    if (!visible.length && !visibleLocal.length) {
+      if (hidden > 0) return stale + banner + emptyStateHTML("dash-empty", "정리했어요 · 새 대화가 오면 여기에 보여요");
+      return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓이고, 아래에서 직접 물어볼 수도 있어요");
+    }
+    return stale + banner + agentChatListHTML(agentChat.items);
   }
 
   function paintAgentChat() {
     var list = document.getElementById("agent-chat-list");
     if (list) setAgentChatHTML(list, agentChatHTML());
-    var done = agentChat.items.filter(function (it) { return it && it.status === "done"; }).length;
+    var visible = agentChatVisibleItems(agentChat.items);
+    var done = visible.filter(function (it) { return it && it.status === "done"; }).length;
     var tag = document.getElementById("agent-chat-tag");
-    if (tag) tag.textContent = agentChat.items.length ? "검증완료 " + done + "건 / 전체 " + agentChat.items.length + "건 · 최대 100건" : "—";
+    if (tag) tag.textContent = visible.length ? "검증완료 " + done + "건 / 전체 " + visible.length + "건 · 최대 100건" : (agentChatHiddenCount(agentChat.items) > 0 ? "🧹 정리됨" : "—");
     var note = document.getElementById("agent-chat-note");
     if (note) note.textContent = agentChat.error && agentChat.loaded
       ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 물어볼 수 있어요"
@@ -575,6 +634,24 @@
         agentChat.error = "";
         loadAgentChat(true);
         setTimeout(function () { refresh.disabled = false; refresh.textContent = idle; }, 400);
+      });
+    }
+    var clearBtn = document.getElementById("agent-chat-clear");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", function () {
+        /* 서버 데이터는 건드리지 않는다 — 누른 시각 이전 항목만 화면에서 숨긴다. */
+        agentChatSetClearedAt(Date.now());
+        paintAgentChat();
+      });
+    }
+    /* "다시 보기" 버튼은 목록 HTML 안에 다시 그려지므로 목록에 위임해서 묶는다. */
+    var list = document.getElementById("agent-chat-list");
+    if (list) {
+      list.addEventListener("click", function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest("#agent-chat-clear-restore") : null;
+        if (!t) return;
+        agentChatSetClearedAt(0);
+        paintAgentChat();
       });
     }
     var form = document.getElementById("agent-chat-form");

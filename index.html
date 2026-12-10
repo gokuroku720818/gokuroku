@@ -14,8 +14,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261210gc159" />
-<link rel="stylesheet" href="agent-chat.css?v=20261210gc159" />
+<link rel="stylesheet" href="styles.css?v=20261210gc160" />
+<link rel="stylesheet" href="agent-chat.css?v=20261210gc160" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -213,7 +213,7 @@
       <section class="dash-card" id="dash-render-chat" aria-labelledby="dash-render-chat-title">
         <header class="dash-card-head">
           <h2 id="dash-render-chat-title">💬 렌더 채팅 · 핫딜 검증</h2>
-          <div class="dash-market-actions"><span class="dash-tag" id="dash-render-chat-tag">—</span><button type="button" class="dash-market-refresh" id="dash-render-chat-open" title="에이전트채팅방 탭에서 전체 대화 보기">전체 보기 →</button><button type="button" class="dash-market-refresh" id="dash-render-chat-refresh" aria-label="렌더 채팅 새로고침">⟳</button></div>
+          <div class="dash-market-actions"><span class="dash-tag" id="dash-render-chat-tag">—</span><button type="button" class="dash-market-refresh" id="dash-render-chat-open" title="에이전트채팅방 탭에서 전체 대화 보기">전체 보기 →</button><button type="button" class="dash-market-refresh" id="dash-render-chat-clear" aria-label="렌더 채팅 정리">🧹 정리</button><button type="button" class="dash-market-refresh" id="dash-render-chat-refresh" aria-label="렌더 채팅 새로고침">⟳</button></div>
         </header>
         <div class="render-chat-list" id="dash-render-chat-list" aria-live="polite"></div>
         <p class="dash-foot" id="dash-render-chat-note">피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 읽기 전용 — 여기서 보낼 수 없습니다</p>
@@ -292,7 +292,7 @@
       <section class="dash-card agent-chat-board" id="agent-chat-board" aria-labelledby="agent-chat-title">
         <header class="dash-card-head">
           <div><h2 id="agent-chat-title">💬 에이전트채팅방</h2><p class="news-subtitle">피클(본폰 자비스) ↔ 메타 뮤즈 · 렌더 릴레이 핫딜 검증 대화 · 여기서 물어볼 수 있어요</p></div>
-          <div class="dash-market-actions"><span class="dash-tag" id="agent-chat-tag">—</span><button type="button" class="dash-market-refresh" id="agent-chat-refresh" aria-label="에이전트채팅방 새로고침">⟳</button></div>
+          <div class="dash-market-actions"><span class="dash-tag" id="agent-chat-tag">—</span><button type="button" class="dash-market-refresh" id="agent-chat-clear" aria-label="에이전트채팅방 정리">🧹 정리</button><button type="button" class="dash-market-refresh" id="agent-chat-refresh" aria-label="에이전트채팅방 새로고침">⟳</button></div>
         </header>
         <p class="agent-chat-notice">여기서 보낸 메시지는 릴레이 서버의 메타 자비스 큐로 가고, 뮤즈가 답하면 이 방에 표시됩니다. 피클도 릴레이 대화([대화] 항목)로 참여할 수 있어요.</p>
         <div class="render-chat-list agent-chat-list" id="agent-chat-list" aria-live="polite"></div>
@@ -448,9 +448,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261210gc159"></script>
-<script src="app.js?v=20261210gc159"></script>
-<script src="agent-chat.js?v=20261210gc159"></script>
+<script src="contract-generated.js?v=20261210gc160"></script>
+<script src="app.js?v=20261210gc160"></script>
+<script src="agent-chat.js?v=20261210gc160"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

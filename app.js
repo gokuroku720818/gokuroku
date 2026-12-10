@@ -7723,11 +7723,18 @@
      feed 항목은 종류별로 가른다: 진짜 검증은 피클 후보(왼쪽) + 뮤즈 검증(왼쪽,
      ✅/❌ + 현재가·할인율·이유) + 읽음 표시, 일반 대화([질문]·[자비스→뮤즈 답변]·
      [대화])는 pass/fail 뱃지 없이 평범한 대화 말풍선 하나로 보인다.
-     날짜 구분선과 말풍선별 시간을 둔다(에이전트채팅방 탭과 같은 규칙). 28초마다 갱신한다. */
+     날짜 구분선과 말풍선별 시간을 둔다(에이전트채팅방 탭과 같은 규칙). 28초마다 갱신한다.
+     🧹 정리 버튼을 누르면 누른 시각 이전 항목을 화면에서만 숨긴다(서버 데이터는
+     그대로, 다시 보기로 되돌릴 수 있다). 정리 시각은 sessionStorage 에만 남고
+     에이전트채팅방 탭과 공유한다. */
   var RENDER_CHAT_POLL_MS = 28000;
   var RENDER_CHAT_MAX = 30;
   var renderChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
   var renderChatTimer = 0;
+  /* 🧹 정리(cutoff) — 버튼을 누른 시각(ms). 에이전트채팅방 탭과 같은 키를 쓴다. */
+  var RENDER_CHAT_CLEAR_KEY = "jabis-office-render-chat-cleared-v1";
+  var renderChatClearedAt = 0;
+  try { renderChatClearedAt = Number(sessionStorage.getItem(RENDER_CHAT_CLEAR_KEY)) || 0; } catch (e) { renderChatClearedAt = 0; }
   function renderChatWon(value) {
     if (value === null || value === undefined || value === "") return "";
     var n = Number(value);
@@ -7859,8 +7866,38 @@
       '<div class="gc-agent-bubble">' + renderChatChatBody(item) + '</div>' +
       '</div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div></section>';
   }
+  /* 정리 시각과 항목 시각 비교 — created_at 을 못 읽는 항목(ts 0)은 새 것으로
+     보고 숨기지 않는다. 에이전트채팅방 탭의 agentChat* 와 같은 규칙이다. */
+  function renderChatItemTs(iso) {
+    var ts = Date.parse(String(iso || ""));
+    return isFinite(ts) ? ts : 0;
+  }
+  function renderChatIsCleared(item) {
+    if (!renderChatClearedAt) return false;
+    var ts = renderChatItemTs(item && item.created_at);
+    return ts > 0 && ts <= renderChatClearedAt;
+  }
+  function renderChatVisibleItems(items) {
+    return (items || []).filter(function (it) { return it && !renderChatIsCleared(it); });
+  }
+  function renderChatHiddenCount(items) {
+    var n = 0;
+    (items || []).forEach(function (it) { if (it && renderChatIsCleared(it)) n += 1; });
+    return n;
+  }
+  function renderChatClearedHTML(hidden) {
+    if (!renderChatClearedAt || !(hidden > 0)) return "";
+    return '<div class="render-chat-cleared">🧹 정리됨 · ' + hidden + '건 숨김 <button type="button" id="dash-render-chat-clear-restore">다시 보기</button></div>';
+  }
+  function renderChatSetClearedAt(ms) {
+    renderChatClearedAt = ms > 0 ? ms : 0;
+    try {
+      if (renderChatClearedAt) sessionStorage.setItem(RENDER_CHAT_CLEAR_KEY, String(renderChatClearedAt));
+      else sessionStorage.removeItem(RENDER_CHAT_CLEAR_KEY);
+    } catch (e) {}
+  }
   function renderChatListHTML(items) {
-    var rows = (items || []).filter(function (it) { return it && String(it.title || "").trim(); });
+    var rows = renderChatVisibleItems(items).filter(function (it) { return String(it.title || "").trim(); });
     if (rows.length > RENDER_CHAT_MAX) rows = rows.slice(-RENDER_CHAT_MAX);
     var out = "";
     var lastDay = "";
@@ -7878,14 +7915,20 @@
     if (!renderChat.loaded && !renderChat.error) return emptyStateHTML("dash-empty", "렌더 채팅을 불러오는 중…");
     if (!renderChat.loaded && renderChat.error) return emptyStateHTML("dash-empty", "렌더 채팅을 불러오지 못했어요 · " + ssalFailReason(renderChat.error));
     var stale = renderChat.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 대화입니다") : "";
-    if (!renderChat.items.length) return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓입니다");
-    return stale + renderChatListHTML(renderChat.items);
+    var hidden = renderChatHiddenCount(renderChat.items);
+    var banner = renderChatClearedHTML(hidden);
+    if (!renderChatVisibleItems(renderChat.items).length) {
+      if (hidden > 0) return stale + banner + emptyStateHTML("dash-empty", "정리했어요 · 새 대화가 오면 여기에 보여요");
+      return stale + emptyStateHTML("dash-empty", "아직 주고받은 핫딜 검증 대화가 없습니다 · 피클이 후보를 올리면 여기에 쌓입니다");
+    }
+    return stale + banner + renderChatListHTML(renderChat.items);
   }
   function paintRenderChat() {
     var list = document.getElementById("dash-render-chat-list");
     if (list) setHTML(list, renderChatHTML());
-    var done = renderChat.items.filter(function (it) { return it && it.status === "done"; }).length;
-    dashText("dash-render-chat-tag", renderChat.items.length ? "검증완료 " + done + "건 / 전체 " + renderChat.items.length + "건" : "—");
+    var visible = renderChatVisibleItems(renderChat.items);
+    var done = visible.filter(function (it) { return it && it.status === "done"; }).length;
+    dashText("dash-render-chat-tag", visible.length ? "검증완료 " + done + "건 / 전체 " + visible.length + "건" : (renderChatHiddenCount(renderChat.items) > 0 ? "🧹 정리됨" : "—"));
     dashText("dash-render-chat-note", renderChat.error && renderChat.loaded
       ? "갱신 실패 · 마지막 대화입니다 · 렌더 릴레이 읽기 전용 — 여기서 보낼 수 없습니다"
       : "피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이로 주고받는 핫딜 검증 대화 · 읽기 전용 — 여기서 보낼 수 없습니다");
@@ -7895,6 +7938,17 @@
       renderChat.error = "";
       loadRenderChat(true);
       setTimeout(end, 400);
+    };
+    var clearBtn = document.getElementById("dash-render-chat-clear");
+    if (clearBtn) clearBtn.onclick = function () {
+      /* 서버 데이터는 건드리지 않는다 — 누른 시각 이전 항목만 화면에서 숨긴다. */
+      renderChatSetClearedAt(Date.now());
+      paintRenderChat();
+    };
+    var restoreBtn = document.getElementById("dash-render-chat-clear-restore");
+    if (restoreBtn) restoreBtn.onclick = function () {
+      renderChatSetClearedAt(0);
+      paintRenderChat();
     };
   }
   function loadRenderChat(force) {

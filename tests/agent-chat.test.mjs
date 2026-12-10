@@ -56,14 +56,19 @@ function makeRender(initial, local) {
     extractFn("agentChatKind") + "\n" + extractFn("agentChatChatSpeaker") + "\n" +
     extractFn("agentChatChatBody") + "\n" + extractFn("agentChatTurnHTML") + "\n" +
     extractFn("agentChatDealTurnHTML") + "\n" + extractFn("agentChatChatTurnHTML") + "\n" +
-    extractFn("agentChatLocalTurnHTML") + "\n" + extractFn("agentChatListHTML") + "\n" +
-    extractFn("agentChatHTML") + "\n" +
+    extractFn("agentChatLocalTurnHTML") + "\n" +
+    extractFn("agentChatItemTs") + "\n" + extractFn("agentChatIsCleared") + "\n" +
+    extractFn("agentChatLocalIsCleared") + "\n" + extractFn("agentChatVisibleItems") + "\n" +
+    extractFn("agentChatHiddenCount") + "\n" + extractFn("agentChatClearedHTML") + "\n" +
+    extractFn("agentChatSetClearedAt") + "\n" +
+    extractFn("agentChatListHTML") + "\n" + extractFn("agentChatHTML") + "\n" +
     "var AGENT_CHAT_MAX = 100;\n" +
     "var AGENT_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
     "var AGENT_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
+    "var agentChatClearedAt = " + JSON.stringify((initial && initial.clearedAt) || 0) + ";\n" +
     "var agentChat = " + JSON.stringify({ loaded: true, loading: false, at: 0, items: [], error: "", ...initial }) + ";\n" +
     "var agentChatMsgs = " + JSON.stringify(local || []) + ";\n" +
-    "\nreturn { agentChatKind: agentChatKind, agentChatTurnHTML: agentChatTurnHTML, agentChatLocalTurnHTML: agentChatLocalTurnHTML, agentChatListHTML: agentChatListHTML, agentChatHTML: agentChatHTML };";
+    "\nreturn { agentChatKind: agentChatKind, agentChatTurnHTML: agentChatTurnHTML, agentChatLocalTurnHTML: agentChatLocalTurnHTML, agentChatListHTML: agentChatListHTML, agentChatHTML: agentChatHTML, agentChatSetClearedAt: agentChatSetClearedAt, agentChatVisibleItems: agentChatVisibleItems, agentChatHiddenCount: agentChatHiddenCount, agentChatClearedHTML: agentChatClearedHTML };";
   return new Function(source)();
 }
 
@@ -128,7 +133,7 @@ const LOCAL_DONE = {
 
 test("내비게이션에 에이전트채팅방 탭이 있고 입력창이 있다", () => {
   assert.match(html, /<button type="button" data-screen="agentchat">에이전트채팅방<\/button>/);
-  for (const id of ["agent-chat-board", "agent-chat-list", "agent-chat-tag", "agent-chat-note", "agent-chat-refresh", "agent-chat-form", "agent-chat-input", "agent-chat-send", "agent-chat-send-note"]) {
+  for (const id of ["agent-chat-board", "agent-chat-list", "agent-chat-tag", "agent-chat-note", "agent-chat-refresh", "agent-chat-clear", "agent-chat-form", "agent-chat-input", "agent-chat-send", "agent-chat-send-note"]) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} 가 index.html 에 없습니다`);
   }
   assert.match(html, /<script src="agent-chat\.js\?v=[0-9A-Za-z]+"><\/script>/);
@@ -352,6 +357,49 @@ test("목록은 최근 100건까지만 시간 순으로 그린다 — 카드 30�
   assert.doesNotMatch(out, /상품 4<\/strong>/);
   assert.ok(out.indexOf("상품 5") < out.indexOf("상품 104"));
   assert.match(agent, /var AGENT_CHAT_MAX = 100;/);
+});
+
+test("🧹 정리 버튼은 화면에서만 숨기고 다시 보기로 되돌린다", () => {
+  /* 버튼이 헤더에 있고, 정리 시각은 sessionStorage 키 하나로 탭·카드가 공유한다. */
+  assert.match(html, /id="agent-chat-clear"/);
+  const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
+  assert.match(board, /🧹 정리<\/button>/);
+  assert.match(agent, /var AGENT_CHAT_CLEAR_KEY = "jabis-office-render-chat-cleared-v1";/);
+  assert.match(extractFn("agentChatSetClearedAt"), /sessionStorage\.setItem\(AGENT_CHAT_CLEAR_KEY/);
+  assert.match(extractFn("agentChatSetClearedAt"), /sessionStorage\.removeItem\(AGENT_CHAT_CLEAR_KEY/);
+  assert.doesNotMatch(extractFn("agentChatSetClearedAt"), /fetch|agentChatPost|archive/, "정리는 서버를 건드리지 않는다");
+  assert.match(extractFn("initAgentChat"), /getElementById\("agent-chat-clear"\)/);
+  assert.match(extractFn("initAgentChat"), /agentChatSetClearedAt\(Date\.now\(\)\)/);
+  assert.match(extractFn("initAgentChat"), /agent-chat-clear-restore/);
+  assert.match(css, /\.render-chat-cleared\{/);
+
+  /* cutoff 이전 항목은 숨기고, 이후 항목은 보인다. */
+  const cleared = makeRender({ items: [DONE, PENDING], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  const out = cleared.agentChatHTML();
+  assert.match(out, /🧹 정리됨 · 1건 숨김/);
+  assert.match(out, /다시 보기/);
+  assert.doesNotMatch(out, /켈로그 아몬드 푸레이크 600g/);
+  assert.match(out, /락앤락 실리콘 멀티 찜기 1\.2L/);
+  /* 새로 들어온 항목은 다음 폴링 때 정상적으로 보인다. */
+  const fresh = makeRender({ items: [DONE, PENDING, { ...PENDING, id: "mh_9", title: "새로 온 상품", created_at: "2026-12-10T09:30:00+09:00" }], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  assert.match(fresh.agentChatHTML(), /새로 온 상품/);
+  /* 전부 정리하면 정리 문구가 보인다. */
+  const all = makeRender({ items: [DONE], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  assert.match(all.agentChatHTML(), /정리했어요 · 새 대화가 오면 여기에 보여요/);
+  assert.doesNotMatch(all.agentChatHTML(), /아직 주고받은 핫딜 검증 대화가 없습니다/);
+  /* 날짜 없는 항목은 정리로 사라지지 않는다. */
+  const nodate = makeRender({ items: [{ ...DONE, created_at: "" }], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  assert.match(nodate.agentChatHTML(), /켈로그 아몬드 푸레이크 600g/);
+  /* 내 메시지도 정리 시각 이전이면 숨긴다. */
+  const local = makeRender({ items: [], clearedAt: Date.parse("2026-12-10T10:10:00+09:00") }, [LOCAL_DONE, LOCAL_PENDING]);
+  assert.match(local.agentChatHTML(), /🧹 정리됨 · 2건 숨김/);
+  assert.doesNotMatch(local.agentChatHTML(), /로우차트 주소 알려줘/);
+  assert.doesNotMatch(local.agentChatHTML(), /오늘 점심 뭐 먹지\?/);
+  /* 다시 보기는 정리 시각을 지운다. */
+  const r = makeRender({ items: [DONE], clearedAt: Date.parse("2026-12-10T09:15:00+09:00") });
+  r.agentChatSetClearedAt(0);
+  assert.match(r.agentChatHTML(), /켈로그 아몬드 푸레이크 600g/);
+  assert.doesNotMatch(r.agentChatHTML(), /정리됨/);
 });
 
 test("빈·오류·로딩 문구가 상태를 구분한다", () => {
