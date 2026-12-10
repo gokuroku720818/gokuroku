@@ -54,3 +54,17 @@ html[data-view="agentchat"] .backdrop{display:none!important}
   .office-nav{gap:4px;padding:7px 8px 0}
   .office-nav button{flex:1 1 0;padding:9px 3px;font-size:10.5px;letter-spacing:-.02em}
 }
+
+/* ── 2분할 전환 바 (🤝 3자 대화방 | 🔥 핫딜 검증) ── */
+.agent-chat-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:560px;margin:10px auto 0;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--card-2,rgba(127,127,127,.08))}
+.agent-mode-btn{border:none;border-radius:9px;padding:7px 8px;background:transparent;color:var(--muted);font-family:var(--sans);font-size:12px;font-weight:700;cursor:pointer;transition:background .15s,color .15s}
+.agent-mode-btn.active{background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.14)}
+
+/* ── 3자 대화방 말풍선 · 대상 배지 · 입력 대상 선택 칩 ── */
+.agent-room-targets{display:flex;align-items:center;flex-wrap:wrap;gap:6px;max-width:560px;margin:8px auto 0;padding:0 2px}
+.agent-room-targets[hidden]{display:none!important}
+.agent-target-chip{padding:4px 10px;border:1px solid var(--line-2,var(--line));border-radius:999px;background:var(--card-2,transparent);color:var(--muted);font-family:var(--sans);font-size:11px;font-weight:700;cursor:pointer}
+.agent-target-chip.active{border-color:var(--accent);background:var(--accent-soft,rgba(59,130,246,.16));color:var(--text)}
+.render-chat-bubble-agy{background:rgba(99,102,241,.14);border:1px solid rgba(129,140,248,.32)}
+.render-chat-turn .gc-agent-bubble .agent-room-to-badge,.render-chat-turn .gc-user-bubble .agent-room-to-badge{display:inline-block;margin:0 5px 0 0;padding:1px 6px;border-radius:999px;background:rgba(127,127,127,.16);color:inherit;font-size:10px;font-weight:700;vertical-align:baseline}
+.agent-room-ref-link{display:block;margin-top:4px;font-size:10.5px;text-decoration:underline;word-break:break-all}

@@ -62,6 +62,9 @@
   try { agentChatClearedAt = Number(sessionStorage.getItem(AGENT_CHAT_CLEAR_KEY)) || 0; } catch (e) { agentChatClearedAt = 0; }
 
   var agentChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  var agentRoom = { loaded: false, loading: false, at: 0, items: [], readCursors: {}, error: "" };
+  var agentChatMode = "room";
+  var agentRoomTarget = "all";
   var agentChatTimer = 0;
   var agentChatMsgs = [];
   var agentChatPollingReplies = false;
@@ -387,6 +390,175 @@
     return stale + banner + agentChatListHTML(agentChat.items);
   }
 
+  /* ── 🤝 3자 공용 대화방 (/api/agent-room/*) ── */
+  function agentRoomSpeakerMeta(actor) {
+    var key = String(actor || "").toLowerCase();
+    if (key === "pickle") return { avatar: "🥒", name: "피클 · 본폰 자비스", color: "#7fd4ff", cls: "" };
+    if (key === "muse") return { avatar: "🤖", name: "메타 뮤즈", color: "#a78bfa", cls: "" };
+    if (key === "agy") return { avatar: "🚀", name: "안티그래비티(AGY)", color: "#818cf8", cls: " render-chat-bubble-agy" };
+    return { avatar: "👤", name: "대표님", color: "#fbbf24", cls: "" };
+  }
+
+  function agentRoomTargetLabel(target) {
+    var key = String(target || "all").toLowerCase();
+    if (key === "pickle") return "@피클";
+    if (key === "muse") return "@뮤즈";
+    if (key === "agy") return "@AGY";
+    return "@전체";
+  }
+
+  function agentRoomItemHTML(item) {
+    var when = agentChatTime(item.created_at);
+    var toBadge = '<span class="agent-room-to-badge">' + esc(agentRoomTargetLabel(item.to)) + '</span>';
+    var msgText = esc(String(item.message || "")).replace(/\n/g, "<br>");
+    var ref = safeUrl(item.ref_url);
+    var refHTML = ref
+      ? '<a class="agent-room-ref-link" href="' + esc(ref) + '" target="_blank" rel="noopener noreferrer">📎 연결 파일/링크 보기 ↗</a>'
+      : "";
+    if (String(item.from || "").toLowerCase() === "user") {
+      return '<section class="gc-turn render-chat-turn render-chat-mine">' +
+        '<div class="gc-user-row"><span class="gc-time">' + esc(when || "시간 없음") + '</span>' +
+        '<div class="gc-user-bubble">' + toBadge + msgText + refHTML + '</div></div></section>';
+    }
+    var meta = agentRoomSpeakerMeta(item.from);
+    return '<section class="gc-turn render-chat-turn render-chat-chat">' +
+      '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + meta.avatar + '</span><div class="gc-agent-content">' +
+      '<span class="gc-agent-name" style="color:' + meta.color + '">' + esc(meta.name) + '</span>' +
+      '<div class="gc-agent-bubble' + meta.cls + '">' + toBadge + msgText + refHTML + '</div>' +
+      '</div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div></section>';
+  }
+
+  function agentRoomListHTML(items) {
+    var rows = (items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
+    if (rows.length > AGENT_CHAT_MAX) rows = rows.slice(-AGENT_CHAT_MAX);
+    var out = "";
+    var lastDay = "";
+    rows.forEach(function (it) {
+      var day = agentChatDayKeyIso(it.created_at);
+      if (day && day !== lastDay) {
+        out += '<div class="render-chat-date">' + esc(agentChatDateLabel(day)) + '</div>';
+        lastDay = day;
+      }
+      out += agentRoomItemHTML(it);
+    });
+    return out;
+  }
+
+  function agentRoomHTML() {
+    if (!agentRoom.loaded && !agentRoom.error) return emptyStateHTML("dash-empty", "3자 대화방을 불러오는 중…");
+    if (!agentRoom.loaded && agentRoom.error) return emptyStateHTML("dash-empty", "3자 대화방을 불러오지 못했어요 · " + agentChatFailReason(agentRoom.error));
+    var stale = agentRoom.error ? emptyStateHTML("dash-empty", "⚠️ 갱신하지 못했습니다 · 마지막으로 받은 대화입니다") : "";
+    var total = (agentRoom.items || []).length;
+    var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
+    var hidden = Math.max(0, total - visible.length);
+    var banner = agentChatClearedHTML(hidden);
+    if (!visible.length) {
+      if (hidden > 0) return stale + banner + emptyStateHTML("dash-empty", "정리했어요 · 새 대화가 오면 여기에 보여요");
+      return stale + emptyStateHTML("dash-empty", "아직 3자 대화방 메시지가 없습니다 · 아래에서 @피클·@뮤즈·@AGY에게 바로 말을 걸어보세요");
+    }
+    return stale + banner + agentRoomListHTML(agentRoom.items);
+  }
+
+  function paintAgentRoom() {
+    var list = document.getElementById("agent-chat-list");
+    if (list) setAgentChatHTML(list, agentRoomHTML());
+    var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
+    var tag = document.getElementById("agent-chat-tag");
+    if (tag) tag.textContent = visible.length ? "대화 " + visible.length + "건 · 실시간" : ((agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기");
+    var sub = document.getElementById("agent-chat-subtitle");
+    if (sub) sub.textContent = "피클 · 메타 뮤즈 · 안티그래비티(AGY) 3자 실시간 대화 · 여기서 물어볼 수 있어요";
+    var notice = document.getElementById("agent-chat-notice");
+    if (notice) notice.textContent = "피클·메타 뮤즈·안티그래비티(AGY)가 같은 대화방에서 멘션으로 협업해요. 아래 대상을 골라 바로 한마디 보낼 수 있습니다.";
+    var note = document.getElementById("agent-chat-note");
+    if (note) note.textContent = agentRoom.error && agentRoom.loaded
+      ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 말 걸 수 있어요"
+      : "피클·메타 뮤즈·안티그래비티(AGY) 3자 공용 대화방 · 5초마다 자동 갱신";
+  }
+
+  function paintActiveAgentChat() {
+    var targetsEl = document.getElementById("agent-room-targets");
+    var input = document.getElementById("agent-chat-input");
+    if (targetsEl) targetsEl.hidden = agentChatMode !== "room";
+    if (input) {
+      input.placeholder = agentChatMode === "room" ? "피클·뮤즈·AGY에게 말 걸기" : "뮤즈·피클에게 물어보기";
+    }
+    document.querySelectorAll(".agent-mode-btn").forEach(function (btn) {
+      var active = btn.getAttribute("data-ac-mode") === agentChatMode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    if (agentChatMode === "room") {
+      paintAgentRoom();
+    } else {
+      var sub = document.getElementById("agent-chat-subtitle");
+      if (sub) sub.textContent = "피클(본폰 자비스) ↔ 메타 뮤즈 · 렌더 릴레이 핫딜 검증 대화 · 여기서 물어볼 수 있어요";
+      var notice = document.getElementById("agent-chat-notice");
+      if (notice) notice.textContent = "여기서 보낸 메시지는 릴레이 서버의 메타 뮤즈 큐로 가고, 뮤즈가 답하면 이 방에 표시됩니다. 피클도 릴레이 대화([대화] 항목)로 참여할 수 있어요.";
+      paintAgentChat();
+    }
+  }
+
+  function loadAgentRoom(force) {
+    if (agentRoom.loading) return;
+    if (!force && agentRoom.at && Date.now() - agentRoom.at < AGENT_CHAT_POLL_MS) return;
+    agentRoom.loading = true;
+    agentChatFetch("/api/agent-room/messages?limit=" + AGENT_CHAT_MAX, function (j, status) {
+      agentRoom.loading = false;
+      if (j && j.ok === true && Array.isArray(j.items)) {
+        agentRoom.at = Date.now();
+        agentRoom.items = j.items;
+        agentRoom.readCursors = j.read_cursors || {};
+        agentRoom.loaded = true;
+        agentRoom.error = "";
+      } else {
+        agentRoom.at = Date.now();
+        agentRoom.error = agentChatFailKind(status);
+      }
+      if (agentChatMode === "room") paintAgentRoom();
+    });
+  }
+
+  function sendAgentRoomMessage(text) {
+    var input = document.getElementById("agent-chat-input");
+    var button = document.getElementById("agent-chat-send");
+    if (agentChatSending) return;
+    agentChatSending = true;
+    if (button) button.disabled = true;
+    agentChatPost("/api/agent-room/post", { from: "user", to: agentRoomTarget, message: text }, function (j, status) {
+      agentChatSending = false;
+      if (button) button.disabled = false;
+      if (j && j.ok === true && j.item) {
+        agentRoom.items.push(j.item);
+        if (agentRoom.items.length > AGENT_CHAT_MAX) agentRoom.items = agentRoom.items.slice(-AGENT_CHAT_MAX);
+        agentRoom.loaded = true;
+        agentRoom.error = "";
+        if (input) input.value = "";
+        if (agentChatMode === "room") {
+          agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
+          paintAgentRoom();
+        }
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 3000);
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 8000);
+      } else {
+        if (agentChatMode === "room") {
+          agentChatSendNote(status === 401 || status === 403
+            ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
+            : status === 429
+              ? "보내지 못했어요 · 요청이 잠시 많거나 자동 대화 한도(6회)에 도달했어요"
+              : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        }
+      }
+    });
+  }
+
+  function setAgentChatMode(mode) {
+    agentChatMode = mode === "hotdeal" ? "hotdeal" : "room";
+    agentChatSendNote("");
+    paintActiveAgentChat();
+    if (agentChatMode === "room") loadAgentRoom(false);
+    else { loadAgentChat(false); pollAgentChatReplies(); }
+  }
+
   function paintAgentChat() {
     var list = document.getElementById("agent-chat-list");
     if (list) setAgentChatHTML(list, agentChatHTML());
@@ -508,14 +680,18 @@
         if (agentChatMsgs.length > AGENT_CHAT_MSG_MAX) agentChatMsgs = agentChatMsgs.slice(-AGENT_CHAT_MSG_MAX);
         saveAgentChatMsgs();
         if (input) input.value = "";
-        agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
-        paintAgentChat();
-        setTimeout(function () { pollAgentChatReplies(); }, 8000);
-        setTimeout(function () { pollAgentChatReplies(); }, 30000);
+        if (agentChatMode === "hotdeal") {
+          agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
+          paintAgentChat();
+        }
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "hotdeal") pollAgentChatReplies(); }, 8000);
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "hotdeal") pollAgentChatReplies(); }, 30000);
       } else {
-        agentChatSendNote(status === 401 || status === 403
-          ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
-          : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        if (agentChatMode === "hotdeal") {
+          agentChatSendNote(status === 401 || status === 403
+            ? "보내지 못했어요 · Google 세션을 다시 확인해 주세요"
+            : "보내지 못했어요 · 연결을 확인하고 다시 시도해 주세요");
+        }
       }
     });
   }
@@ -550,8 +726,10 @@
       });
       if (gotReply) {
         saveAgentChatMsgs();
-        agentChatSendNote("");
-        paintAgentChat();
+        if (agentChatMode === "hotdeal") {
+          agentChatSendNote("");
+          paintAgentChat();
+        }
       }
     });
   }
@@ -571,7 +749,7 @@
         agentChat.at = Date.now();
         agentChat.error = agentChatFailKind(status);
       }
-      paintAgentChat();
+      if (agentChatMode === "hotdeal") paintAgentChat();
     });
   }
 
@@ -584,8 +762,12 @@
     agentChatTimer = setInterval(function () {
       if (document.hidden) return;
       if (!agentChatViewOpen()) { stopAgentChatPolling(); return; }
-      loadAgentChat(true);
-      pollAgentChatReplies();
+      if (agentChatMode === "room") {
+        loadAgentRoom(true);
+      } else {
+        loadAgentChat(true);
+        pollAgentChatReplies();
+      }
     }, AGENT_CHAT_POLL_MS);
   }
 
@@ -594,9 +776,13 @@
   }
 
   function openAgentChatTab() {
-    paintAgentChat();
-    loadAgentChat(false);
-    pollAgentChatReplies();
+    paintActiveAgentChat();
+    if (agentChatMode === "room") {
+      loadAgentRoom(false);
+    } else {
+      loadAgentChat(false);
+      pollAgentChatReplies();
+    }
     startAgentChatPolling();
   }
 
@@ -624,6 +810,7 @@
     var openBtn = document.getElementById("dash-render-chat-open");
     if (openBtn) {
       openBtn.addEventListener("click", function () {
+        agentChatMode = "hotdeal";
         if (navBtn) navBtn.click();
         else { document.documentElement.dataset.view = "agentchat"; syncAgentChatView(); }
       });
@@ -634,8 +821,13 @@
         var idle = refresh.textContent;
         refresh.disabled = true;
         refresh.textContent = "…";
-        agentChat.error = "";
-        loadAgentChat(true);
+        if (agentChatMode === "room") {
+          agentRoom.error = "";
+          loadAgentRoom(true);
+        } else {
+          agentChat.error = "";
+          loadAgentChat(true);
+        }
         setTimeout(function () { refresh.disabled = false; refresh.textContent = idle; }, 400);
       });
     }
@@ -644,9 +836,24 @@
       clearBtn.addEventListener("click", function () {
         /* 서버 데이터는 건드리지 않는다 — 누른 시각 이전 항목만 화면에서 숨긴다. */
         agentChatSetClearedAt(Date.now());
-        paintAgentChat();
+        paintActiveAgentChat();
       });
     }
+    document.querySelectorAll(".agent-mode-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        setAgentChatMode(btn.getAttribute("data-ac-mode"));
+      });
+    });
+    document.querySelectorAll(".agent-target-chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        agentRoomTarget = chip.getAttribute("data-ac-target") || "all";
+        document.querySelectorAll(".agent-target-chip").forEach(function (c) {
+          var active = c === chip;
+          c.classList.toggle("active", active);
+          c.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      });
+    });
     /* "다시 보기" 버튼은 목록 HTML 안에 다시 그려지므로 목록에 위임해서 묶는다. */
     var list = document.getElementById("agent-chat-list");
     if (list) {
@@ -654,7 +861,7 @@
         var t = ev.target && ev.target.closest ? ev.target.closest("#agent-chat-clear-restore") : null;
         if (!t) return;
         agentChatSetClearedAt(0);
-        paintAgentChat();
+        paintActiveAgentChat();
       });
     }
     var form = document.getElementById("agent-chat-form");
@@ -666,7 +873,8 @@
         var text = String(input.value || "").trim();
         if (!text) return;
         if (text.length > AGENT_CHAT_MAX_MESSAGE) text = text.slice(0, AGENT_CHAT_MAX_MESSAGE);
-        sendAgentChatMessage(text);
+        if (agentChatMode === "room") sendAgentRoomMessage(text);
+        else sendAgentChatMessage(text);
       });
     }
     /* 탭 전환은 data-view 로 본다 — app.js 의 showScreen 이 어느 경로로 화면을
@@ -680,7 +888,10 @@
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-view"] });
     }
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden && agentChatViewOpen()) loadAgentChat(false);
+      if (!document.hidden && agentChatViewOpen()) {
+        if (agentChatMode === "room") loadAgentRoom(false);
+        else loadAgentChat(false);
+      }
     });
     syncAgentChatView();
   }
