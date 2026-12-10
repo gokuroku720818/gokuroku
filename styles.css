@@ -2358,6 +2358,35 @@ html[data-theme="light"] {
 .dash-card-head h2 .dash-subtitle { font-size: 10px; font-weight: 600; color: var(--muted-2); }
 .dash-tag { padding: 3px 8px; font-size: 9.5px; letter-spacing: .02em; }
 
+/* gc165 — 카드 접기/순서 + 오늘 뷰. 접힌 카드는 머리만 남긴다(안쪽은 숨길 뿐이라
+   폴링·새로고침 버튼 동작은 그대로). 버튼은 작고 담백하게 머리 오른쪽에 둔다. */
+.dash-card-tools { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; }
+.dash-card-tool {
+  min-width: 24px; min-height: 24px; padding: 0 5px;
+  border: 1px solid transparent; border-radius: 7px; background: transparent;
+  color: var(--muted-2); font-family: var(--sans); font-size: 11px; font-weight: 700;
+  line-height: 1; cursor: pointer;
+}
+.dash-card-tool:hover { border-color: var(--line-2); color: var(--text); background: var(--card-2); }
+.dash-card-tool:disabled { opacity: .35; cursor: default; }
+.dash-card.is-collapsed > :not(.dash-card-head) { display: none; }
+.dash-card.is-collapsed { padding-bottom: 10px; }
+.today-groups { display: flex; flex-direction: column; gap: 12px; }
+.today-group h3 {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin: 0 0 5px; font-size: 11.5px; font-weight: 800; color: var(--text);
+}
+.today-group h3 .today-more { flex: 0 0 auto; font-size: 10px; font-weight: 700; color: var(--muted-2); text-decoration: none; white-space: nowrap; }
+.today-group h3 .today-more:hover { color: var(--text); text-decoration: underline; }
+.today-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
+.today-list li { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; line-height: 1.45; }
+.today-list .today-link { flex: 1 1 auto; min-width: 0; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.today-list .today-link:hover { text-decoration: underline; }
+.today-list .today-meta { flex: 0 0 auto; color: var(--muted-2); font-size: 10px; white-space: nowrap; }
+.today-list .today-ext { flex: 0 0 auto; color: var(--accent); font-size: 10px; text-decoration: none; white-space: nowrap; }
+.today-list .today-ext:hover { text-decoration: underline; }
+.today-empty { margin: 0; color: var(--muted); font-size: 11.5px; }
+
 /* 머리말 — 제목과 행동 버튼의 높이·간격을 맞춘다 */
 .dash-head { align-items: center; gap: 14px; }
 .dash-title h1 { font-weight: 850; letter-spacing: -.04em; }

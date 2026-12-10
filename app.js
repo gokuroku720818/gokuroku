@@ -7670,6 +7670,7 @@
       : "시트 Events 탭 · 읽기 전용");
     bindEventsControls();
     paintSsalPrizes();   /* 🪙 쌀먹 카드의 경품 패널도 같은 목록을 쓴다 — 함께 갱신 */
+    paintToday();   /* gc165 — 오늘 마감 경품이 바뀌면 오늘 뷰도 함께 갱신 */
   }
 
   /* 🎁 경품이벤트현황 · 릴레이 등록 — 쌀먹 cron이 릴레이 서버(`/api/prize-events`)
@@ -7749,6 +7750,7 @@
       loadPrizeEvents(true);
       setTimeout(end, 400);
     };
+    paintToday();   /* gc165 — 릴레이 등록 경품이 바뀌면 오늘 뷰도 함께 갱신 */
   }
 
   /* 💬 렌더 채팅 · 핫딜 검증 — 피클(본폰 자비스)과 메타 뮤즈가 렌더 릴레이
@@ -9729,6 +9731,264 @@
     });
   }
 
+  /* ===================== gc165 — 오늘 뷰 + 카드 접기/순서 =====================
+     첫 화면이 길어 자주 보는 카드만 위에 두고 나머지는 접어둘 수 있게 한다.
+     · 접기/펼치기 + 위/아래 이동 버튼은 JS가 각 카드 머리에 붙인다(index.html은 건드리지 않는다).
+       카드 전체 클릭 핸들러는 버튼에서 온 클릭을 이미 건너뛰므로(1923행 근처) 같이 열리지 않는다.
+     · 접힘·순서는 localStorage에 저장해 새로고침 뒤에도 유지한다.
+     · 순서는 `.dash-grid` 안에서만 바꾼다 — 그리드 밖 카드(쌀먹)는 전체 너비 자리라
+       그리드로 옮기면 레이아웃이 깨진다. 쌀먹·오늘 카드는 접기만 된다.
+     · 오늘 뷰는 KST 오늘 날짜(`kstToday`)로 경품 마감·할 일 기한·일정을 모아 보여 준다. */
+  var DASH_CARD_ORDER_KEY = "jabis-office-dash-order-v1";
+  var DASH_CARD_COLLAPSED_KEY = "jabis-office-dash-collapsed-v1";
+  var DASH_GRID_CARD_IDS = ["dash-calendar", "dash-tasks", "dash-pickle-acts", "dash-obsidian-inbox",
+    "dash-routines", "dash-events", "dash-prize-events", "dash-render-chat", "dash-briefings"];
+  var DASH_COLLAPSIBLE_CARD_IDS = DASH_GRID_CARD_IDS.concat(["dash-ssalmeok", "dash-today"]);
+  var todayCalEvents = [];   /* paintDashboard가 받은 캘린더 일정 — 오늘 뷰가 다시 읽는다 */
+
+  function dashPrefsRead(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) { return null; }
+  }
+  function dashPrefsWrite(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* 저장 실패해도 화면은 그대로 */ }
+  }
+
+  /* 저장된 순서 — 모르는 id·빠진 카드는 버리고, 저장에 없던 새 카드는 맨 뒤에 둔다. */
+  function dashCardOrder() {
+    var saved = dashPrefsRead(DASH_CARD_ORDER_KEY);
+    var order = [];
+    if (Array.isArray(saved)) {
+      saved.forEach(function (id) {
+        if (DASH_GRID_CARD_IDS.indexOf(id) >= 0 && order.indexOf(id) < 0) order.push(id);
+      });
+    }
+    DASH_GRID_CARD_IDS.forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
+    return order;
+  }
+  function applyDashCardOrder() {
+    var grid = document.querySelector(".dash-grid");
+    if (!grid) return;
+    dashCardOrder().forEach(function (id) {
+      var card = document.getElementById(id);
+      if (card && card.parentNode === grid) grid.appendChild(card);
+    });
+  }
+  function moveDashCard(id, dir) {
+    var grid = document.querySelector(".dash-grid");
+    var card = document.getElementById(id);
+    if (!grid || !card || card.parentNode !== grid) return;
+    var order = dashCardOrder();
+    var at = order.indexOf(id), to = at + dir;
+    if (at < 0 || to < 0 || to >= order.length) return;
+    order.splice(at, 1);
+    order.splice(to, 0, id);
+    dashPrefsWrite(DASH_CARD_ORDER_KEY, order);
+    applyDashCardOrder();
+    syncDashCardTools();
+  }
+
+  function dashCollapsedSet() {
+    var saved = dashPrefsRead(DASH_CARD_COLLAPSED_KEY);
+    var out = {};
+    if (saved && typeof saved === "object") {
+      Object.keys(saved).forEach(function (id) { if (saved[id]) out[id] = true; });
+    }
+    return out;
+  }
+  function applyDashCardCollapsed() {
+    var collapsed = dashCollapsedSet();
+    DASH_COLLAPSIBLE_CARD_IDS.forEach(function (id) {
+      var card = document.getElementById(id);
+      if (card) card.classList.toggle("is-collapsed", !!collapsed[id]);
+    });
+    syncDashCardTools();
+  }
+  function toggleDashCard(id) {
+    var card = document.getElementById(id);
+    if (!card) return;
+    var collapsed = dashCollapsedSet();
+    if (collapsed[id]) delete collapsed[id]; else collapsed[id] = true;
+    dashPrefsWrite(DASH_CARD_COLLAPSED_KEY, collapsed);
+    applyDashCardCollapsed();
+  }
+
+  /* 머리 버튼 문구·맨 위/맨 아래 비활성화 — 순서·접힘이 바뀔 때마다 맞춘다. */
+  function syncDashCardTools() {
+    var collapsed = dashCollapsedSet();
+    var order = dashCardOrder();
+    DASH_COLLAPSIBLE_CARD_IDS.forEach(function (id) {
+      var card = document.getElementById(id);
+      if (!card) return;
+      var toggle = card.querySelector('[data-dash-toggle="' + id + '"]');
+      if (toggle) {
+        var isCol = !!collapsed[id];
+        toggle.textContent = isCol ? "▸ 펼치기" : "▾ 접기";
+        toggle.setAttribute("aria-expanded", isCol ? "false" : "true");
+        toggle.title = isCol ? "카드 펼치기" : "카드 접기";
+      }
+      var at = order.indexOf(id);
+      var up = card.querySelector('[data-dash-move="' + id + '"][data-dash-dir="-1"]');
+      var down = card.querySelector('[data-dash-move="' + id + '"][data-dash-dir="1"]');
+      if (up) up.disabled = at <= 0;
+      if (down) down.disabled = at < 0 || at >= order.length - 1;
+    });
+  }
+
+  /* 머리 오른쪽 도구 — DOM API로만 붙인다(HTML 문자열을 만들지 않는다).
+     속성 이름은 리터럴로만 적는다 — 동적 키(setAttribute(key, …))는 XSS 검사기가
+     어떤 속성인지 알 수 없어 위반으로 본다. */
+  function dashCardToolButton(label, attrs) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dash-card-tool";
+    btn.textContent = label;
+    if (attrs.move) btn.setAttribute("data-dash-move", attrs.move);
+    if (attrs.dir) btn.setAttribute("data-dash-dir", attrs.dir);
+    if (attrs.toggle) btn.setAttribute("data-dash-toggle", attrs.toggle);
+    if (attrs.label) btn.setAttribute("aria-label", attrs.label);
+    if (attrs.title) btn.setAttribute("title", attrs.title);
+    return btn;
+  }
+  function buildDashCardTools() {
+    DASH_COLLAPSIBLE_CARD_IDS.forEach(function (id) {
+      var card = document.getElementById(id);
+      if (!card) return;
+      var head = card.querySelector(".dash-card-head");
+      if (!head || head.querySelector(".dash-card-tools")) return;
+      var tools = document.createElement("div");
+      tools.className = "dash-card-tools";
+      if (DASH_GRID_CARD_IDS.indexOf(id) >= 0) {
+        tools.appendChild(dashCardToolButton("↑", { move: id, dir: "-1", label: "카드 위로 이동", title: "위로 이동" }));
+        tools.appendChild(dashCardToolButton("↓", { move: id, dir: "1", label: "카드 아래로 이동", title: "아래로 이동" }));
+      }
+      tools.appendChild(dashCardToolButton("▾ 접기", { toggle: id, label: "카드 접기·펼치기" }));
+      head.appendChild(tools);
+    });
+    /* 그리드 안 버튼은 그리드 위임 한 번으로 받는다. 그리드 밖 카드(쌀먹·오늘)는 각자 묶는다. */
+    var grid = document.querySelector(".dash-grid");
+    if (grid && !grid.getAttribute("data-dash-tools-bound")) {
+      grid.setAttribute("data-dash-tools-bound", "1");
+      grid.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-dash-move],[data-dash-toggle]") : null;
+        if (!btn) return;
+        if (btn.getAttribute("data-dash-move")) moveDashCard(btn.getAttribute("data-dash-move"), Number(btn.getAttribute("data-dash-dir")) || 0);
+        else if (btn.getAttribute("data-dash-toggle")) toggleDashCard(btn.getAttribute("data-dash-toggle"));
+      });
+    }
+    ["dash-ssalmeok", "dash-today"].forEach(function (id) {
+      var card = document.getElementById(id);
+      if (!card || card.getAttribute("data-dash-tools-bound")) return;
+      card.setAttribute("data-dash-tools-bound", "1");
+      card.addEventListener("click", function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-dash-toggle]") : null;
+        if (btn) toggleDashCard(btn.getAttribute("data-dash-toggle"));
+      });
+    });
+  }
+
+  /* 할 일 기한 — 서버는 "MM-DD"(예: 12-10)로 내려 준다(테스트 픽스처와 같다).
+     "YYYY-MM-DD"·"오늘" 표기도 오늘로 본다. 그 밖은 날짜를 알 수 없어 제외한다. */
+  function todayTaskDue(due) {
+    var s = String(due == null ? "" : due).trim();
+    if (!s) return false;
+    if (s === "오늘") return true;
+    var today = kstToday();
+    if (s === today) return true;
+    var md = /^(\d{1,2})-(\d{1,2})$/.exec(s);
+    if (md) return pad2(Number(md[1])) + "-" + pad2(Number(md[2])) === today.slice(5);
+    return false;
+  }
+
+  /* 오늘 마감인 경품 — 시트 Events(오공·우현) + 릴레이 등록분. 보관됨은 보드에서 숨긴다. */
+  function todayPrizeItems() {
+    var today = kstToday();
+    var out = [];
+    evSort(evState.items || []).forEach(function (item) {
+      if (!item || evDueDate(item.deadline) !== today) return;
+      out.push({
+        title: item.event, card: "dash-events",
+        meta: evOwnerOf(item) + (item.status ? " · " + evStatusOf(item) : ""),
+        ext: safeUrl(item.link), extLabel: "응모 링크 ↗"
+      });
+    });
+    (prizeEvents.items || []).forEach(function (item) {
+      if (!item || item.archived || evDueDate(item.deadline) !== today) return;
+      out.push({
+        title: item.title, card: "dash-prize-events",
+        meta: ["릴레이 등록", item.organizer || "", item.category || ""].filter(function (x) { return x; }).join(" · "),
+        ext: safeUrl(item.source_url), extLabel: "출처 ↗"
+      });
+    });
+    return out;
+  }
+  function todayTaskItems() {
+    return visibleOpenRows(openTaskRows).filter(function (row) {
+      return row && todayTaskDue(row.due);
+    }).map(function (row) {
+      return {
+        title: row.title, card: "dash-tasks",
+        meta: [row.status || "", row.note || ""].filter(function (x) { return x; }).join(" · "),
+        ext: "", extLabel: ""
+      };
+    });
+  }
+  function todayCalItems() {
+    var today = kstToday();
+    return (todayCalEvents || []).filter(function (ev) {
+      return ev && String(ev.date || "") === today;
+    }).map(function (ev) {
+      var label = ev.source === "google" ? "구글" : ev.source === "holiday" ? "공휴일" : "네이버";
+      return {
+        title: (ev.time && ev.time !== "종일" ? ev.time + " " : "") + (ev.title || ""),
+        card: "dash-calendar",
+        meta: label + (ev.note ? " · " + ev.note : ""),
+        ext: "", extLabel: ""
+      };
+    });
+  }
+
+  function todayGroupHTML(icon, label, cardId, items, emptyText) {
+    var head = '<h3><span>' + esc(icon) + " " + esc(label) + (items.length ? " · " + esc(items.length) + "건" : "") + '</span>' +
+      '<a class="today-more" href="#' + esc(cardId) + '">전체 보기 →</a></h3>';
+    if (!items.length) return '<section class="today-group">' + head + '<p class="today-empty">' + esc(emptyText) + '</p></section>';
+    var rows = items.map(function (it) {
+      /* 내부 앵커는 "#id" 리터럴 + esc(card) 로 만든다 — 데이터 href를 그대로 쓰면
+         javascript: 스킴이 들어갈 수 있어 XSS 검사가 safeUrl을 요구한다. 외부 링크는
+         만들 때 이미 safeUrl을 거쳤고 여기서 한 번 더 감싼다. */
+      return '<li><a class="today-link" href="#' + esc(it.card) + '">' + esc(it.title || "—") + '</a>' +
+        (it.meta ? '<span class="today-meta">' + esc(it.meta) + '</span>' : "") +
+        (it.ext ? '<a class="today-ext" href="' + esc(safeUrl(it.ext)) + '" target="_blank" rel="noopener noreferrer">' + esc(it.extLabel || "링크 ↗") + '</a>' : "") + '</li>';
+    }).join("");
+    return '<section class="today-group">' + head + '<ul class="today-list">' + rows + '</ul></section>';
+  }
+
+  function paintToday() {
+    var body = document.getElementById("dash-today-body");
+    if (!body) return;
+    var k = kst();
+    var prizes = todayPrizeItems();
+    var tasks = todayTaskItems();
+    var cals = todayCalItems();
+    setHTML(body,
+      todayGroupHTML("🎁", "오늘 마감인 경품", "dash-events", prizes, "오늘 마감인 경품이 없어요") +
+      todayGroupHTML("✅", "오늘 할 일", "dash-tasks", tasks, "오늘 할 일은 없어요") +
+      todayGroupHTML("📅", "오늘 일정", "dash-calendar", cals, "오늘 일정이 없어요"));
+    dashText("dash-today-tag", k.m + "월 " + k.d + "일 (" + k.wd + ") · 마감 " + prizes.length + " · 할 일 " + tasks.length + " · 일정 " + cals.length);
+  }
+
+  /* 첫 화면 진입 시 저장된 카드 순서·접힘을 바로 적용한다.
+     오늘 뷰는 데이터가 도착하면 paintDashboard·paintEvents·paintPrizeEvents가 그린다 —
+     여기서 그리면 로딩 중에 "없어요"가 먼저 깜빡인다. */
+  (function initDashCards() {
+    buildDashCardTools();
+    applyDashCardOrder();
+    applyDashCardCollapsed();
+  })();
+
   function paintDashboard() {
     var dash = (data && data.dashboard) || null;
     var tasks = (dash && Array.isArray(dash.openTasks)) ? dash.openTasks : [];
@@ -9758,6 +10018,7 @@
     /* 열린 일 · 정기 자동화 · 캘린더 */
     var cal = (dash && dash.calendar) || {};
     var calEvents = Array.isArray(cal.events) ? cal.events : [];
+    todayCalEvents = calEvents;   /* gc165 — 오늘 뷰가 오늘 일정을 읽는다 */
     var calBox = document.getElementById("dash-cal-list");
     if (calBox) {
       setHTML(calBox, "");
@@ -9796,6 +10057,7 @@
     loadSsalmeok(false);
     loadObsidianInbox(false);
     dashText("dash-foot-note", "비식별 정보만 표시 · " + (dashUpdated ? "기준 " + dashUpdated : "갱신 시각 없음"));
+    paintToday();   /* gc165 — 현황·할 일·일정이 도착했으니 오늘 뷰를 그린다 */
   }
 
   function paintData() {
