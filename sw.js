@@ -1,15 +1,15 @@
 /* 피클 비서실 · Pickle Office — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v279";
+var CACHE = CACHE_PREFIX + "v280";
 /* 설치를 **실패시켜야 하는** 뼈대 자산 — 이 중 하나라도 404 면 새 워커는 화면을 그릴 수 없다. */
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261211gc179",
-  "./app.js?v=20261211gc179",
-  "./contract-generated.js?v=20261211gc179",
-  "./agent-chat.js?v=20261211gc179",
-  "./agent-chat.css?v=20261211gc179",
+  "./styles.css?v=20261211gc180",
+  "./app.js?v=20261211gc180",
+  "./contract-generated.js?v=20261211gc180",
+  "./agent-chat.js?v=20261211gc180",
+  "./agent-chat.css?v=20261211gc180",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
@@ -19,17 +19,22 @@ var ASSETS = [
 /* Round 84 — 있으면 좋지만 **없어도 화면은 뜨는** 자산. 예전에는 이 둘이 필수 목록에 있어,
    상태 파일 하나가 빠지거나 이름이 바뀐 배포에서 install 이 통째로 실패했다. install 실패는
    "새 워커 없음"이고, 그러면 update 배너도 영원히 뜨지 않는다 — 사용자는 옛 화면에 갇힌다.
-   둘 다 런타임 fetch(캐시 우선·네트워크 갱신)가 다시 채우므로, 첫 설치에서 못 받아도 손실이 없다. */
+   둘 다 런타임 fetch(아바타는 캐시 우선·네트워크 갱신, 현황은 네트워크 우선·캐시 폴백)가
+   다시 채우므로, 첫 설치에서 못 받아도 손실이 없다. */
 var OPTIONAL_ASSETS = [
   "./assets/jarvis-avatar.jpg",
-  "./data/status.enc.json"
+  "./data/status.enc.json",
+  "./icon-maskable-512.png"
 ];
 
 /* 필수 자산 설치가 실패하면 새 캐시를 지우고 설치를 실패시켜 기존 워커를 유지한다.
    선택 자산은 하나씩 받아 실패를 삼킨다(전체 install 을 막지 않는다). */
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) {
-    return cache.addAll(ASSETS)
+    var assetRequests = ASSETS.map(function (url) {
+      return new Request(url, { cache: "reload" });
+    });
+    return cache.addAll(assetRequests)
       .then(function () {
         return Promise.all(OPTIONAL_ASSETS.map(function (url) {
           return fetch(url, { cache: "reload" }).then(function (res) {
@@ -85,9 +90,9 @@ self.addEventListener("fetch", function (event) {
     var rootPath = new URL("./", self.registration.scope).pathname;
     var rootNoSlash = rootPath.replace(/\/$/, "");
     var indexUrl = new URL("./index.html", self.registration.scope);
-    var pageKey = (url.pathname === rootPath || url.pathname === rootNoSlash || /\/index\.html$/.test(url.pathname))
+    var pageKey = (url.pathname === rootPath || url.pathname === rootNoSlash || url.pathname === indexUrl.pathname)
       ? indexUrl.toString()
-      : req.url;
+      : dataKey(req);
     event.respondWith(caches.open(CACHE).then(function (cache) {
       function fromCache() {
         return cache.match(pageKey).then(function (hit) {
@@ -96,6 +101,7 @@ self.addEventListener("fetch", function (event) {
         });
       }
       return fetch(req, { cache: "reload" }).then(function (res) {
+        if (res && res.type === "opaqueredirect") return res;
         if (res && res.ok) {
           return cache.put(pageKey, res.clone()).catch(function () {}).then(function () { return res; });
         }
@@ -142,7 +148,7 @@ self.addEventListener("fetch", function (event) {
 
       return fetch(req.url, { cache: "no-store" }).then(function (res) {
         /* 네트워크가 5xx/4xx를 반환해도 마지막 정상 암호문을 우선 표시한다. */
-        if (!res || !res.ok) return cachedOrUnavailable(res);
+        if (!res || res.status !== 200) return cachedOrUnavailable(res);
         return cache.put(key, res.clone()).catch(function () {}).then(function () { return res; });
       }).catch(function () {
         return cachedOrUnavailable(null);
@@ -167,13 +173,16 @@ self.addEventListener("fetch", function (event) {
           return cache.put(req, res.clone()).catch(function () {}).then(function () { return res; });
         }
         return res;
-      }).catch(function () { return hit || null; });
+      }).catch(function () { return null; });
       if (hit) return hit;
       return network.then(function (res) {
-        if (res) return res;
-        return cache.match(req, { ignoreSearch: true }).then(function (sameVersion) {
+        if (res && res.ok) return res;
+        var fallback = url.searchParams.has("v")
+          ? cache.match(req, { ignoreSearch: true })
+          : Promise.resolve(null);
+        return fallback.then(function (sameVersion) {
           if (!sameVersion) {
-            return new Response("", {
+            return res || new Response("", {
               status: 504,
               statusText: "Gateway Timeout",
               headers: { "Cache-Control": "no-store", "x-office-cache": "miss" }

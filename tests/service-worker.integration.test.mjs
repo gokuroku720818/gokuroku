@@ -17,7 +17,7 @@ function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true,
     entries: new Map(),
     async addAll(urls) {
       if (addAllError) throw addAllError;
-      for (const url of urls) this.entries.set(url, { cached: true });
+      for (const url of urls) this.entries.set(typeof url === "string" ? url : url.url, { cached: true });
     },
     async put(request, response) { this.entries.set(typeof request === "string" ? request : request.url, response); },
     async match(request) { return this.entries.get(typeof request === "string" ? request : request.url); }
@@ -40,7 +40,10 @@ function createWorker({ addAllError = null, fetchImpl = async () => ({ ok: true,
     skipWaiting() {},
     addEventListener(type, handler) { handlers.set(type, handler); }
   };
-  vm.runInNewContext(source, { self, caches, URL, Headers, Response, fetch: fetchImpl, Promise });
+  /* sw.js는 install 때 new Request(url, { cache: "reload" })를 쓴다 — vm 샌드박스에는
+     Request가 없어서 최소 형태로 넣어 준다(실제 브라우저에는 있음). */
+  function Request(url, init) { this.url = url; this.cache = init && init.cache; }
+  vm.runInNewContext(source, { self, caches, URL, Headers, Response, Request, fetch: fetchImpl, Promise });
   return {
     storage, handlers, pending,
     claims: () => claims,

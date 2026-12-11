@@ -6,7 +6,8 @@ test("failed service worker installs clean up the candidate cache and preserve t
   const source = await readFile(new URL("../sw.js", import.meta.url), "utf8");
   /* Round 84 — 필수 자산 addAll 뒤에 선택 자산(있으면 좋은 것) 단계가 붙는다. 실패 시 롤백 계약은
      그대로다: 후보 캐시를 지우고 install 을 거절해 옛 워커를 지킨다. */
-  assert.match(source, /cache\.addAll\(ASSETS\)/);
+  assert.match(source, /cache\.addAll\(assetRequests\)/);
+  assert.match(source, /new Request\(url, \{ cache: "reload" \}\)/, "설치 자산은 HTTP 캐시를 건너뛰고 받아야 한다");
   assert.match(source, /var OPTIONAL_ASSETS = \[/);
   assert.match(source, /caches\.delete\(CACHE\)\.then\(function \(\) \{ throw error; \}\)/);
 });

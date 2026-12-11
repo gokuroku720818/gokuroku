@@ -30,7 +30,7 @@ function createWorker(fetchImpl) {
   const calls = [];
   const makeCache = () => ({
     entries: new Map(),
-    async addAll(urls) { for (const url of urls) this.entries.set(new URL(url, "https://example.test/app/").toString(), { ok: true }); },
+    async addAll(urls) { for (const url of urls) this.entries.set(new URL(typeof url === "string" ? url : url.url, "https://example.test/app/").toString(), { ok: true }); },
     async put(request, response) { this.entries.set(typeof request === "string" ? request : request.url, response); },
     async match(request) { return this.entries.get(typeof request === "string" ? request : request.url); }
   });
@@ -49,8 +49,11 @@ function createWorker(fetchImpl) {
     skipWaiting() {},
     addEventListener(type, handler) { handlers.set(type, handler); }
   };
+  /* sw.js는 install 때 new Request(url, { cache: "reload" })를 쓴다 — vm 샌드박스에는
+     Request가 없어서 최소 형태로 넣어 준다(실제 브라우저에는 있음). */
+  function Request(url, init) { this.url = url; this.cache = init && init.cache; }
   vm.runInNewContext(source, {
-    self, caches, URL, Headers, Response, Promise,
+    self, caches, URL, Headers, Response, Request, Promise,
     fetch: async (input, init) => { calls.push({ input, init }); return fetchImpl(input, init); }
   });
   return {
