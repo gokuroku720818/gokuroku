@@ -14,8 +14,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261211gc173" />
-<link rel="stylesheet" href="agent-chat.css?v=20261211gc173" />
+<link rel="stylesheet" href="styles.css?v=20261211gc174" />
+<link rel="stylesheet" href="agent-chat.css?v=20261211gc174" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -326,7 +326,7 @@
           <button type="button" class="agent-target-chip" data-ac-target="agy" aria-pressed="false">@아기</button>
         </div>
         <form class="agent-chat-form" id="agent-chat-form">
-          <input id="agent-chat-input" type="text" placeholder="피클·뮤즈·아기에게 말 걸기" autocomplete="off" maxlength="4000" aria-label="에이전트채팅방 메시지 입력">
+          <textarea id="agent-chat-input" rows="1" placeholder="피클·뮤즈·아기에게 말 걸기 (Enter 전송 · Shift+Enter 줄바꿈)" autocomplete="off" maxlength="4000" aria-label="에이전트채팅방 메시지 입력"></textarea>
           <button type="submit" id="agent-chat-send">보내기</button>
         </form>
         <p class="agent-chat-send-note" id="agent-chat-send-note"></p>
@@ -479,7 +479,7 @@
 
 <script src="contract-generated.js?v=20261211gc169"></script>
 <script src="app.js?v=20261211gc169"></script>
-<script src="agent-chat.js?v=20261211gc169"></script>
+<script src="agent-chat.js?v=20261211gc174"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

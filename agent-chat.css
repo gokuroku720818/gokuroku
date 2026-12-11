@@ -77,3 +77,102 @@ html[data-view="agentchat"] .backdrop{display:none!important}
 .render-chat-bubble-agy{background:rgba(99,102,241,.14);border:1px solid rgba(129,140,248,.32)}
 .render-chat-turn .gc-agent-bubble .agent-room-to-badge,.render-chat-turn .gc-user-bubble .agent-room-to-badge{display:inline-block;margin:0 5px 0 0;padding:1px 6px;border-radius:999px;background:rgba(127,127,127,.16);color:inherit;font-size:10px;font-weight:700;vertical-align:baseline}
 .agent-room-ref-link{display:block;margin-top:4px;font-size:10.5px;text-decoration:underline;word-break:break-all}
+/* ==========================================================================
+   agent-chat.css Override Block (gc174) — Gemini 4 Neon(높음) 작성, Muse 감독 통과
+   ========================================================================== */
+
+/* 1. 채팅 열 폭 760px */
+.render-chat-list,
+.agent-chat-modes,
+.agent-chat-form,
+.agent-room-targets,
+.render-chat-cleared {
+  max-width: 760px;
+}
+
+/* 2. 모바일 폭 해제 */
+html[data-layout="mobile"] .render-chat-list,
+html[data-layout="mobile"] .agent-chat-modes,
+html[data-layout="mobile"] .agent-chat-form,
+html[data-layout="mobile"] .agent-room-targets,
+html[data-layout="mobile"] .render-chat-cleared {
+  max-width: none;
+}
+
+html[data-layout="mobile"] #agent-chat-board {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* 3. 세로 압축 (탭 화면 한정) */
+html[data-view="agentchat"] #agent-chat-board .dash-card-head {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+html[data-view="agentchat"] .agent-chat-notice {
+  margin: 6px 2px 0;
+  font-size: 11px;
+}
+
+html[data-view="agentchat"] .agent-room-targets {
+  margin: 6px auto 0;
+}
+
+html[data-view="agentchat"] .agent-chat-form {
+  margin: 8px auto 0;
+}
+
+html[data-view="agentchat"] #agent-chat-note {
+  margin-top: 8px;
+  padding-top: 8px;
+  font-size: 10px;
+}
+
+/* 4. 말풍선 키우기 (border-radius 미지정) */
+.render-chat-list .gc-agent-bubble,
+.render-chat-list .gc-user-bubble {
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 8px 12px;
+}
+
+.render-chat-list .gc-avatar {
+  flex-basis: 28px;
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+/* 5. 입력창 textarea 대응 (iOS 줌 방지용 16px 유지) */
+.agent-chat-form input,
+.agent-chat-form textarea {
+  font-size: 16px;
+}
+
+.agent-chat-form textarea {
+  resize: none;
+  max-height: 120px;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+/* 6. 맨 아래로 버튼 */
+.agent-chat-to-bottom {
+  align-self: flex-end;
+  margin: -36px 8px 6px 0;
+  z-index: 2;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
+}
+
+.agent-chat-to-bottom[hidden] {
+  display: none;
+}

@@ -46,7 +46,7 @@
   "use strict";
 
   var AGENT_CHAT_POLL_MS = 5000;
-  var AGENT_CHAT_MAX = 100;
+  var AGENT_CHAT_MAX = 200;
   var AGENT_CHAT_API = "https://ai-debate-room-us.onrender.com";
   var AGENT_CHAT_SESSION_KEY = "jabis-office-google-session";
   var AGENT_CHAT_CFG_KEY = "jabis-office-brain-cfg-v1";
@@ -139,6 +139,25 @@
     if (stick) list.scrollTop = list.scrollHeight;
     else if (keepTop) list.scrollTop = keepTop;
     agentChatListForceBottom = false;
+    var btn = document.getElementById("agent-chat-to-bottom");
+    if (!btn && list) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "agent-chat-to-bottom";
+      btn.className = "agent-chat-to-bottom";
+      btn.textContent = "↓ 맨 아래로";
+      btn.hidden = true;
+      btn.addEventListener("click", function () {
+        agentChatListForceBottom = true;
+        if (list) list.scrollTop = list.scrollHeight;
+        btn.hidden = true;
+      });
+      list.addEventListener("scroll", function () {
+        btn.hidden = agentChatListNearBottom(list);
+      });
+      list.parentNode.insertBefore(btn, list.nextSibling);
+    }
+    if (btn && list) btn.hidden = agentChatListNearBottom(list);
   }
 
   function agentChatFailKind(status) {
@@ -556,6 +575,7 @@
         agentRoom.loaded = true;
         agentRoom.error = "";
         if (input) input.value = "";
+      input.style.height = "auto";
         if (agentChatMode === "room") {
           agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
           agentChatListForceBottom = true;
@@ -704,6 +724,7 @@
         if (agentChatMsgs.length > AGENT_CHAT_MSG_MAX) agentChatMsgs = agentChatMsgs.slice(-AGENT_CHAT_MSG_MAX);
         saveAgentChatMsgs();
         if (input) input.value = "";
+      input.style.height = "auto";
         if (agentChatMode === "hotdeal") {
           agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
           agentChatListForceBottom = true;
@@ -902,6 +923,21 @@
         if (agentChatMode === "room") sendAgentRoomMessage(text);
         else sendAgentChatMessage(text);
       });
+    }
+    var acInput = document.getElementById("agent-chat-input");
+    if (acInput) {
+      var acResize = function () {
+        acInput.style.height = "auto";
+        acInput.style.height = Math.min(acInput.scrollHeight, 120) + "px";
+      };
+      acInput.addEventListener("input", acResize);
+      acInput.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+          ev.preventDefault();
+          if (form) form.requestSubmit();
+        }
+      });
+      acResize();
     }
     /* 탭 전환은 data-view 로 본다 — app.js 의 showScreen 이 어느 경로로 화면을
        바꿔도(내비·대시보드 버튼·패널 닫기) 이 탭을 벗어나면 폴링이 멈춘다. */
