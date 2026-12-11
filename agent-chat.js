@@ -4,7 +4,7 @@
 
    대시보드 `💬 렌더 채팅 · 핫딜 검증` 카드와 같은 렌더 릴레이(`/api/muse-hotdeal` 큐)
    대화를 말풍선으로 보여 주되, 카드의 최근 30건 상한 없이 최대 100건까지 보여 준다.
-   이 탭이 열려 있을 때만 28초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
+   이 탭이 열려 있을 때만 5초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
    숨겨지면 폴링을 멈추고, 다시 열면 재개한다.
 
    feed 항목은 종류별로 가른다(source·제목 기준, 서버 kind 필드 없음):
@@ -26,6 +26,9 @@
    사용자 메시지는 오른쪽 노란 말풍선, 피클·뮤즈는 왼쪽 말풍선 + 아바타/이름,
    날짜 구분선과 말풍선별 시간을 둔다. 이 compact 규칙은 agent-chat.css 에 있고,
    대시보드 카드도 같은 클래스로 같은 모양을 쓴다.
+   한 화면 스크롤(2026-12-11): 탭의 대화창은 한 화면 안에 들어오고 목록만
+   안에서 스크롤한다(agent-chat.css). 그릴 때 맨 아래 근처에 있었으면 맨
+   아래에 붙이고, 위를 읽고 있었으면 스크롤 위치를 유지한다(agentChatPaintList).
 
    🧹 정리 버튼을 누르면 누른 시각 이전의 메시지를 화면에서만 숨긴다(서버
    데이터는 그대로, "다시 보기"로 되돌릴 수 있다). 정리 시각은 sessionStorage
@@ -115,6 +118,27 @@
     if (!el) return null;
     el.innerHTML = markup == null ? "" : String(markup);
     return el;
+  }
+
+  /* 한 화면 스크롤(2026-12-11) — 목록이 내부 스크롤 상자가 된 뒤 그리기 전
+     사용자가 맨 아래 근처에 있었으면 그린 뒤에도 맨 아래에 붙이고, 위쪽 옛
+     대화를 읽고 있었으면 스크롤 위치를 그대로 둔다. innerHTML 을 갈면
+     scrollTop 이 0으로 돌아가므로, 붙이지 않을 때는 갈기 전 위치를 되돌린다.
+     보내기·모드 전환·탭 열기는 최신 대화가 보이게 맨 아래로 강제한다. */
+  var agentChatListForceBottom = false;
+  function agentChatListNearBottom(list) {
+    if (!list) return true;
+    return list.scrollHeight - list.scrollTop - list.clientHeight < 160;
+  }
+  function agentChatPaintList(markup) {
+    var list = document.getElementById("agent-chat-list");
+    if (!list) return;
+    var stick = agentChatListForceBottom || agentChatListNearBottom(list);
+    var keepTop = list.scrollTop;
+    setAgentChatHTML(list, markup);
+    if (stick) list.scrollTop = list.scrollHeight;
+    else if (keepTop) list.scrollTop = keepTop;
+    agentChatListForceBottom = false;
   }
 
   function agentChatFailKind(status) {
@@ -460,8 +484,7 @@
   }
 
   function paintAgentRoom() {
-    var list = document.getElementById("agent-chat-list");
-    if (list) setAgentChatHTML(list, agentRoomHTML());
+    agentChatPaintList(agentRoomHTML());
     var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
     var tag = document.getElementById("agent-chat-tag");
     if (tag) tag.textContent = visible.length ? "대화 " + visible.length + "건 · 실시간" : ((agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기");
@@ -535,6 +558,7 @@
         if (input) input.value = "";
         if (agentChatMode === "room") {
           agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
+          agentChatListForceBottom = true;
           paintAgentRoom();
         }
         setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 3000);
@@ -554,14 +578,14 @@
   function setAgentChatMode(mode) {
     agentChatMode = mode === "hotdeal" ? "hotdeal" : "room";
     agentChatSendNote("");
+    agentChatListForceBottom = true;
     paintActiveAgentChat();
     if (agentChatMode === "room") loadAgentRoom(false);
     else { loadAgentChat(false); pollAgentChatReplies(); }
   }
 
   function paintAgentChat() {
-    var list = document.getElementById("agent-chat-list");
-    if (list) setAgentChatHTML(list, agentChatHTML());
+    agentChatPaintList(agentChatHTML());
     var visible = agentChatVisibleItems(agentChat.items);
     var done = visible.filter(function (it) { return it && it.status === "done"; }).length;
     var tag = document.getElementById("agent-chat-tag");
@@ -682,6 +706,7 @@
         if (input) input.value = "";
         if (agentChatMode === "hotdeal") {
           agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
+          agentChatListForceBottom = true;
           paintAgentChat();
         }
         setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "hotdeal") pollAgentChatReplies(); }, 8000);
@@ -776,6 +801,7 @@
   }
 
   function openAgentChatTab() {
+    agentChatListForceBottom = true;
     paintActiveAgentChat();
     if (agentChatMode === "room") {
       loadAgentRoom(false);

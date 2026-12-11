@@ -11,7 +11,11 @@ import { readFile } from "node:fs/promises";
      오면 이 방에 표시된다. 보낸 기록은 sessionStorage 에 남아 새로고침해도 유지된다.
    - 목록은 `GET /api/muse-hotdeal/feed` 로만 읽고, 브라우저 코드에 키가 없다.
    - 최근 30건(카드) 상한 없이 최대 100건까지 그린다.
-   - 28초마다 갱신하되, 이 탭이 아닐 때·브라우저 탭이 숨겨졌을 때는 폴링을 멈추고,
+   - 한 화면 스크롤(2026-12-11): 대화창이 한 화면 안에 들어오고 목록만 안에서
+     스크롤한다. 보드는 세로 flex, 목록은 남은 높이를 차지하는 내부 스크롤
+     상자다. 그릴 때 맨 아래 근처에 있었으면 맨 아래에 붙이고, 위를 읽고
+     있었으면 스크롤 위치를 유지한다. 보내기·모드 전환·탭 열기는 맨 아래로 간다.
+   - 5초마다 갱신하되, 이 탭이 아닐 때·브라우저 탭이 숨겨졌을 때는 폴링을 멈추고,
      다시 열면 재개한다. 답 폴링도 같은 주기에 합친다.
    - feed 항목은 종류별로 가른다: 진짜 검증(상품 후보, [재검증] 포함)은 피클 후보
      왼쪽 말풍선 + 뮤즈 검증 왼쪽 말풍선(✅/❌ + 현재가·할인율·이유) + 읽음 표시,
@@ -144,9 +148,16 @@ test("내비게이션에 에이전트채팅방 탭이 있고 입력창이 있다
   assert.match(board, /<button type="submit" id="agent-chat-send">보내기<\/button>/);
   assert.match(board, /여기서 물어볼 수 있어요/);
   assert.doesNotMatch(board, /읽기 전용입니다 — 여기서 메시지를 보낼 수 없습니다/, "탭은 더 이상 읽기 전용이 아니다");
-  assert.match(css, /html\[data-view="agentchat"\] #agent-chat-board\{display:block!important/);
+  assert.match(css, /html\[data-view="agentchat"\] #agent-chat-board\{display:flex!important;flex-direction:column;flex:1 1 auto;min-height:0;margin:0;overflow:hidden\}/);
+  assert.match(css, /html\[data-view="agentchat"\] \.stage-wrap\{display:flex;flex-direction:column;overflow:hidden\}/);
   assert.match(css, /#agent-chat-board\{display:none\}/);
-  assert.match(css, /\.agent-chat-list\{max-height:none/);
+  assert.match(css, /\.agent-chat-list\{max-height:none;overflow-y:auto;flex:1 1 auto;min-height:0;overscroll-behavior:contain/);
+  /* 그릴 때 맨 아래 근처면 맨 아래에 붙이고, 위를 읽고 있으면 위치를 유지한다. */
+  assert.match(agent, /function agentChatPaintList\(markup\)/);
+  assert.match(agent, /agentChatListForceBottom/);
+  assert.match(extractFn("paintAgentRoom"), /agentChatPaintList\(agentRoomHTML\(\)\)/);
+  assert.match(extractFn("paintAgentChat"), /agentChatPaintList\(agentChatHTML\(\)\)/);
+  assert.match(extractFn("openAgentChatTab"), /agentChatListForceBottom = true;/);
   /* 말풍선 자체는 styles.css 의 대시보드 렌더 채팅 규칙을 재사용한다. */
   assert.match(mainCss, /\.render-chat-list \{/);
   assert.match(mainCss, /\.render-chat-read \{/);
@@ -158,15 +169,15 @@ test("대시보드 카드에서 탭으로 이동하는 링크가 있다", () => 
   assert.match(card, /전체 보기 →/);
 });
 
-test("목록은 feed 로만 읽고 키를 싣지 않으며 28초마다 갱신한다", () => {
+test("목록은 feed 로만 읽고 키를 싣지 않으며 5초마다 갱신한다", () => {
   const load = extractFn("loadAgentChat");
   assert.match(load, /\/api\/muse-hotdeal\/feed/);
   assert.match(load, /agentChatFetch\(/);
   assert.doesNotMatch(agent, /X-API-Key|OFFICE_STATUS_KEY|BRIDGE_SECRET/, "브라우저 코드에 키가 있으면 안 됩니다");
-  assert.match(agent, /var AGENT_CHAT_POLL_MS = 28000;/);
+  assert.match(agent, /var AGENT_CHAT_POLL_MS = 5000;/);
   assert.match(extractFn("startAgentChatPolling"), /setInterval\(function \(\) \{[\s\S]*?loadAgentChat\(true\)/);
   assert.match(extractFn("startAgentChatPolling"), /AGENT_CHAT_POLL_MS/);
-  assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 28초 주기에 합친다");
+  assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 5초 주기에 합친다");
   assert.doesNotMatch(agent, /postTask/, "에이전트채팅방에서 시트 작업함으로 보내는 경로는 없다");
   /* 세션 토큰만 Bearer 로 붙인다 — 토큰은 sessionStorage 에서만 읽는다. */
   assert.match(extractFn("agentChatFetch"), /Authorization: "Bearer " \+ token/);
@@ -439,7 +450,9 @@ test("채팅방은 작고 담백하다 — 최대 560px, 입력창, 390px 내비
   assert.match(css, /\.render-chat-date\{/);
   assert.match(css, /\.render-chat-list \.gc-user-bubble\{background:#FEE500/);
   assert.match(css, /\.render-chat-list \.gc-agent-bubble,.render-chat-list \.gc-user-bubble\{font-size:12px/);
-  assert.match(css, /\.agent-chat-form\{position:sticky/);
+  /* 입력창은 보드 세로 flex 맨 아래에 붙는다 — 목록이 스크롤 상자라 sticky가 필요 없다. */
+  assert.match(css, /\.agent-chat-form\{display:flex;gap:6px;width:100%;max-width:560px/);
+  assert.doesNotMatch(css, /\.agent-chat-form\{position:sticky/);
   assert.match(css, /@media\(max-width:420px\)\{\s*\.office-nav\{gap:4px/);
 });
 
