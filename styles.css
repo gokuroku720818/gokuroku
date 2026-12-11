@@ -3042,3 +3042,556 @@ html[data-layout="mobile"] #dash-render-chat-list {
 html[data-layout="mobile"] .dash-foot {
   font-size: 10px;
 }
+
+/* ==========================================================================
+   Full Redesign (gc173) — 제미나이 4 Neon(높음) 작성, 뮤즈 감독 통과
+   + supervisor correction block 3건
+   ========================================================================== */
+/* ==========================================================================
+   Work Home Redesign Patch (Deep Navy + Mint/Blue Accent)
+   Gemini 4 Neon (사고 수준 높음) 작성, Muse 감독 통과 (6건 수정 반영)
+   ========================================================================== */
+
+:root {
+  --rd-bg: #070d1a;
+  --rd-bg-elev: #0c1528;
+  --rd-bg-grad:
+    radial-gradient(1200px 600px at 10% -10%, rgba(45, 212, 191, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 90% 0%, rgba(56, 189, 248, 0.14), transparent 55%),
+    linear-gradient(180deg, #070d1a 0%, #0a1224 100%);
+  --rd-surface: rgba(15, 25, 46, 0.78);
+  --rd-surface-hover: rgba(20, 33, 60, 0.9);
+  --rd-surface-soft: rgba(148, 163, 184, 0.08);
+  --rd-glass: rgba(10, 18, 36, 0.76);
+  --rd-glass-strong: rgba(9, 16, 32, 0.9);
+  --rd-border: rgba(148, 163, 184, 0.16);
+  --rd-border-strong: rgba(94, 234, 212, 0.24);
+  --rd-text: #edf4ff;
+  --rd-text-muted: #94a8c8;
+  --rd-text-dim: #6b80a3;
+  --rd-mint: #2dd4bf;
+  --rd-blue: #38bdf8;
+  --rd-accent-grad: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 100%);
+  --rd-accent-soft: rgba(45, 212, 191, 0.14);
+  --rd-accent-border: rgba(45, 212, 191, 0.34);
+  --rd-accent-btn-text: #04141e;
+  --rd-shadow-card: 0 12px 32px rgba(2, 8, 23, 0.38);
+  --rd-shadow-hover: 0 16px 38px rgba(2, 8, 23, 0.5);
+  --rd-shadow-cmd: 0 -10px 30px rgba(2, 8, 23, 0.45);
+  --rd-radius-lg: 18px;
+  --rd-radius-md: 12px;
+  --rd-radius-pill: 999px;
+}
+
+html[data-theme="light"] {
+  --rd-bg: #f4f7fb;
+  --rd-bg-elev: #ffffff;
+  --rd-bg-grad:
+    radial-gradient(1100px 520px at 10% -10%, rgba(20, 184, 166, 0.12), transparent 60%),
+    radial-gradient(900px 480px at 90% 0%, rgba(14, 165, 233, 0.1), transparent 55%),
+    linear-gradient(180deg, #f5f8fc 0%, #eef3f9 100%);
+  --rd-surface: rgba(255, 255, 255, 0.88);
+  --rd-surface-hover: rgba(255, 255, 255, 0.98);
+  --rd-surface-soft: rgba(15, 23, 42, 0.04);
+  --rd-glass: rgba(255, 255, 255, 0.82);
+  --rd-glass-strong: rgba(255, 255, 255, 0.94);
+  --rd-border: rgba(15, 23, 42, 0.1);
+  --rd-border-strong: rgba(13, 148, 136, 0.24);
+  --rd-text: #0f172a;
+  --rd-text-muted: #475569;
+  --rd-text-dim: #64748b;
+  --rd-mint: #0d9488;
+  --rd-blue: #0284c7;
+  --rd-accent-grad: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
+  --rd-accent-soft: rgba(13, 148, 136, 0.1);
+  --rd-accent-border: rgba(13, 148, 136, 0.28);
+  --rd-accent-btn-text: #ffffff;
+  --rd-shadow-card: 0 8px 24px rgba(15, 23, 42, 0.06);
+  --rd-shadow-hover: 0 12px 30px rgba(15, 23, 42, 0.1);
+  --rd-shadow-cmd: 0 -8px 24px rgba(15, 23, 42, 0.08);
+}
+
+/* Base Surface */
+html[data-view="dash"] body {
+  background: var(--rd-bg);
+  background-image: var(--rd-bg-grad);
+  background-attachment: fixed;
+  color: var(--rd-text);
+}
+
+/* Top HUD & Brand */
+.hud {
+  background: var(--rd-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--rd-border);
+  color: var(--rd-text);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rd-text);
+}
+
+/* Office Nav Pill Tabs */
+.office-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--rd-radius-pill);
+  background: var(--rd-surface-soft);
+  border: 1px solid var(--rd-border);
+}
+
+.office-nav a,
+.office-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--rd-radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--rd-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.office-nav a:hover,
+.office-nav button:hover {
+  color: var(--rd-text);
+  background: var(--rd-surface-soft);
+}
+
+.office-nav a.active,
+.office-nav a[aria-current="page"],
+.office-nav button.active,
+.office-nav button[aria-pressed="true"] {
+  background: var(--rd-accent-grad);
+  color: var(--rd-accent-btn-text);
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(45, 212, 191, 0.25);
+}
+
+/* Work Home Dashboard Container */
+.work-home.dash {
+  padding: 28px max(24px, calc((100% - 1320px) / 2)) 32px;
+  color: var(--rd-text);
+}
+
+/* Dashboard Hero Header */
+.dash-head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 24px;
+  padding: 24px 26px;
+  border-radius: var(--rd-radius-lg);
+  background:
+    radial-gradient(480px 200px at 0% 0%, rgba(45, 212, 191, 0.14), transparent 70%),
+    radial-gradient(420px 200px at 100% 100%, rgba(56, 189, 248, 0.12), transparent 70%),
+    var(--rd-surface);
+  border: 1px solid var(--rd-border-strong);
+  box-shadow: var(--rd-shadow-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.dash-head h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--rd-text);
+}
+
+.dash-head p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--rd-text-muted);
+}
+
+/* KPI Strip */
+.dash-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.dash-kpi {
+  padding: 18px 20px;
+  border-radius: var(--rd-radius-md);
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  box-shadow: var(--rd-shadow-card);
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.dash-kpi:hover {
+  transform: translateY(-2px);
+  border-color: var(--rd-accent-border);
+  background: var(--rd-surface-hover);
+  box-shadow: var(--rd-shadow-hover);
+}
+
+.dash-kpi .kpi-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--rd-text-muted);
+}
+
+.dash-kpi .kpi-value {
+  display: block;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  background: var(--rd-accent-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dash-kpi .kpi-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--rd-text-dim);
+}
+
+/* Main 2-Column Dashboard Grid */
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.dash-grid > .dash-card {
+  margin-bottom: 0;
+}
+
+/* Dashboard Cards */
+.dash-card {
+  padding: 20px 22px;
+  border-radius: var(--rd-radius-lg);
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  box-shadow: var(--rd-shadow-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.dash-card:hover {
+  border-color: var(--rd-border-strong);
+  box-shadow: var(--rd-shadow-hover);
+}
+
+.dash-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rd-border);
+}
+
+.dash-card-head h2 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rd-text);
+}
+
+/* Dashboard Buttons */
+.dash-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--rd-radius-pill);
+  border: 1px solid var(--rd-border);
+  background: var(--rd-surface-soft);
+  color: var(--rd-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.16s ease, filter 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.dash-btn:hover {
+  border-color: var(--rd-accent-border);
+  background: var(--rd-accent-soft);
+}
+
+.dash-btn.primary {
+  background: var(--rd-accent-grad);
+  color: var(--rd-accent-btn-text);
+  border-color: transparent;
+}
+
+.dash-btn.primary:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  background: var(--rd-accent-grad);
+  color: var(--rd-accent-btn-text);
+  border-color: transparent;
+}
+
+/* Tags & Badges */
+.dash-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--rd-radius-pill);
+  background: var(--rd-accent-soft);
+  border: 1px solid var(--rd-accent-border);
+  color: var(--rd-mint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* Todo List */
+.dash-todo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dash-todo li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: var(--rd-radius-md);
+  background: var(--rd-surface-soft);
+  border: 1px solid var(--rd-border);
+  color: var(--rd-text);
+  font-size: 14px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.dash-todo li:hover {
+  border-color: var(--rd-accent-border);
+  background: var(--rd-accent-soft);
+}
+
+/* Dashboard Footer */
+.dash-foot {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rd-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--rd-text-dim);
+}
+
+/* Command Bar */
+html[data-view="dash"] .cmd {
+  background: var(--rd-glass-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid var(--rd-border-strong);
+  box-shadow: var(--rd-shadow-cmd);
+}
+
+.cmd-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.cmd-form input,
+.cmd-form textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 16px;
+  border-radius: var(--rd-radius-pill);
+  border: 1px solid var(--rd-border);
+  background: var(--rd-surface);
+  color: var(--rd-text);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.cmd-form input::placeholder,
+.cmd-form textarea::placeholder {
+  color: var(--rd-text-dim);
+}
+
+.cmd-form input:focus,
+.cmd-form textarea:focus {
+  border-color: var(--rd-mint);
+  box-shadow: 0 0 0 3px var(--rd-accent-soft);
+}
+
+.cmd-form button {
+  padding: 11px 18px;
+  border-radius: var(--rd-radius-pill);
+  border: 1px solid transparent;
+  background: var(--rd-accent-grad);
+  color: var(--rd-accent-btn-text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.16s ease, transform 0.16s ease;
+}
+
+.cmd-form button:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+/* Mobile Layout Overrides */
+html[data-layout="mobile"] .hud {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+html[data-layout="mobile"] .office-nav {
+  max-width: 100%;
+  overflow-x: auto;
+  gap: 4px;
+}
+
+html[data-layout="mobile"] .office-nav a,
+html[data-layout="mobile"] .office-nav button {
+  padding: 6px 11px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+html[data-layout="mobile"] .work-home.dash {
+  padding: 18px 14px 24px;
+}
+
+html[data-layout="mobile"] .dash-head {
+  padding: 18px 16px;
+  margin-bottom: 16px;
+}
+
+html[data-layout="mobile"] .dash-head h1 {
+  font-size: 21px;
+}
+
+html[data-layout="mobile"] .dash-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+html[data-layout="mobile"] .dash-kpi {
+  padding: 14px;
+}
+
+html[data-layout="mobile"] .dash-kpi .kpi-value {
+  font-size: 22px;
+}
+
+html[data-layout="mobile"] .dash-grid {
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+html[data-layout="mobile"] .dash-card {
+  padding: 16px;
+}
+
+html[data-layout="mobile"] .dash-todo li {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+html[data-layout="mobile"] .cmd-form {
+  gap: 8px;
+}
+
+html[data-layout="mobile"] .cmd-form input,
+html[data-layout="mobile"] .cmd-form textarea {
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+html[data-layout="mobile"] .cmd-form button {
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+/* ==========================================================================
+   gc173 supervisor correction block (3건) — Gemini 작성, Muse 감독 통과
+   주의: 보정 작업 브라우저에서는 Neon 선택이 비활성화돼 자동 모드로 진행됨.
+   코드는 단순 보정 3건이라 감독 검수 통과.
+   ========================================================================== */
+.dash-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cmd-form {
+  padding: 6px 6px 6px 12px;
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  border-radius: 16px;
+}
+
+.cmd-form input,
+.cmd-form textarea {
+  border: 0;
+  background: transparent;
+  padding: 11px 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.cmd-form input:focus,
+.cmd-form textarea:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.cmd-form:focus-within {
+  border-color: var(--rd-mint);
+  box-shadow: 0 0 0 3px var(--rd-accent-soft);
+}
+
+.dash-todo li {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
