@@ -60,10 +60,9 @@ test("브라우저 코드에 API 키·비밀값이 없고 agent-room 엔드포�
   assert.match(agent, /\/api\/agent-room\/post/);
 });
 
-test("캐시 버전 gc169 · sw v269 쌍 정책이 일치한다", () => {
-  assert.equal(version.gc, 169);
-  assert.match(html, /agent-chat\.js\?v=20261211gc169/);
-  assert.match(sw, /CACHE_PREFIX \+ "v269"/);
+test("캐시 버전 gc · sw v 쌍 정책이 일치한다", () => {
+  assert.match(html, new RegExp(`agent-chat\\.js\\?v=20261211gc${version.gc}`));
+  assert.match(sw, new RegExp(`CACHE_PREFIX \\+ "v${version.gc + 100}"`));
 });
 
 test("3자 대화방 말풍선 렌더링·화자 구분·대상 배지·XSS 방어를 검증한다", () => {

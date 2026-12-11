@@ -862,7 +862,7 @@ html[data-theme="light"] .lock-card { box-shadow: 0 26px 60px rgba(30, 50, 80, .
   filter: drop-shadow(0 6px 14px rgba(127, 212, 255, .35));
 }
 .lock-glyph svg { image-rendering: pixelated; }
-.lock-card h1 {
+.lock-card h2 {
   margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; color: var(--text);
 }
 .lock-sub {

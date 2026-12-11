@@ -478,9 +478,9 @@ test("HTML 주입은 한 곳뿐이고, 입력창은 id 로만 묶는다", () => 
 
 test("입력창은 카톡식 맨밑 바 — [+]·이모티콘·화살표 보내기 (gc178)", () => {
   const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
-  assert.match(board, /<button type="button" id="agent-chat-plus" class="agent-chat-plus" aria-label="받는 대상 접기\/펼치기" aria-expanded="true">＋<\/button>/);
-  assert.match(board, /<button type="button" id="agent-chat-emoji" class="agent-chat-emoji" aria-label="이모티콘" aria-expanded="false">😊<\/button>/);
-  assert.match(board, /<div class="agent-chat-emoji-pop" id="agent-chat-emoji-pop" hidden>/);
+  assert.match(board, /<button type="button" id="agent-chat-plus" class="agent-chat-plus" aria-label="받는 대상 접기\/펼치기" aria-expanded="true" aria-controls="agent-room-targets">＋<\/button>/);
+  assert.match(board, /<button type="button" id="agent-chat-emoji" class="agent-chat-emoji" aria-label="이모티콘" aria-expanded="false" aria-controls="agent-chat-emoji-pop" aria-haspopup="true">😊<\/button>/);
+  assert.match(board, /<div class="agent-chat-emoji-pop" id="agent-chat-emoji-pop" role="group" aria-label="이모티콘 선택" hidden>/);
   assert.match(board, /<button type="button" data-emoji="😀">😀<\/button>/);
   assert.doesNotMatch(board, /agent-chat-hash/, "# 버튼은 없다 — 비서실 채팅방에 # 기능이 없다");
   assert.match(agent, /var agentChatTargetsFolded = false;/);
@@ -502,4 +502,22 @@ test("세팅값은 빡세게 — 폴링 3초·보관 20건·하단 판정 80px, 
   assert.match(agent, /var AGENT_CHAT_MAX = 200;/);
   assert.match(agent, /var AGENT_CHAT_TIMEOUT_MS = 12000;/);
   assert.match(agent, /var AGENT_CHAT_MAX_MESSAGE = 4000;/);
+});
+
+test("접근성 — 탭·토글·팝업·상태 ARIA, 모달 설명·캘린더 label·잠금 h2 (gc181)", () => {
+  const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
+  assert.match(board, /role="tab" aria-selected="true" aria-controls="agent-chat-list"/);
+  assert.match(board, /role="tab" aria-selected="false" aria-controls="agent-chat-list"/);
+  assert.match(board, /id="agent-chat-list" role="tabpanel"/);
+  assert.match(board, /id="agent-chat-send-note" role="status" aria-live="polite"/);
+  assert.match(html, /aria-describedby="news-confirm-text"/);
+  assert.match(html, /id="tm-saved" role="status" aria-live="polite"/);
+  assert.match(html, /<label class="cal-field" for="cal-summary">/);
+  assert.match(html, /<label class="cal-field" for="cal-date">/);
+  assert.match(html, /<label class="cal-field" for="cal-time">/);
+  assert.match(html, /<label class="cal-field" for="cal-memo">/);
+  assert.match(html, /<h2 id="lock-title">피클 비서실<\/h2>/);
+  assert.doesNotMatch(html, /<h1 id="lock-title">/);
+  assert.match(html, /<script src="https:\/\/accounts.google.com\/gsi\/client" async><\/script>/);
+  assert.doesNotMatch(html, /gsi\/client" async defer/);
 });

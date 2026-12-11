@@ -91,9 +91,9 @@ test("대시보드 스타일은 styles.css가 담당하고 인라인 중복 규�
 test("index.html에는 인라인 <style> 블록이 없고, 피클 대화 카드 규칙은 styles.css에 있다 (M8)", () => {
   assert.doesNotMatch(html, /<style[\s>]/, "index.html의 인라인 스타일은 styles.css로 옮겼어야 합니다");
   const styleLinks = html.match(/<link[^>]+stylesheet[^>]*>/g) || [];
-  assert.equal(styleLinks.length, 1, "외부 스타일시트는 styles.css 하나입니다");
-  assert.ok(html.indexOf(styleLinks[0]) < html.indexOf("<script src=\"app.js"),
-    "styles.css는 app.js보다 먼저 로드되어야 합니다");
+  assert.equal(styleLinks.length, 2, "외부 스타일시트는 styles.css와 agent-chat.css 둘입니다");
+  assert.ok(styleLinks.every((l) => html.indexOf(l) < html.indexOf("<script src=\"app.js")),
+    "스타일시트는 app.js보다 먼저 로드되어야 합니다");
   /* 상단 상태 pill은 .gc-subbar 안에서만 쓰므로 비한정 .gc-workflow 규칙을 두지 않는다 */
   assert.match(css, /\.gc-subbar \.gc-workflow\s*\{/);
   assert.doesNotMatch(css, /(^|\n)\.gc-workflow\s*\{/, "비한정 .gc-workflow 규칙이 다시 생기면 pill 디자인을 덮어씁니다");

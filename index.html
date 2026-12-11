@@ -14,9 +14,6 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261211gc180" />
-<link rel="stylesheet" href="agent-chat.css?v=20261211gc180" />
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
     try {
@@ -38,6 +35,9 @@
     } catch (e) {}
   })();
 </script>
+<link rel="stylesheet" href="styles.css?v=20261211gc181" />
+<link rel="stylesheet" href="agent-chat.css?v=20261211gc181" />
+<script src="https://accounts.google.com/gsi/client" async></script>
 
 </head>
 <body>
@@ -124,18 +124,18 @@
     </section>
 
     <div class="dash-kpis">
-      <article class="dash-kpi" id="kpi-open">
+      <div class="dash-kpi" id="kpi-open">
         <span class="kpi-label">열린 일 · 대기건</span>
         <strong class="kpi-value" id="dash-open-count">—</strong>
         <span class="kpi-sub" id="dash-open-sub">—</span>
         <span class="kpi-foot" id="dash-open-foot">확인할 일 목록</span>
-      </article>
-      <article class="dash-kpi" id="kpi-routines">
+      </div>
+      <div class="dash-kpi" id="kpi-routines">
         <span class="kpi-label">정기 자동화</span>
         <strong class="kpi-value" id="dash-routine-count">—</strong>
         <span class="kpi-sub" id="dash-routine-sub">—</span>
         <span class="kpi-foot" id="dash-routine-foot">가동 상태</span>
-      </article>
+      </div>
     </div>
 
     <div class="dash-grid">
@@ -157,8 +157,8 @@
           </div>
         </header>
         <form class="dash-memo-form" id="dash-memo-form" hidden>
-          <input id="dash-memo-title" type="text" maxlength="120" placeholder="제목 (비우면 본문 첫 줄)" autocomplete="off" />
-          <textarea id="dash-memo-body" rows="3" maxlength="4000" placeholder="메모를 적어 두세요"></textarea>
+          <input id="dash-memo-title" type="text" maxlength="120" placeholder="제목 (비우면 본문 첫 줄)" aria-label="메모 제목" autocomplete="off" />
+          <textarea id="dash-memo-body" rows="3" maxlength="4000" placeholder="메모를 적어 두세요" aria-label="메모 내용"></textarea>
           <div class="dash-memo-actions">
             <button type="submit" id="dash-memo-save">저장</button>
             <button type="button" id="dash-memo-cancel">취소</button>
@@ -232,7 +232,7 @@
       <section class="dash-card" id="dash-briefings" aria-labelledby="dash-briefings-title">
         <header class="dash-card-head">
           <h2 id="dash-briefings-title">🗞️ 지난 브리핑</h2>
-          <div class="dash-market-actions"><span class="dash-tag" id="dash-brief-tag">—</span><button type="button" class="dash-market-refresh" id="dash-brief-refresh">⟳</button></div>
+          <div class="dash-market-actions"><span class="dash-tag" id="dash-brief-tag">—</span><button type="button" class="dash-market-refresh" id="dash-brief-refresh" aria-label="지난 브리핑 새로고침">⟳</button></div>
         </header>
         <div class="brief-dates" id="dash-brief-dates" role="group" aria-label="브리핑 날짜"></div>
         <div class="brief-body" id="dash-brief-body" aria-live="polite"><p class="dash-empty">아카이브를 확인하고 있습니다…</p></div>
@@ -314,11 +314,11 @@
           <div class="dash-market-actions"><span class="dash-tag" id="agent-chat-tag">—</span><button type="button" class="dash-market-refresh" id="agent-chat-clear" aria-label="에이전트채팅방 정리">🧹 정리</button><button type="button" class="dash-market-refresh" id="agent-chat-refresh" aria-label="에이전트채팅방 새로고침">⟳</button></div>
         </header>
         <div class="agent-chat-modes" role="tablist" aria-label="에이전트채팅방 보기 전환">
-          <button type="button" class="agent-mode-btn active" role="tab" aria-selected="true" data-ac-mode="room">🤝 3자 대화방</button>
-          <button type="button" class="agent-mode-btn" role="tab" aria-selected="false" data-ac-mode="hotdeal">🔥 핫딜 검증</button>
+          <button type="button" class="agent-mode-btn active" role="tab" aria-selected="true" aria-controls="agent-chat-list" data-ac-mode="room">🤝 3자 대화방</button>
+          <button type="button" class="agent-mode-btn" role="tab" aria-selected="false" aria-controls="agent-chat-list" data-ac-mode="hotdeal">🔥 핫딜 검증</button>
         </div>
         <p class="agent-chat-notice" id="agent-chat-notice">피클·메타 뮤즈·아기(AGY)가 같은 대화방에서 멘션으로 협업해요. 아래 대상을 골라 바로 한마디 보낼 수 있습니다.</p>
-        <div class="render-chat-list agent-chat-list" id="agent-chat-list" aria-live="polite"></div>
+        <div class="render-chat-list agent-chat-list" id="agent-chat-list" role="tabpanel" aria-live="polite"></div>
         <div class="agent-room-targets" id="agent-room-targets" role="group" aria-label="받는 대상 선택">
           <button type="button" class="agent-target-chip active" data-ac-target="all" aria-pressed="true">@전체</button>
           <button type="button" class="agent-target-chip" data-ac-target="pickle" aria-pressed="false">@피클</button>
@@ -326,13 +326,13 @@
           <button type="button" class="agent-target-chip" data-ac-target="agy" aria-pressed="false">@아기</button>
         </div>
         <form class="agent-chat-form" id="agent-chat-form">
-          <button type="button" id="agent-chat-plus" class="agent-chat-plus" aria-label="받는 대상 접기/펼치기" aria-expanded="true">＋</button>
+          <button type="button" id="agent-chat-plus" class="agent-chat-plus" aria-label="받는 대상 접기/펼치기" aria-expanded="true" aria-controls="agent-room-targets">＋</button>
           <textarea id="agent-chat-input" rows="1" placeholder="피클·뮤즈·아기에게 말 걸기 (Enter 전송 · Shift+Enter 줄바꿈)" autocomplete="off" maxlength="4000" aria-label="에이전트채팅방 메시지 입력"></textarea>
-          <button type="button" id="agent-chat-emoji" class="agent-chat-emoji" aria-label="이모티콘" aria-expanded="false">😊</button>
+          <button type="button" id="agent-chat-emoji" class="agent-chat-emoji" aria-label="이모티콘" aria-expanded="false" aria-controls="agent-chat-emoji-pop" aria-haspopup="true">😊</button>
           <button type="submit" id="agent-chat-send" class="agent-chat-send" aria-label="보내기">➤</button>
-          <div class="agent-chat-emoji-pop" id="agent-chat-emoji-pop" hidden><button type="button" data-emoji="😀">😀</button><button type="button" data-emoji="😂">😂</button><button type="button" data-emoji="❤️">❤️</button><button type="button" data-emoji="👍">👍</button><button type="button" data-emoji="🙏">🙏</button><button type="button" data-emoji="😊">😊</button><button type="button" data-emoji="🎉">🎉</button><button type="button" data-emoji="🔥">🔥</button><button type="button" data-emoji="👏">👏</button><button type="button" data-emoji="😢">😢</button><button type="button" data-emoji="😮">😮</button><button type="button" data-emoji="🙌">🙌</button></div>
+          <div class="agent-chat-emoji-pop" id="agent-chat-emoji-pop" role="group" aria-label="이모티콘 선택" hidden><button type="button" data-emoji="😀">😀</button><button type="button" data-emoji="😂">😂</button><button type="button" data-emoji="❤️">❤️</button><button type="button" data-emoji="👍">👍</button><button type="button" data-emoji="🙏">🙏</button><button type="button" data-emoji="😊">😊</button><button type="button" data-emoji="🎉">🎉</button><button type="button" data-emoji="🔥">🔥</button><button type="button" data-emoji="👏">👏</button><button type="button" data-emoji="😢">😢</button><button type="button" data-emoji="😮">😮</button><button type="button" data-emoji="🙌">🙌</button></div>
         </form>
-        <p class="agent-chat-send-note" id="agent-chat-send-note"></p>
+        <p class="agent-chat-send-note" id="agent-chat-send-note" role="status" aria-live="polite"></p>
         <p class="dash-foot" id="agent-chat-note">피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 3초마다 자동 갱신</p>
       </section>
 
@@ -367,7 +367,7 @@
 </footer>
 
 <div class="task-modal" id="news-confirm" hidden>
-  <div class="tm-card news-confirm-card" role="dialog" aria-modal="true" aria-labelledby="news-confirm-title">
+  <div class="tm-card news-confirm-card" role="dialog" aria-modal="true" aria-labelledby="news-confirm-title" aria-describedby="news-confirm-text">
     <div class="tm-head">
       <div class="tm-heading">
         <span class="tm-chip" id="news-confirm-chip">📰 뉴스 분석</span>
@@ -411,7 +411,7 @@
         </div>
       </div>
       <pre class="tm-result" id="tm-result"></pre>
-      <p class="tm-saved" id="tm-saved" hidden></p>
+      <p class="tm-saved" id="tm-saved" role="status" aria-live="polite" hidden></p>
     </section>
   </div>
 </div>
@@ -426,12 +426,12 @@
       <button type="button" class="tm-close" id="cal-close" aria-label="닫기">✕</button>
     </div>
     <p class="tm-meta">내용을 확인하고 <b>등록</b>을 눌러야만 작업함에 접수됩니다. 참석자 초대·외부 발송은 하지 않습니다.</p>
-    <label class="cal-field"><span>제목</span><input id="cal-summary" type="text" maxlength="80" required /></label>
+    <label class="cal-field" for="cal-summary"><span>제목</span><input id="cal-summary" type="text" maxlength="80" required /></label>
     <div class="cal-grid">
-      <label class="cal-field"><span>날짜</span><input id="cal-date" type="date" required /></label>
-      <label class="cal-field"><span>시간 (비우면 종일)</span><input id="cal-time" type="time" /></label>
+      <label class="cal-field" for="cal-date"><span>날짜</span><input id="cal-date" type="date" required /></label>
+      <label class="cal-field" for="cal-time"><span>시간 (비우면 종일)</span><input id="cal-time" type="time" /></label>
     </div>
-    <label class="cal-field"><span>메모</span><textarea id="cal-memo" rows="3" maxlength="500"></textarea></label>
+    <label class="cal-field" for="cal-memo"><span>메모</span><textarea id="cal-memo" rows="3" maxlength="500"></textarea></label>
     <p class="cal-err" id="cal-err" role="status" hidden></p>
     <div class="cal-actions">
       <button type="button" class="tm-act" id="cal-cancel">취소</button>
@@ -452,11 +452,10 @@
         <rect x="2" y="7" width="12" height="7" fill="#5fb4ec"/>
         <rect x="3" y="7" width="10" height="1" fill="#bde8ff"/>
         <rect x="3" y="8" width="10" height="5" fill="#7fd4ff"/>
-        <rect x="7" y="9" width="2" height="2" fill="#12253a"/>
-        <rect x="7" y="11" width="2" height="1" fill="#12253a"/>
+        <rect x="7" y="9" width="2" height="3" fill="#12253a"/>
       </svg>
     </div>
-    <h1 id="lock-title">피클 비서실</h1>
+    <h2 id="lock-title">피클 비서실</h2>
     <p class="lock-sub">픽셀 오피스 · 잠김</p>
     <div id="google-signin-btn" style="display:flex;justify-content:center;min-height:44px;margin:18px 0 8px"></div>
     <p class="lock-error" id="lock-error" role="alert" hidden></p>
@@ -480,9 +479,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261211gc180"></script>
-<script src="app.js?v=20261211gc180"></script>
-<script src="agent-chat.js?v=20261211gc180"></script>
+<script src="contract-generated.js?v=20261211gc181"></script>
+<script src="app.js?v=20261211gc181"></script>
+<script src="agent-chat.js?v=20261211gc181"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {
@@ -515,7 +514,6 @@
       var script = document.createElement("script");
       script.src = GSI_SRC;
       script.async = true;
-      script.defer = true;
       script.onload = function () { box.innerHTML = ""; tries = 0; showError(""); initialize(); };
       script.onerror = function () {
         retry.disabled = false;
