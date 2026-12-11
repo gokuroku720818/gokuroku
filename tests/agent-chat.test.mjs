@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
      보낸 메시지는 릴레이 서버의 muse-chat 큐로 가고(source "agent-chat"), 뮤즈 답변이
      오면 이 방에 표시된다. 보낸 기록은 sessionStorage 에 남아 새로고침해도 유지된다.
    - 목록은 `GET /api/muse-hotdeal/feed` 로만 읽고, 브라우저 코드에 키가 없다.
-   - 최근 30건(카드) 상한 없이 최대 100건까지 그린다.
+   - 최근 30건(카드) 상한 없이 최대 200건까지 그린다.
    - 한 화면 스크롤(2026-12-11): 대화창이 한 화면 안에 들어오고 목록만 안에서
      스크롤한다. 보드는 세로 flex, 목록은 남은 높이를 차지하는 내부 스크롤
      상자다. 그릴 때 맨 아래 근처에 있었으면 맨 아래에 붙이고, 위를 읽고
@@ -66,7 +66,7 @@ function makeRender(initial, local) {
     extractFn("agentChatHiddenCount") + "\n" + extractFn("agentChatClearedHTML") + "\n" +
     extractFn("agentChatSetClearedAt") + "\n" +
     extractFn("agentChatListHTML") + "\n" + extractFn("agentChatHTML") + "\n" +
-    "var AGENT_CHAT_MAX = 100;\n" +
+    "var AGENT_CHAT_MAX = 200;\n" +
     "var AGENT_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
     "var AGENT_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
     "var agentChatClearedAt = " + JSON.stringify((initial && initial.clearedAt) || 0) + ";\n" +
@@ -144,7 +144,7 @@ test("내비게이션에 에이전트채팅방 탭이 있고 입력창이 있다
   assert.match(html, /<link rel="stylesheet" href="agent-chat\.css\?v=[0-9A-Za-z]+" \/>/);
   const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
   assert.match(board, /<form class="agent-chat-form" id="agent-chat-form">/);
-  assert.match(board, /<input id="agent-chat-input"[^>]*maxlength="4000"/);
+  assert.match(board, /<(?:input|textarea) id="agent-chat-input"[^>]*maxlength="4000"/);
   assert.match(board, /<button type="submit" id="agent-chat-send">보내기<\/button>/);
   assert.match(board, /여기서 물어볼 수 있어요/);
   assert.doesNotMatch(board, /읽기 전용입니다 — 여기서 메시지를 보낼 수 없습니다/, "탭은 더 이상 읽기 전용이 아니다");
@@ -379,15 +379,15 @@ test("판정 이유는 140자로 접어 두 줄 안에 둔다", () => {
   assert.doesNotMatch(out, /가{141}/);
 });
 
-test("목록은 최근 100건까지만 시간 순으로 그린다 — 카드 30건 상한과 다르다", () => {
+test("목록은 최근 200건까지만 시간 순으로 그린다 — 카드 30건 상한과 다르다", () => {
   const { agentChatListHTML } = makeRender({});
-  const items = Array.from({ length: 105 }, (_, i) => ({ ...PENDING, id: "mh_" + i, title: "상품 " + i }));
+  const items = Array.from({ length: 205 }, (_, i) => ({ ...PENDING, id: "mh_" + i, title: "상품 " + i }));
   const out = agentChatListHTML(items);
   assert.match(out, /상품 5/);
-  assert.match(out, /상품 104/);
+  assert.match(out, /상품 204/);
   assert.doesNotMatch(out, /상품 4<\/strong>/);
-  assert.ok(out.indexOf("상품 5") < out.indexOf("상품 104"));
-  assert.match(agent, /var AGENT_CHAT_MAX = 100;/);
+  assert.ok(out.indexOf("상품 5") < out.indexOf("상품 204"));
+  assert.match(agent, /var AGENT_CHAT_MAX = 200;/);
 });
 
 test("🧹 정리 버튼은 화면에서만 숨기고 다시 보기로 되돌린다", () => {

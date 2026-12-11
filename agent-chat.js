@@ -3,7 +3,7 @@
    + 여기서 직접 물어보기 (릴레이 서버 /api/muse-chat 큐, source "agent-chat")
 
    대시보드 `💬 렌더 채팅 · 핫딜 검증` 카드와 같은 렌더 릴레이(`/api/muse-hotdeal` 큐)
-   대화를 말풍선으로 보여 주되, 카드의 최근 30건 상한 없이 최대 100건까지 보여 준다.
+   대화를 말풍선으로 보여 주되, 카드의 최근 30건 상한 없이 최대 200건까지 보여 준다.
    이 탭이 열려 있을 때만 5초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
    숨겨지면 폴링을 멈추고, 다시 열면 재개한다.
 
@@ -37,7 +37,7 @@
    app.js 는 IIFE 라 대시보드 카드의 renderChat* 함수를 밖에서 부를 수 없다.
    그래서 말풍선 렌더링은 같은 규칙으로 이 파일에 둔다(같은 말풍선·같은 문구 —
    왼쪽 🥒 피클 후보, 왼쪽 🤖 메타 뮤즈 검증·대화, 판정 전 대기 문구, 읽음 표시).
-   달라지는 것은 상한뿐이다: 카드 30건 → 탭 100건.
+   달라지는 것은 상한뿐이다: 카드 30건 → 탭 200건.
 
    인증은 office Google 세션 Bearer 토큰만 쓴다. 브라우저 코드에 API 키
    같은 비밀을 넣지 않는다 — 세션 토큰은 `sessionStorage` 에서만 읽는다.
@@ -609,7 +609,7 @@
     var visible = agentChatVisibleItems(agentChat.items);
     var done = visible.filter(function (it) { return it && it.status === "done"; }).length;
     var tag = document.getElementById("agent-chat-tag");
-    if (tag) tag.textContent = visible.length ? "검증완료 " + done + "건 / 전체 " + visible.length + "건 · 최대 100건" : (agentChatHiddenCount(agentChat.items) > 0 ? "🧹 정리됨" : "—");
+    if (tag) tag.textContent = visible.length ? "검증완료 " + done + "건 / 전체 " + visible.length + "건 · 최대 200건" : (agentChatHiddenCount(agentChat.items) > 0 ? "🧹 정리됨" : "—");
     var note = document.getElementById("agent-chat-note");
     if (note) note.textContent = agentChat.error && agentChat.loaded
       ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 물어볼 수 있어요"
