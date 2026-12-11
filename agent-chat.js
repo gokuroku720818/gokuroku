@@ -4,7 +4,7 @@
 
    대시보드 `💬 렌더 채팅 · 핫딜 검증` 카드와 같은 렌더 릴레이(`/api/muse-hotdeal` 큐)
    대화를 말풍선으로 보여 주되, 카드의 최근 30건 상한 없이 최대 200건까지 보여 준다.
-   이 탭이 열려 있을 때만 5초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
+   이 탭이 열려 있을 때만 3초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
    숨겨지면 폴링을 멈추고, 다시 열면 재개한다.
 
    feed 항목은 종류별로 가른다(source·제목 기준, 서버 kind 필드 없음):
@@ -45,7 +45,7 @@
 (function () {
   "use strict";
 
-  var AGENT_CHAT_POLL_MS = 5000;
+  var AGENT_CHAT_POLL_MS = 3000;
   var AGENT_CHAT_MAX = 200;
   var AGENT_CHAT_API = "https://ai-debate-room-us.onrender.com";
   var AGENT_CHAT_SESSION_KEY = "jabis-office-google-session";
@@ -54,7 +54,7 @@
   /* 탭에서 보낸 메시지 기록 — 피클 대화 탭의 muse-chat 기록과 같은 방식
      (sessionStorage, 최대 40건). 키만 다르고 같은 릴레이 /api/muse-chat 큐를 쓴다. */
   var AGENT_CHAT_MSG_KEY = "jabis-office-agent-chat-v1";
-  var AGENT_CHAT_MSG_MAX = 40;
+  var AGENT_CHAT_MSG_MAX = 20;
   var AGENT_CHAT_MAX_MESSAGE = 4000;
   /* 🧹 정리(cutoff) — 버튼을 누른 시각(ms). 이 시각 이전에 만들어진 항목은
      화면에서만 숨긴다. 서버 데이터는 건드리지 않는다. sessionStorage 에만 남고
@@ -129,7 +129,7 @@
   var agentChatListForceBottom = false;
   function agentChatListNearBottom(list) {
     if (!list) return true;
-    return list.scrollHeight - list.scrollTop - list.clientHeight < 160;
+    return list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   }
   function agentChatPaintList(markup) {
     var list = document.getElementById("agent-chat-list");
@@ -515,7 +515,7 @@
     var note = document.getElementById("agent-chat-note");
     if (note) note.textContent = agentRoom.error && agentRoom.loaded
       ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 말 걸 수 있어요"
-      : "피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 5초마다 자동 갱신";
+      : "피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 3초마다 자동 갱신";
   }
 
   function paintActiveAgentChat() {

@@ -15,7 +15,7 @@ import { readFile } from "node:fs/promises";
      스크롤한다. 보드는 세로 flex, 목록은 남은 높이를 차지하는 내부 스크롤
      상자다. 그릴 때 맨 아래 근처에 있었으면 맨 아래에 붙이고, 위를 읽고
      있었으면 스크롤 위치를 유지한다. 보내기·모드 전환·탭 열기는 맨 아래로 간다.
-   - 5초마다 갱신하되, 이 탭이 아닐 때·브라우저 탭이 숨겨졌을 때는 폴링을 멈추고,
+   - 3초마다 갱신하되, 이 탭이 아닐 때·브라우저 탭이 숨겨졌을 때는 폴링을 멈추고,
      다시 열면 재개한다. 답 폴링도 같은 주기에 합친다.
    - feed 항목은 종류별로 가른다: 진짜 검증(상품 후보, [재검증] 포함)은 피클 후보
      왼쪽 말풍선 + 뮤즈 검증 왼쪽 말풍선(✅/❌ + 현재가·할인율·이유) + 읽음 표시,
@@ -169,15 +169,15 @@ test("대시보드 카드에서 탭으로 이동하는 링크가 있다", () => 
   assert.match(card, /전체 보기 →/);
 });
 
-test("목록은 feed 로만 읽고 키를 싣지 않으며 5초마다 갱신한다", () => {
+test("목록은 feed 로만 읽고 키를 싣지 않으며 3초마다 갱신한다", () => {
   const load = extractFn("loadAgentChat");
   assert.match(load, /\/api\/muse-hotdeal\/feed/);
   assert.match(load, /agentChatFetch\(/);
   assert.doesNotMatch(agent, /X-API-Key|OFFICE_STATUS_KEY|BRIDGE_SECRET/, "브라우저 코드에 키가 있으면 안 됩니다");
-  assert.match(agent, /var AGENT_CHAT_POLL_MS = 5000;/);
+  assert.match(agent, /var AGENT_CHAT_POLL_MS = 3000;/);
   assert.match(extractFn("startAgentChatPolling"), /setInterval\(function \(\) \{[\s\S]*?loadAgentChat\(true\)/);
   assert.match(extractFn("startAgentChatPolling"), /AGENT_CHAT_POLL_MS/);
-  assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 5초 주기에 합친다");
+  assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 3초 주기에 합친다");
   assert.doesNotMatch(agent, /postTask/, "에이전트채팅방에서 시트 작업함으로 보내는 경로는 없다");
   /* 세션 토큰만 Bearer 로 붙인다 — 토큰은 sessionStorage 에서만 읽는다. */
   assert.match(extractFn("agentChatFetch"), /Authorization: "Bearer " \+ token/);
@@ -199,7 +199,7 @@ test("탭이 아닐 때·숨겨졌을 때는 폴링을 멈추고 다시 열면 �
 
 test("탭 입력창의 메시지는 muse-chat 큐로 가고 기록은 sessionStorage 에 남는다", () => {
   assert.match(agent, /var AGENT_CHAT_MSG_KEY = "jabis-office-agent-chat-v1";/);
-  assert.match(agent, /var AGENT_CHAT_MSG_MAX = 40;/);
+  assert.match(agent, /var AGENT_CHAT_MSG_MAX = 20;/);
   assert.match(agent, /var AGENT_CHAT_MAX_MESSAGE = 4000;/);
   const send = extractFn("sendAgentChatMessage");
   assert.match(send, /\/api\/muse-chat\/send/);
@@ -493,4 +493,13 @@ test("입력창은 카톡식 맨밑 바 — [+]·이모티콘·화살표 보내�
   assert.match(css, /\.agent-chat-form textarea\{[^}]*border-radius:20px/);
   assert.match(css, /\.agent-chat-emoji-pop\{position:absolute/);
   assert.match(css, /\.agent-chat-form textarea\{min-height:90px;max-height:180px;font-size:16px/);
+});
+
+test("세팅값은 빡세게 — 폴링 3초·보관 20건·하단 판정 80px, 상한은 유지 (gc179)", () => {
+  assert.match(agent, /var AGENT_CHAT_POLL_MS = 3000;/);
+  assert.match(agent, /var AGENT_CHAT_MSG_MAX = 20;/);
+  assert.match(agent, /list\.scrollHeight - list\.scrollTop - list\.clientHeight < 80;/);
+  assert.match(agent, /var AGENT_CHAT_MAX = 200;/);
+  assert.match(agent, /var AGENT_CHAT_TIMEOUT_MS = 12000;/);
+  assert.match(agent, /var AGENT_CHAT_MAX_MESSAGE = 4000;/);
 });
