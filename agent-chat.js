@@ -68,6 +68,7 @@
   var agentRoom = { loaded: false, loading: false, at: 0, items: [], readCursors: {}, error: "" };
   var agentChatMode = "room";
   var agentRoomTarget = "all";
+  var agentChatTargetsFolded = false;
   var agentChatTimer = 0;
   var agentChatMsgs = [];
   var agentChatPollingReplies = false;
@@ -520,7 +521,7 @@
   function paintActiveAgentChat() {
     var targetsEl = document.getElementById("agent-room-targets");
     var input = document.getElementById("agent-chat-input");
-    if (targetsEl) targetsEl.hidden = agentChatMode !== "room";
+    if (targetsEl) targetsEl.hidden = agentChatMode !== "room" || agentChatTargetsFolded;
     if (input) {
       input.placeholder = agentChatMode === "room" ? "피클·뮤즈·아기에게 말 걸기" : "뮤즈·피클에게 물어보기";
     }
@@ -576,6 +577,7 @@
         agentRoom.error = "";
         if (input) input.value = "";
       input.style.height = "auto";
+        if (button) button.disabled = true;
         if (agentChatMode === "room") {
           agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
           agentChatListForceBottom = true;
@@ -725,6 +727,7 @@
         saveAgentChatMsgs();
         if (input) input.value = "";
       input.style.height = "auto";
+        if (button) button.disabled = true;
         if (agentChatMode === "hotdeal") {
           agentChatSendNote("메타 뮤즈에게 보냈어요 · 답변이 오면 여기에 표시됩니다");
           agentChatListForceBottom = true;
@@ -930,7 +933,11 @@
         acInput.style.height = "auto";
         acInput.style.height = Math.min(acInput.scrollHeight, 180) + "px";
       };
-      acInput.addEventListener("input", acResize);
+      var acSyncSend = function () {
+        var sendBtn = document.getElementById("agent-chat-send");
+        if (sendBtn && !agentChatSending) sendBtn.disabled = !String(acInput.value || "").trim();
+      };
+      acInput.addEventListener("input", function () { acResize(); acSyncSend(); });
       acInput.addEventListener("keydown", function (ev) {
         if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
           ev.preventDefault();
@@ -938,6 +945,44 @@
         }
       });
       acResize();
+      acSyncSend();
+    }
+    /* 카톡식 맨밑 바 (gc178) — [+] 대상 칩 접기/펼치기, 이모티콘 팝업 삽입. */
+    var plusBtn = document.getElementById("agent-chat-plus");
+    if (plusBtn) {
+      plusBtn.addEventListener("click", function () {
+        if (agentChatMode !== "room") return;
+        agentChatTargetsFolded = !agentChatTargetsFolded;
+        plusBtn.setAttribute("aria-expanded", agentChatTargetsFolded ? "false" : "true");
+        plusBtn.textContent = agentChatTargetsFolded ? "＋" : "－";
+        paintActiveAgentChat();
+      });
+    }
+    var emojiBtn = document.getElementById("agent-chat-emoji");
+    var emojiPop = document.getElementById("agent-chat-emoji-pop");
+    if (emojiBtn && emojiPop) {
+      emojiBtn.addEventListener("click", function () {
+        var open = emojiPop.hidden;
+        emojiPop.hidden = !open;
+        emojiBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+      emojiPop.addEventListener("click", function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest("[data-emoji]") : null;
+        if (!t) return;
+        var input = document.getElementById("agent-chat-input");
+        if (!input) return;
+        var emoji = t.getAttribute("data-emoji") || "";
+        var start = input.selectionStart == null ? input.value.length : input.selectionStart;
+        var end = input.selectionEnd == null ? input.value.length : input.selectionEnd;
+        input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+        var pos = start + emoji.length;
+        try { input.setSelectionRange(pos, pos); } catch (e) {}
+        input.focus();
+        emojiPop.hidden = true;
+        emojiBtn.setAttribute("aria-expanded", "false");
+        if (typeof acResize === "function") acResize();
+        if (typeof acSyncSend === "function") acSyncSend();
+      });
     }
     /* 탭 전환은 data-view 로 본다 — app.js 의 showScreen 이 어느 경로로 화면을
        바꿔도(내비·대시보드 버튼·패널 닫기) 이 탭을 벗어나면 폴링이 멈춘다. */

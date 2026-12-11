@@ -145,7 +145,7 @@ test("내비게이션에 에이전트채팅방 탭이 있고 입력창이 있다
   const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
   assert.match(board, /<form class="agent-chat-form" id="agent-chat-form">/);
   assert.match(board, /<(?:input|textarea) id="agent-chat-input"[^>]*maxlength="4000"/);
-  assert.match(board, /<button type="submit" id="agent-chat-send">보내기<\/button>/);
+  assert.match(board, /<button type="submit" id="agent-chat-send" class="agent-chat-send" aria-label="보내기">➤<\/button>/);
   assert.match(board, /여기서 물어볼 수 있어요/);
   assert.doesNotMatch(board, /읽기 전용입니다 — 여기서 메시지를 보낼 수 없습니다/, "탭은 더 이상 읽기 전용이 아니다");
   assert.match(css, /html\[data-view="agentchat"\] #agent-chat-board\{display:flex!important;flex-direction:column;flex:1 1 auto;min-height:0;margin:0;overflow:hidden\}/);
@@ -474,4 +474,23 @@ test("HTML 주입은 한 곳뿐이고, 입력창은 id 로만 묶는다", () => 
   assert.match(agent, /getElementById\("agent-chat-input"\)/);
   assert.match(agent, /getElementById\("agent-chat-send"\)/);
   assert.doesNotMatch(agent, /postTask/);
+});
+
+test("입력창은 카톡식 맨밑 바 — [+]·이모티콘·화살표 보내기 (gc178)", () => {
+  const board = html.slice(html.indexOf('id="agent-chat-board"'), html.indexOf('id="live-log"'));
+  assert.match(board, /<button type="button" id="agent-chat-plus" class="agent-chat-plus" aria-label="받는 대상 접기\/펼치기" aria-expanded="true">＋<\/button>/);
+  assert.match(board, /<button type="button" id="agent-chat-emoji" class="agent-chat-emoji" aria-label="이모티콘" aria-expanded="false">😊<\/button>/);
+  assert.match(board, /<div class="agent-chat-emoji-pop" id="agent-chat-emoji-pop" hidden>/);
+  assert.match(board, /<button type="button" data-emoji="😀">😀<\/button>/);
+  assert.doesNotMatch(board, /agent-chat-hash/, "# 버튼은 없다 — 비서실 채팅방에 # 기능이 없다");
+  assert.match(agent, /var agentChatTargetsFolded = false;/);
+  assert.match(extractFn("paintActiveAgentChat"), /agentChatMode !== "room" \|\| agentChatTargetsFolded/);
+  assert.match(extractFn("initAgentChat"), /getElementById\("agent-chat-plus"\)/);
+  assert.match(extractFn("initAgentChat"), /getElementById\("agent-chat-emoji-pop"\)/);
+  assert.match(extractFn("initAgentChat"), /data-emoji/);
+  assert.match(extractFn("initAgentChat"), /selectionStart/);
+  assert.match(css, /\.agent-chat-form \.agent-chat-plus,\.agent-chat-form \.agent-chat-emoji,\.agent-chat-form \.agent-chat-send\{[^}]*border-radius:50%/);
+  assert.match(css, /\.agent-chat-form textarea\{[^}]*border-radius:20px/);
+  assert.match(css, /\.agent-chat-emoji-pop\{position:absolute/);
+  assert.match(css, /\.agent-chat-form textarea\{min-height:90px;max-height:180px;font-size:16px/);
 });

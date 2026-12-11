@@ -14,8 +14,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 
-<link rel="stylesheet" href="styles.css?v=20261211gc177" />
-<link rel="stylesheet" href="agent-chat.css?v=20261211gc177" />
+<link rel="stylesheet" href="styles.css?v=20261211gc178" />
+<link rel="stylesheet" href="agent-chat.css?v=20261211gc178" />
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
   (function () {
@@ -326,8 +326,11 @@
           <button type="button" class="agent-target-chip" data-ac-target="agy" aria-pressed="false">@아기</button>
         </div>
         <form class="agent-chat-form" id="agent-chat-form">
+          <button type="button" id="agent-chat-plus" class="agent-chat-plus" aria-label="받는 대상 접기/펼치기" aria-expanded="true">＋</button>
           <textarea id="agent-chat-input" rows="1" placeholder="피클·뮤즈·아기에게 말 걸기 (Enter 전송 · Shift+Enter 줄바꿈)" autocomplete="off" maxlength="4000" aria-label="에이전트채팅방 메시지 입력"></textarea>
-          <button type="submit" id="agent-chat-send">보내기</button>
+          <button type="button" id="agent-chat-emoji" class="agent-chat-emoji" aria-label="이모티콘" aria-expanded="false">😊</button>
+          <button type="submit" id="agent-chat-send" class="agent-chat-send" aria-label="보내기">➤</button>
+          <div class="agent-chat-emoji-pop" id="agent-chat-emoji-pop" hidden><button type="button" data-emoji="😀">😀</button><button type="button" data-emoji="😂">😂</button><button type="button" data-emoji="❤️">❤️</button><button type="button" data-emoji="👍">👍</button><button type="button" data-emoji="🙏">🙏</button><button type="button" data-emoji="😊">😊</button><button type="button" data-emoji="🎉">🎉</button><button type="button" data-emoji="🔥">🔥</button><button type="button" data-emoji="👏">👏</button><button type="button" data-emoji="😢">😢</button><button type="button" data-emoji="😮">😮</button><button type="button" data-emoji="🙌">🙌</button></div>
         </form>
         <p class="agent-chat-send-note" id="agent-chat-send-note"></p>
         <p class="dash-foot" id="agent-chat-note">피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 5초마다 자동 갱신</p>
@@ -477,9 +480,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261211gc177"></script>
-<script src="app.js?v=20261211gc177"></script>
-<script src="agent-chat.js?v=20261211gc177"></script>
+<script src="contract-generated.js?v=20261211gc178"></script>
+<script src="app.js?v=20261211gc178"></script>
+<script src="agent-chat.js?v=20261211gc178"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

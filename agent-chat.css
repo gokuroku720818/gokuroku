@@ -218,3 +218,25 @@ html[data-layout="desktop"] .render-chat-cleared { max-width: 1120px; }
    보드 폭이 1120px보다 넓으면 열 오른쪽 끝은 보드 오른쪽 끝에서 (보드폭-1120px)/2만큼
    안쪽이고, 1120px 이하면 8px이다. align-self:flex-end와 위쪽 -36px·아래 6px은 그대로. */
 .agent-chat-to-bottom { margin-right: max(8px, calc((100% - 1120px) / 2 + 8px)); }
+/* ==========================================================================
+   agent-chat.css Override Block (gc178) — 대표님 요청(2026-12-11):
+   입력창을 카톡식 맨밑 바로 — 왼쪽 동그란 [+] 버튼, 가운데 둥근 입력창(3줄 높이
+   유지), 오른쪽 이모티콘·화살표 보내기 버튼. [+]는 대상 칩 접기/펼치기,
+   이모티콘은 팝업에서 골라 커서 위치에 넣는다. # 버튼은 넣지 않는다.
+   원래 파일·gc174·gc176·gc177 블록은 그대로 두고 뒤에 붙이는 오버라이드만 추가한다.
+   ========================================================================== */
+
+/* 1. 카톡식 맨밑 바 — 폼을 팝업 기준점으로, 입력창은 둥글게, 버튼은 동그랗게. */
+.agent-chat-form{position:relative}
+.agent-chat-form textarea{flex:1 1 auto;min-width:0;padding:10px 14px;border:1px solid var(--line);border-radius:20px;background:var(--card-2,var(--card));color:var(--text)}
+.agent-chat-form textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+.agent-chat-form .agent-chat-plus,.agent-chat-form .agent-chat-emoji,.agent-chat-form .agent-chat-send{flex:0 0 auto;width:40px;height:40px;padding:0;border-radius:50%;font-size:18px;line-height:1}
+.agent-chat-form .agent-chat-plus,.agent-chat-form .agent-chat-emoji{background:var(--card-2,var(--card));border:1px solid var(--line-2);color:var(--text)}
+.agent-chat-form .agent-chat-send{background:#FEE500;border-color:#FEE500;color:#302a12;font-size:16px}
+.agent-chat-form .agent-chat-send:disabled{opacity:.45;cursor:default}
+
+/* 2. 이모티콘 팝업 — 폼 바로 위에 뜬다. */
+.agent-chat-emoji-pop{position:absolute;right:0;bottom:calc(100% + 8px);display:flex;flex-wrap:wrap;gap:2px;max-width:264px;padding:8px;border:1px solid var(--line-2);border-radius:14px;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:5}
+.agent-chat-emoji-pop[hidden]{display:none}
+.agent-chat-form .agent-chat-emoji-pop button{flex:0 0 auto;width:36px;height:36px;padding:0;border:none;border-radius:10px;background:transparent;font-size:20px;line-height:1;cursor:pointer}
+.agent-chat-form .agent-chat-emoji-pop button:hover{background:rgba(127,127,127,.14)}
