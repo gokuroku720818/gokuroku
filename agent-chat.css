@@ -198,3 +198,23 @@ html[data-view="agentchat"] .agent-chat-modes{margin:10px 0 0;max-width:none;wid
 
 /* 4. 세로 공간 확보 — 설명란이 사라진 만큼 폼 위 여백을 줄여 목록에 넘긴다. */
 html[data-view="agentchat"] .agent-chat-form{margin:6px auto 0}
+/* ==========================================================================
+   agent-chat.css Override Block (gc177) — 대표님 요청(2026-12-11):
+   채팅 맨밑 개선 / 오른쪽 여백 활용 — PC 채팅 열을 760px에서 1120px로 넓히고,
+   "↓ 맨 아래로" 버튼을 채팅 열 오른쪽 끝에 맞춘다.
+   원래 파일·gc174·gc176 블록은 그대로 두고 뒤에 붙이는 오버라이드만 추가한다.
+   ========================================================================== */
+
+/* 1. PC 채팅 열 폭 760px → 1120px (데스크톱 한정).
+   모바일은 gc174의 html[data-layout="mobile"] max-width:none 규칙이 그대로 이긴다.
+   모드 탭은 gc176의 width:fit-content·max-width:none이 있어 내용 너비 그대로 왼쪽 정렬이다. */
+html[data-layout="desktop"] .render-chat-list,
+html[data-layout="desktop"] .agent-chat-modes,
+html[data-layout="desktop"] .agent-chat-form,
+html[data-layout="desktop"] .agent-room-targets,
+html[data-layout="desktop"] .render-chat-cleared { max-width: 1120px; }
+
+/* 2. 맨 아래로 버튼을 보드 오른쪽 끝이 아니라 1120px 채팅 열 오른쪽 끝에 맞춤.
+   보드 폭이 1120px보다 넓으면 열 오른쪽 끝은 보드 오른쪽 끝에서 (보드폭-1120px)/2만큼
+   안쪽이고, 1120px 이하면 8px이다. align-self:flex-end와 위쪽 -36px·아래 6px은 그대로. */
+.agent-chat-to-bottom { margin-right: max(8px, calc((100% - 1120px) / 2 + 8px)); }
