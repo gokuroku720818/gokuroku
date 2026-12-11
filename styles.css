@@ -2792,3 +2792,145 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
 /* 모바일: 여백만 살짝 압축. 리스트 높이 제한은 적용하지 않음 */
 html[data-layout="mobile"] .work-home.dash { padding: 12px; gap: 12px; }
 html[data-layout="mobile"] .dash-card { padding: 14px; margin-bottom: 12px; }
+
+/* =========================================================
+   UI Cleanup Phase 3 (gc171) — 제미나이 4 Neon(높음) 작성, 뮤즈 감독·수정
+   - 제미나이 원안의 방향(내비 가로 스크롤·KPI 2열·모바일 압축)은 유지.
+   - 감독 수정 1: :nth-child(3,4,5) 순번 오류 수정. 실제 .dash-grid 순서는
+     1 캘린더·2 열린 일·3 폰 피클 활동·4 옵시디언·5 정기 자동화·6 경품·
+     7 경품릴레이·8 렌더 채팅·9 브리핑. 오늘 한눈에 보기는 그리드 밖,
+     뉴스·채팅은 그리드 안에 없음. 순번 대신 ID로 직접 지정.
+   - 감독 수정 2: 높이 제한을 카드 자식 전체가 아니라 목록 본문에만 적용.
+     캘린더·열린 일은 전체 노출 유지.
+   - 감독 수정 3: 글자 크기 인상(태그 11px·목록 13px·푸터 11px) 되돌림.
+     gc170 기준(태그 9.5px·목록 11.5px·푸터 10px) 유지.
+   - 감독 수정 4: 내비 scroll-snap 제거, 하단 여백 24px → 12px,
+     대시보드 액션 버튼 가로 스크롤 강제 해제(기존 모바일 레이아웃 유지).
+   - 기존 규칙 삭제 없음. 파일 최하단 오버라이드로만 정리.
+   ========================================================= */
+
+/* 1. 상단 내비: 줄바꿈 방지 + 가로 스크롤 (스냅 없음) */
+html[data-layout="mobile"] .office-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+html[data-layout="mobile"] .office-nav::-webkit-scrollbar { display: none; }
+html[data-layout="mobile"] .office-nav > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 2. 모바일 전체 여백·헤더 압축 */
+html[data-layout="mobile"] .work-home.dash { padding: 12px; }
+html[data-layout="mobile"] .dash-head { gap: 8px; }
+html[data-layout="mobile"] .dash-title h1 {
+  font-size: 18px;
+  line-height: 1.25;
+  margin: 0;
+  color: var(--text);
+}
+html[data-layout="mobile"] .dash-btn {
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+/* 3. KPI 2개 가로 유지 */
+html[data-layout="mobile"] .dash-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+html[data-layout="mobile"] .dash-kpi {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+}
+html[data-layout="mobile"] .kpi-value {
+  font-size: 20px;
+  line-height: 1.15;
+  color: var(--text);
+}
+
+/* 4. 그리드 1단화 + 카드 내부 여백 압축 (gc170 스타일 유지) */
+html[data-layout="mobile"] .dash-grid { columns: 1; column-gap: 0; }
+html[data-layout="mobile"] .dash-card {
+  padding: 12px;
+  margin-bottom: 10px;
+  break-inside: avoid;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+}
+html[data-layout="mobile"] .dash-card-head {
+  gap: 6px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+html[data-layout="mobile"] .dash-card-head h2 {
+  font-size: 13px;
+  line-height: 1.3;
+  margin: 0;
+  color: var(--text);
+}
+html[data-layout="mobile"] .dash-tag {
+  font-size: 9.5px;
+  line-height: 1.2;
+  padding: 2px 7px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+html[data-layout="mobile"] .dash-todo li {
+  padding-block: 6px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+html[data-layout="mobile"] .dash-foot {
+  margin-top: 8px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--muted-2);
+}
+
+/* 5. 피드형 카드 목록 본문만 선택적 높이 제한 (ID 지정, 헤더·푸터 제외)
+   제한: 폰 피클 활동·옵시디언·경품 이벤트·경품릴레이·렌더 채팅
+   제외: 오늘 한눈에 보기(그리드 밖)·캘린더·열린 일 */
+html[data-layout="mobile"] #dash-pickle-acts-list,
+html[data-layout="mobile"] #dash-obsidian-list,
+html[data-layout="mobile"] #dash-events-list,
+html[data-layout="mobile"] #dash-prize-events-list,
+html[data-layout="mobile"] #dash-render-chat-list {
+  max-height: 260px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+html[data-layout="mobile"] #dash-pickle-acts-list::-webkit-scrollbar,
+html[data-layout="mobile"] #dash-obsidian-list::-webkit-scrollbar,
+html[data-layout="mobile"] #dash-events-list::-webkit-scrollbar,
+html[data-layout="mobile"] #dash-prize-events-list::-webkit-scrollbar,
+html[data-layout="mobile"] #dash-render-chat-list::-webkit-scrollbar { width: 4px; }
+html[data-layout="mobile"] #dash-pickle-acts-list::-webkit-scrollbar-thumb,
+html[data-layout="mobile"] #dash-obsidian-list::-webkit-scrollbar-thumb,
+html[data-layout="mobile"] #dash-events-list::-webkit-scrollbar-thumb,
+html[data-layout="mobile"] #dash-prize-events-list::-webkit-scrollbar-thumb,
+html[data-layout="mobile"] #dash-render-chat-list::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border-radius: 999px;
+}
