@@ -11,6 +11,8 @@ test("토스트는 하단 지시 바 높이(--cmd-h) 위에 뜬다 (U-1)", () =>
   assert.match(css, /--cmd-h: 86px;/);
   assert.match(css, /\.toast \{[^}]*bottom: calc\(var\(--cmd-h, 86px\) \+ 10px\)/);
   assert.match(css, /html\[data-layout="mobile"\] \.toast \{ bottom: calc\(var\(--cmd-h, 96px\) \+ 10px\); \}/);
+  /* R4a — JS 측정 전 모바일 기본값은 96px + safe-area (86px 기본값이면 토스트가 바를 덮는다) */
+  assert.match(css, /html\[data-layout="mobile"\] \{ --cmd-h: calc\(96px \+ env\(safe-area-inset-bottom\)\); \}/);
   /* 실제 높이를 재서 넘기는 코드가 있어야 한다 */
   assert.match(app, /function watchChrome\(/);
   assert.match(app, /setProperty\("--cmd-h"/);
