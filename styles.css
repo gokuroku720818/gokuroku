@@ -2934,3 +2934,111 @@ html[data-layout="mobile"] #dash-render-chat-list::-webkit-scrollbar-thumb {
   background: var(--line-2);
   border-radius: 999px;
 }
+/* =========================================================
+   UI Cleanup Phase 3 final (gc172) — 제미나이 4 Neon(높음) 작성, 뮤즈 감독 통과
+   gc171은 뮤즈가 직접 수정한 버전이라, 제미나이 최종본으로 교체한다.
+   ========================================================= */
+/* Gemini 4 Neon (사고 수준 높음) 작성, gc172 최종본 — Muse 감독 통과 */
+/* 감독 명령 3차례 끝에 완성. ID 5개·columns:1·KPI 분리·실제 선택자 모두 확인됨. */
+html[data-layout="mobile"] .work-home.dash {
+  padding: 12px;
+}
+
+html[data-layout="mobile"] .dash-head {
+  gap: 8px;
+}
+
+html[data-layout="mobile"] .dash-title h1 {
+  font-size: 18px;
+  line-height: 1.25;
+  margin: 0;
+}
+
+html[data-layout="mobile"] .dash-btn {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+html[data-layout="mobile"] .office-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+html[data-layout="mobile"] .office-nav::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-layout="mobile"] .office-nav > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+html[data-layout="mobile"] .dash-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html[data-layout="mobile"] .dash-kpi {
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+}
+
+html[data-layout="mobile"] .kpi-value {
+  font-size: 20px;
+}
+
+html[data-layout="mobile"] .dash-grid {
+  columns: 1;
+  column-gap: 0;
+}
+
+html[data-layout="mobile"] .dash-card {
+  padding: 12px;
+  margin-bottom: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 4px);
+}
+
+html[data-layout="mobile"] .dash-card-head {
+  gap: 6px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+html[data-layout="mobile"] .dash-card-head h2 {
+  font-size: 13px;
+}
+
+html[data-layout="mobile"] .dash-tag {
+  font-size: 9.5px;
+}
+
+html[data-layout="mobile"] .dash-todo li {
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+html[data-layout="mobile"] #dash-pickle-acts-list,
+html[data-layout="mobile"] #dash-obsidian-list,
+html[data-layout="mobile"] #dash-events-list,
+html[data-layout="mobile"] #dash-prize-events-list,
+html[data-layout="mobile"] #dash-render-chat-list {
+  max-height: 260px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-layout="mobile"] .dash-foot {
+  font-size: 10px;
+}
