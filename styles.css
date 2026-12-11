@@ -2755,3 +2755,40 @@ html[data-layout="mobile"] .cmd-form { border-radius: 13px; }
   .ssal-tile-value { font-size: 14px; }
   .ssal-cp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* =========================================================
+   UI Cleanup Phase 1+2 (gc170) — 제미나이 4 Neon(높음) 판단, 뮤즈 감독·매핑
+   - 제미나이 제안 3단계 중 1·2단계만 적용. 3단계(리스트 max-height)는
+     터치 스크롤 간섭 우려가 있어 보류.
+   - 제미나이의 예시 선택자(.card 등)는 실제 코드와 달라서 실제 선택자
+     (.dash-card / .dash-card-head / .dash-tag / .dash-foot / .dash-kpi 등)로 매핑.
+   - 제미나이의 팔레트(#161b22 등)는 기존 다크/라이트 토큰(--card 등)과
+     충돌하므로 채택하지 않고, 기존 토큰만으로 통일.
+   - 기존 규칙 삭제 없음. 파일 최하단 오버라이드로만 정리.
+   ========================================================= */
+
+/* 1단계: 카드 골격·간격 통일 */
+.work-home.dash { gap: 16px; padding: 16px; }
+.dash-grid { column-gap: 16px; }
+.dash-card { padding: 16px; margin-bottom: 16px; }
+.dash-kpis { gap: 12px; }
+.dash-kpi { padding: 14px 16px; }
+
+/* 2단계: 카드 머리·태그·푸터 노이즈 정리 */
+.dash-card-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.dash-card-head h2 { font-size: 13px; font-weight: 800; letter-spacing: -.02em; }
+.dash-tag {
+  background: transparent;
+  border-color: var(--line-2);
+  color: var(--muted);
+}
+.dash-foot { color: var(--muted-2); font-size: 10px; }
+.kpi-value { font-variant-numeric: tabular-nums; }
+.dash-todo li { padding: 8px 10px; }
+
+/* 모바일: 여백만 살짝 압축. 리스트 높이 제한은 적용하지 않음 */
+html[data-layout="mobile"] .work-home.dash { padding: 12px; gap: 12px; }
+html[data-layout="mobile"] .dash-card { padding: 14px; margin-bottom: 12px; }
