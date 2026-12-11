@@ -521,3 +521,275 @@ test("접근성 — 탭·토글·팝업·상태 ARIA, 모달 설명·캘린더 l
   assert.match(html, /<script src="https:\/\/accounts.google.com\/gsi\/client" async><\/script>/);
   assert.doesNotMatch(html, /gsi\/client" async defer/);
 });
+
+/* ---------- 증분 렌더링 (gc182) ---------- */
+
+function makeIncrementalHarness() {
+  function parseTopLevel(markup) {
+    var out = [];
+    var re = /<(div|section|p)\b[^>]*>([\s\S]*?)<\/\1>/g;
+    var m;
+    while ((m = re.exec(String(markup || ""))) !== null) {
+      var cls = /class="([^"]*)"/.exec(m[0]);
+      out.push(makeNode(m[1].toUpperCase(), cls ? cls[1] : ""));
+    }
+    return out;
+  }
+  function makeNode(tag, cls) {
+    var el = {
+      tagName: tag, className: cls || "", id: "", textContent: "",
+      hidden: false, scrollTop: 0, scrollHeight: 0, clientHeight: 400,
+      children: [], parentNode: null, nextSibling: null,
+      _innerHTMLWrites: 0,
+      classList: { contains: function (c) { return (" " + el.className + " ").indexOf(" " + c + " ") !== -1; } },
+      addEventListener: function () {},
+      appendChild: function (node) {
+        if (node && node._isFragment) {
+          node.children.forEach(function (c) { c.parentNode = el; el.children.push(c); });
+        } else {
+          node.parentNode = el;
+          el.children.push(node);
+        }
+        el.scrollHeight = el.children.length * 40;
+        return node;
+      },
+      removeChild: function (node) {
+        var i = el.children.indexOf(node);
+        if (i >= 0) el.children.splice(i, 1);
+        node.parentNode = null;
+        el.scrollHeight = el.children.length * 40;
+        return node;
+      },
+      insertBefore: function (node, ref) {
+        var i = ref ? el.children.indexOf(ref) : -1;
+        node.parentNode = el;
+        if (i < 0) el.children.push(node);
+        else el.children.splice(i, 0, node);
+        return node;
+      },
+    };
+    Object.defineProperty(el, "innerHTML", {
+      get: function () { return ""; },
+      set: function (val) {
+        el._innerHTMLWrites += 1;
+        el.children = parseTopLevel(val);
+        el.children.forEach(function (c) { c.parentNode = el; });
+        el.scrollHeight = el.children.length * 40;
+      },
+    });
+    return el;
+  }
+  var list = makeNode("DIV", "render-chat-list agent-chat-list");
+  list.id = "agent-chat-list";
+  var parent = makeNode("DIV", "");
+  parent.appendChild(list);
+  var stubs = {};
+  ["agent-chat-tag", "agent-chat-subtitle", "agent-chat-notice", "agent-chat-note"].forEach(function (id) {
+    var s = makeNode("SPAN", "");
+    s.id = id;
+    stubs[id] = s;
+  });
+  var fragmentCalls = 0;
+  var fakeDocument = {
+    getElementById: function (id) {
+      if (id === "agent-chat-list") return list;
+      if (stubs[id]) return stubs[id];
+      var found = null;
+      parent.children.forEach(function (c) { if (c.id === id) found = c; });
+      return found;
+    },
+    createElement: function (tag) { return makeNode(String(tag || "div").toUpperCase(), ""); },
+    createRange: function () {
+      return {
+        selectNodeContents: function () {},
+        createContextualFragment: function (markup) {
+          fragmentCalls += 1;
+          return { _isFragment: true, children: parseTopLevel(markup) };
+        },
+      };
+    },
+  };
+  var source =
+    extractFn("esc") + "\n" + extractFn("safeUrl") + "\n" + extractFn("oneLine") + "\n" +
+    extractFn("emptyStateHTML") + "\n" + extractFn("agentChatFailReason") + "\n" +
+    extractFn("agentChatWon") + "\n" + extractFn("agentChatPct") + "\n" +
+    extractFn("agentChatTime") + "\n" + extractFn("agentChatKstParts") + "\n" +
+    extractFn("agentChatKstTime") + "\n" + extractFn("agentChatDayKeyMs") + "\n" +
+    extractFn("agentChatDayKeyIso") + "\n" + extractFn("agentChatDateLabel") + "\n" +
+    extractFn("agentChatKind") + "\n" + extractFn("agentChatChatSpeaker") + "\n" +
+    extractFn("agentChatChatBody") + "\n" + extractFn("agentChatTurnHTML") + "\n" +
+    extractFn("agentChatDealTurnHTML") + "\n" + extractFn("agentChatChatTurnHTML") + "\n" +
+    extractFn("agentChatLocalTurnHTML") + "\n" +
+    extractFn("agentChatItemTs") + "\n" + extractFn("agentChatIsCleared") + "\n" +
+    extractFn("agentChatLocalIsCleared") + "\n" + extractFn("agentChatVisibleItems") + "\n" +
+    extractFn("agentChatHiddenCount") + "\n" + extractFn("agentChatClearedHTML") + "\n" +
+    extractFn("agentRoomSpeakerMeta") + "\n" + extractFn("agentRoomTargetLabel") + "\n" +
+    extractFn("agentRoomItemHTML") + "\n" + extractFn("agentRoomListHTML") + "\n" +
+    extractFn("agentRoomHTML") + "\n" +
+    extractFn("agentChatListHTML") + "\n" + extractFn("agentChatHTML") + "\n" +
+    extractFn("setAgentChatHTML") + "\n" + extractFn("agentChatListNearBottom") + "\n" +
+    extractFn("agentChatAppendHTML") + "\n" + extractFn("agentChatEnsureToBottomBtn") + "\n" +
+    extractFn("agentChatIsDateDivider") + "\n" + extractFn("agentChatDetectPrefixCount") + "\n" +
+    extractFn("agentChatTrimOldest") + "\n" + extractFn("agentChatAppendList") + "\n" +
+    extractFn("agentRoomVisibleItems") + "\n" + extractFn("agentChatFeedKey") + "\n" +
+    extractFn("agentChatLocalSig") + "\n" + extractFn("agentChatMergedHotdealEntries") + "\n" +
+    extractFn("agentChatResetRenderState") + "\n" + extractFn("agentChatPaintList") + "\n" +
+    extractFn("paintAgentRoom") + "\n" + extractFn("paintAgentChat") + "\n" +
+    "var AGENT_CHAT_MAX = 200;\n" +
+    "var AGENT_CHAT_MSG_MAX = 20;\n" +
+    "var AGENT_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
+    "var AGENT_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
+    "var agentChatClearedAt = 0;\n" +
+    "var agentChatListForceBottom = false;\n" +
+    "var agentChatRenderState = { mode: \"\", listEl: null, clearedAt: -1, hasError: false, hiddenCount: 0, renderedCount: 0, prefixCount: 0, lastDay: \"\", roomFirstSeq: 0, roomLastSeq: 0, hotdealMaxTs: 0, hotdealKeys: [], hotdealKeySet: {}, hotdealLocalSig: {} };\n" +
+    "var agentChatMode = \"room\";\n" +
+    "var agentRoom = { loaded: false, loading: false, at: 0, items: [], readCursors: {}, error: \"\" };\n" +
+    "var agentChat = { loaded: false, loading: false, at: 0, items: [], error: \"\" };\n" +
+    "var agentChatMsgs = [];\n" +
+    "\nreturn { paintAgentRoom: paintAgentRoom, paintAgentChat: paintAgentChat, agentChatResetRenderState: agentChatResetRenderState, agentRoom: agentRoom, agentChat: agentChat, agentChatRenderState: agentChatRenderState, setMode: function (m) { agentChatMode = m; }, setMsgs: function (arr) { agentChatMsgs = arr; }, setClearedAt: function (ms) { agentChatClearedAt = ms; } };";
+  var ctx = new Function("document", source)(fakeDocument);
+  return { ctx: ctx, list: list, document: fakeDocument, getFragmentCalls: function () { return fragmentCalls; } };
+}
+
+function roomItem(seq, message, createdAt) {
+  return { seq: seq, from: "pickle", to: "all", message: message, created_at: createdAt };
+}
+
+test("증분 렌더링 싱크 규칙 — innerHTML 대입 1곳·조각 파서 1곳, 금지 싱크 없음 (gc182)", () => {
+  assert.equal((agent.match(/\.innerHTML\s*=/g) || []).length, 1, "innerHTML 대입은 setAgentChatHTML 한 곳뿐");
+  assert.equal((agent.match(/createContextualFragment/g) || []).length, 1, "조각 파서는 agentChatAppendHTML 한 곳뿐");
+  assert.doesNotMatch(agent, /insertAdjacentHTML/, "insertAdjacentHTML 금지");
+  assert.doesNotMatch(agent, /\.outerHTML\s*=/, "outerHTML 대입 금지");
+  assert.doesNotMatch(agent, /document\.write\s*\(/, "document.write 금지");
+  assert.doesNotMatch(agent, /\beval\s*\(/, "eval 금지");
+  assert.doesNotMatch(agent, /\bnew\s+Function\b/, "new Function 금지");
+  assert.match(agent, /function setAgentChatMode\(mode\) \{\s*agentChatResetRenderState\(\);/, "모드 전환은 렌더 상태를 초기화한다");
+});
+
+test("3자 대화방 증분 렌더링 — 폴링은 새 항목만 덧붙이고 기존 노드는 그대로 (gc182)", () => {
+  var h = makeIncrementalHarness();
+  h.ctx.agentRoom.loaded = true;
+  h.ctx.agentRoom.error = "";
+  h.ctx.agentRoom.items = [
+    roomItem(1, "m1", "2026-12-10T01:00:00+09:00"),
+    roomItem(2, "m2", "2026-12-10T02:00:00+09:00"),
+  ];
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 1, "첫 그리기는 전체 다시 그리기");
+  assert.equal(h.list.children.length, 3, "날짜 구분선 1개 + 항목 2개");
+  var initialNodes = h.list.children.slice();
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 1, "변화 없는 폴링은 다시 그리지 않는다");
+  assert.equal(h.getFragmentCalls(), 0, "변화 없는 폴링은 조각도 만들지 않는다");
+  assert.deepEqual(h.list.children, initialNodes);
+  h.ctx.agentRoom.items = h.ctx.agentRoom.items.concat([
+    roomItem(3, "m3", "2026-12-10T03:00:00+09:00"),
+    roomItem(4, "m4", "2026-12-11T04:00:00+09:00"),
+  ]);
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 1, "증분 덧붙이기는 innerHTML을 쓰지 않는다");
+  assert.equal(h.getFragmentCalls(), 1, "증분 덧붙이기는 조각을 한 번 만든다");
+  for (var i = 0; i < initialNodes.length; i++) {
+    assert.strictEqual(h.list.children[i], initialNodes[i], "기존 노드 " + i + "번은 그대로여야 한다");
+  }
+  assert.equal(h.list.children.length, 6, "기존 3개 + 같은 날 1개 + 새 날짜 구분선 1개 + 새 항목 1개");
+  assert.equal(h.list.children[4].classList.contains("render-chat-date"), true, "날짜가 바뀌면 구분선을 넣는다");
+});
+
+test("증분 렌더링 스크롤 — 위를 읽으면 위치 유지, 맨 아래면 따라간다 (gc182)", () => {
+  var h = makeIncrementalHarness();
+  h.ctx.agentRoom.loaded = true;
+  h.ctx.agentRoom.error = "";
+  var items = [];
+  for (var i = 1; i <= 30; i++) items.push(roomItem(i, "msg-" + i, "2026-12-10T01:00:00+09:00"));
+  h.ctx.agentRoom.items = items;
+  h.ctx.paintAgentRoom();
+  h.list.scrollTop = 200;
+  h.ctx.agentRoom.items = items.concat([roomItem(31, "msg-31", "2026-12-10T02:00:00+09:00")]);
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list.scrollTop, 200, "위를 읽고 있으면 스크롤 위치를 그대로 둔다");
+  var btn = h.document.getElementById("agent-chat-to-bottom");
+  assert.ok(btn && !btn.hidden, "위를 읽고 있으면 맨 아래로 버튼이 보인다");
+  h.list.scrollTop = h.list.scrollHeight - h.list.clientHeight - 20;
+  h.ctx.agentRoom.items = h.ctx.agentRoom.items.concat([roomItem(32, "msg-32", "2026-12-10T03:00:00+09:00")]);
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list.scrollTop, h.list.scrollHeight, "맨 아래 근처면 새 메시지와 함께 맨 아래로 간다");
+  assert.equal(btn.hidden, true, "맨 아래면 버튼이 숨는다");
+});
+
+test("증분 렌더링 상한 200 — 오래된 항목을 지우고 고아 날짜 구분선도 지운다 (gc182)", () => {
+  var h = makeIncrementalHarness();
+  h.ctx.agentRoom.loaded = true;
+  h.ctx.agentRoom.error = "";
+  var items = [
+    roomItem(1, "day1-a", "2026-12-09T01:00:00+09:00"),
+    roomItem(2, "day1-b", "2026-12-09T02:00:00+09:00"),
+  ];
+  for (var seq = 3; seq <= 200; seq++) items.push(roomItem(seq, "day2-" + seq, "2026-12-10T01:00:00+09:00"));
+  h.ctx.agentRoom.items = items;
+  h.ctx.paintAgentRoom();
+  var seq3Node = h.list.children[4];
+  assert.equal(h.list.children.filter(function (c) { return !c.classList.contains("render-chat-date"); }).length, 200);
+  assert.equal(h.list.children.filter(function (c) { return c.classList.contains("render-chat-date"); }).length, 2);
+  h.ctx.agentRoom.items = items.slice(2).concat([
+    roomItem(201, "day2-201", "2026-12-10T02:00:00+09:00"),
+    roomItem(202, "day2-202", "2026-12-10T03:00:00+09:00"),
+  ]);
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 1, "상한 정리도 증분 경로로 한다");
+  var itemNodes = h.list.children.filter(function (c) { return !c.classList.contains("render-chat-date"); });
+  var dividerNodes = h.list.children.filter(function (c) { return c.classList.contains("render-chat-date"); });
+  assert.equal(itemNodes.length, 200, "항목은 200건으로 유지한다");
+  assert.equal(dividerNodes.length, 1, "남은 항목이 없는 날짜 구분선은 지운다");
+  assert.equal(h.list.children[0].classList.contains("render-chat-date"), true, "남은 날짜 구분선이 맨 앞에 온다");
+  assert.strictEqual(itemNodes[0], seq3Node, "남은 가장 오래된 노드(seq 3)는 그대로여야 한다");
+});
+
+test("증분 렌더링 정리·초기화 — 정리 시각이 바뀌면 전체 다시 그리기 (gc182)", () => {
+  var h = makeIncrementalHarness();
+  h.ctx.agentRoom.loaded = true;
+  h.ctx.agentRoom.error = "";
+  h.ctx.agentRoom.items = [
+    roomItem(1, "m1", "2026-12-10T01:00:00+09:00"),
+    roomItem(2, "m2", "2026-12-10T02:00:00+09:00"),
+  ];
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 1);
+  h.ctx.setClearedAt(Date.parse("2026-12-10T01:30:00+09:00"));
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 2, "정리 시각이 바뀌면 전체 다시 그리기로 정리 상태를 반영한다");
+  assert.equal(h.list.children.length, 3, "정리 배너 + 날짜 구분선 + 남은 항목 1개");
+  h.ctx.agentChatResetRenderState();
+  h.ctx.paintAgentRoom();
+  assert.equal(h.list._innerHTMLWrites, 3, "상태 초기화 뒤에는 전체 다시 그리기를 한다");
+});
+
+test("핫딜 증분 렌더링 — 내 메시지를 중복하지 않고, 순서가 어긋나면 전체 다시 그리기 (gc182)", () => {
+  var h = makeIncrementalHarness();
+  h.ctx.setMode("hotdeal");
+  h.ctx.agentChat.loaded = true;
+  h.ctx.agentChat.error = "";
+  h.ctx.agentChat.items = [
+    { id: "h1", title: "Deal 1", source: "다사자", origin_url: "", reported_price: null, reported_discount: null, result: {}, created_at: "2026-12-10T01:00:00+09:00", applied: false },
+  ];
+  h.ctx.setMsgs([{ id: "loc-1", message: "hello", reply: "", status: "pending", at: Date.parse("2026-12-10T02:00:00+09:00") }]);
+  h.ctx.paintAgentChat();
+  assert.equal(h.list._innerHTMLWrites, 1);
+  var countAfterSend = h.list.children.length;
+  var localNode = h.list.children[h.list.children.length - 1];
+  h.ctx.paintAgentChat();
+  assert.equal(h.list._innerHTMLWrites, 1, "변화 없는 폴링은 다시 그리지 않는다");
+  assert.equal(h.list.children.length, countAfterSend, "내 메시지를 중복해서 그리지 않는다");
+  assert.strictEqual(h.list.children[h.list.children.length - 1], localNode);
+  h.ctx.agentChat.items = h.ctx.agentChat.items.concat([
+    { id: "h2", title: "Deal 2", source: "다사자", origin_url: "", reported_price: null, reported_discount: null, result: {}, created_at: "2026-12-10T03:00:00+09:00", applied: false },
+  ]);
+  h.ctx.paintAgentChat();
+  assert.equal(h.list._innerHTMLWrites, 1, "시간 순으로 오는 새 항목은 덧붙인다");
+  assert.equal(h.list.children.length, countAfterSend + 1);
+  h.ctx.agentChat.items = h.ctx.agentChat.items.concat([
+    { id: "h-old", title: "Backfilled Deal", source: "다사자", origin_url: "", reported_price: null, reported_discount: null, result: {}, created_at: "2026-12-10T01:30:00+09:00", applied: false },
+  ]);
+  h.ctx.paintAgentChat();
+  assert.equal(h.list._innerHTMLWrites, 2, "시간이 거꾸로 오는 항목은 전체 다시 그리기로 순서를 맞춘다");
+});

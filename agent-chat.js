@@ -131,15 +131,37 @@
     if (!list) return true;
     return list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   }
-  function agentChatPaintList(markup) {
-    var list = document.getElementById("agent-chat-list");
-    if (!list) return;
-    var stick = agentChatListForceBottom || agentChatListNearBottom(list);
-    var keepTop = list.scrollTop;
-    setAgentChatHTML(list, markup);
-    if (stick) list.scrollTop = list.scrollHeight;
-    else if (keepTop) list.scrollTop = keepTop;
-    agentChatListForceBottom = false;
+  /* 증분 렌더링 상태 — 전체 다시 그리기 대신 새 항목만 덧붙일 때 쓴다.
+     renderedCount 는 지금 화면에 있는 항목 수(날짜 구분선·배너 제외),
+     prefixCount 는 항목 앞 배너(정리됨·스테일) 개수다. */
+  var agentChatRenderState = { mode: "", listEl: null, clearedAt: -1, hasError: false, hiddenCount: 0, renderedCount: 0, prefixCount: 0, lastDay: "", roomFirstSeq: 0, roomLastSeq: 0, hotdealMaxTs: 0, hotdealKeys: [], hotdealKeySet: {}, hotdealLocalSig: {} };
+  function agentChatResetRenderState() {
+    agentChatRenderState.mode = "";
+    agentChatRenderState.listEl = null;
+    agentChatRenderState.clearedAt = -1;
+    agentChatRenderState.hasError = false;
+    agentChatRenderState.hiddenCount = 0;
+    agentChatRenderState.renderedCount = 0;
+    agentChatRenderState.prefixCount = 0;
+    agentChatRenderState.lastDay = "";
+    agentChatRenderState.roomFirstSeq = 0;
+    agentChatRenderState.roomLastSeq = 0;
+    agentChatRenderState.hotdealMaxTs = 0;
+    agentChatRenderState.hotdealKeys = [];
+    agentChatRenderState.hotdealKeySet = {};
+    agentChatRenderState.hotdealLocalSig = {};
+  }
+  /* 덧붙이기 단일 통로 — 빌더(esc() 거친 문자열) 출력만 받아 노드로 붙인다.
+     이 파일의 조각 파서 호출은 여기 한 곳뿐이다. */
+  function agentChatAppendHTML(list, markup) {
+    if (!list || !markup) return list;
+    var range = document.createRange();
+    if (typeof range.selectNodeContents === "function") range.selectNodeContents(list);
+    var frag = range.createContextualFragment(String(markup));
+    list.appendChild(frag);
+    return list;
+  }
+  function agentChatEnsureToBottomBtn(list) {
     var btn = document.getElementById("agent-chat-to-bottom");
     if (!btn && list) {
       btn = document.createElement("button");
@@ -156,9 +178,108 @@
       list.addEventListener("scroll", function () {
         btn.hidden = agentChatListNearBottom(list);
       });
-      list.parentNode.insertBefore(btn, list.nextSibling);
+      if (list.parentNode) list.parentNode.insertBefore(btn, list.nextSibling);
     }
     if (btn && list) btn.hidden = agentChatListNearBottom(list);
+  }
+  function agentChatIsDateDivider(el) {
+    if (!el) return false;
+    if (el.classList && typeof el.classList.contains === "function") return el.classList.contains("render-chat-date");
+    return typeof el.className === "string" && (" " + el.className + " ").indexOf(" render-chat-date ") !== -1;
+  }
+  /* 전체 그리기 직후 목록에서 항목 앞 배너 개수를 잰다 — 첫 날짜 구분선 앞의
+     자식 수(정리됨·스테일 배너). 구분선이 없으면 항목 수와 전체 자식 수 차이. */
+  function agentChatDetectPrefixCount(list, renderedCount) {
+    if (!list || !list.children) return 0;
+    var i;
+    for (i = 0; i < list.children.length; i++) {
+      if (agentChatIsDateDivider(list.children[i])) return i;
+    }
+    return Math.max(0, list.children.length - renderedCount);
+  }
+  /* 상한 초과분만큼 맨 앞 항목을 지운다. 항목을 지워 날짜 구분선만 남으면
+     그 구분선도 함께 지운다(고아 구분선 방지). */
+  function agentChatTrimOldest(list, trimCount, prefixCount) {
+    if (!list || !trimCount || trimCount <= 0) return;
+    var start = prefixCount > 0 ? prefixCount : 0;
+    var removed = 0;
+    while (removed < trimCount && list.children.length > start) {
+      var idx = start;
+      while (idx < list.children.length && agentChatIsDateDivider(list.children[idx])) idx++;
+      if (idx >= list.children.length) break;
+      list.removeChild(list.children[idx]);
+      removed++;
+      while (list.children.length > start && agentChatIsDateDivider(list.children[start])) {
+        var next = list.children[start + 1];
+        if (!next || agentChatIsDateDivider(next)) list.removeChild(list.children[start]);
+        else break;
+      }
+    }
+  }
+  function agentRoomVisibleItems(items) {
+    var out = [];
+    var arr = Array.isArray(items) ? items : [];
+    var i;
+    for (i = 0; i < arr.length; i++) {
+      var it = arr[i];
+      if (!it || !String(it.message || "").trim()) continue;
+      if (agentChatIsCleared(it)) continue;
+      out.push(it);
+    }
+    return out.length > AGENT_CHAT_MAX ? out.slice(-AGENT_CHAT_MAX) : out;
+  }
+  function agentChatFeedKey(it) {
+    if (!it) return "f:";
+    if (it.id != null && it.id !== "") return "f:id:" + String(it.id);
+    return "f:" + String(it.created_at || "") + "|" + String(it.title || "");
+  }
+  function agentChatLocalSig(m) {
+    if (!m) return "";
+    return String(m.status || "") + "|" + String(m.reply || "") + "|" + String(m.message || "") + "|" + String(m.at || 0);
+  }
+  /* 핫딜 병합 목록 — agentChatListHTML 과 같은 규칙: feed 200건 자르기 + 내 메시지
+     전부 합치기 + 시간 순 정렬. 마지막 slice 는 없다(전체 그리기가 최대 220개를
+     그리므로 증분 경로도 같은 개수를 센다). */
+  function agentChatMergedHotdealEntries() {
+    var entries = [];
+    var ord = 0;
+    var feed = agentChatVisibleItems(agentChat.items).filter(function (it) { return it && String(it.title || "").trim(); });
+    if (feed.length > AGENT_CHAT_MAX) feed = feed.slice(-AGENT_CHAT_MAX);
+    var i;
+    for (i = 0; i < feed.length; i++) {
+      entries.push({ kind: "feed", key: agentChatFeedKey(feed[i]), ts: agentChatItemTs(feed[i].created_at), item: feed[i], sig: "", ord: ord++ });
+    }
+    var locals = Array.isArray(agentChatMsgs) ? agentChatMsgs : [];
+    for (i = 0; i < locals.length; i++) {
+      var m = locals[i];
+      if (!m || typeof m.message !== "string") continue;
+      if (agentChatLocalIsCleared(m)) continue;
+      entries.push({ kind: "local", key: "l:" + String(m.id), ts: Number(m.at) || 0, item: m, sig: agentChatLocalSig(m), ord: ord++ });
+    }
+    entries.sort(function (a, b) { return (a.ts - b.ts) || (a.ord - b.ord); });
+    return entries;
+  }
+  function agentChatPaintList(markup) {
+    var list = document.getElementById("agent-chat-list");
+    if (!list) return;
+    var stick = agentChatListForceBottom || agentChatListNearBottom(list);
+    var keepTop = list.scrollTop;
+    setAgentChatHTML(list, markup);
+    if (stick) list.scrollTop = list.scrollHeight;
+    else if (keepTop) list.scrollTop = keepTop;
+    agentChatListForceBottom = false;
+    agentChatEnsureToBottomBtn(list);
+  }
+  function agentChatAppendList(markup, trimCount, prefixCount) {
+    var list = document.getElementById("agent-chat-list");
+    if (!list) return;
+    var hasMutation = Boolean(markup) || (trimCount > 0);
+    var stick = agentChatListForceBottom || (hasMutation && agentChatListNearBottom(list));
+    if (markup) agentChatAppendHTML(list, markup);
+    if (trimCount > 0) agentChatTrimOldest(list, trimCount, prefixCount);
+    if (stick) list.scrollTop = list.scrollHeight;
+    agentChatListForceBottom = false;
+    agentChatEnsureToBottomBtn(list);
   }
 
   function agentChatFailKind(status) {
@@ -504,7 +625,77 @@
   }
 
   function paintAgentRoom() {
-    agentChatPaintList(agentRoomHTML());
+    var list = document.getElementById("agent-chat-list");
+    var visible = agentRoomVisibleItems(agentRoom.items);
+    var hiddenCount = agentChatHiddenCount(agentRoom.items);
+    var didIncremental = false;
+    var canIncremental = Boolean(list) &&
+      agentChatRenderState.mode === "room" &&
+      agentChatRenderState.listEl === list &&
+      agentChatRenderState.clearedAt === agentChatClearedAt &&
+      !agentChatRenderState.hasError &&
+      !agentRoom.error &&
+      agentRoom.loaded &&
+      hiddenCount === agentChatRenderState.hiddenCount &&
+      agentChatRenderState.renderedCount > 0 &&
+      agentChatRenderState.roomLastSeq > 0 &&
+      visible.length > 0 &&
+      list.children.length > 0;
+    if (canIncremental) {
+      var lastSeq = agentChatRenderState.roomLastSeq;
+      var visibleFirstSeq = Number(visible[0].seq || 0);
+      var visibleLastSeq = Number(visible[visible.length - 1].seq || 0);
+      var newItems = [];
+      var i;
+      for (i = 0; i < visible.length; i++) {
+        if (Number(visible[i].seq || 0) > lastSeq) newItems.push(visible[i]);
+      }
+      var overlap = visible.length - newItems.length;
+      var expectedOverlap = Math.min(agentChatRenderState.renderedCount, Math.max(0, AGENT_CHAT_MAX - newItems.length));
+      var hasGap = (visibleLastSeq < lastSeq) ||
+        (visibleLastSeq <= 0) ||
+        (newItems.length >= AGENT_CHAT_MAX) ||
+        (visibleFirstSeq > lastSeq && newItems.length > 0) ||
+        (visibleFirstSeq < agentChatRenderState.roomFirstSeq) ||
+        (overlap !== expectedOverlap);
+      if (!hasGap) {
+        var markup = "";
+        var dayCursor = agentChatRenderState.lastDay;
+        var j;
+        for (j = 0; j < newItems.length; j++) {
+          var item = newItems[j];
+          var day = agentChatDayKeyIso(item.created_at);
+          if (day && day !== dayCursor) {
+            markup += '<div class="render-chat-date">' + esc(agentChatDateLabel(day)) + '</div>';
+            dayCursor = day;
+          }
+          markup += agentRoomItemHTML(item);
+        }
+        var trimCount = Math.max(0, agentChatRenderState.renderedCount + newItems.length - AGENT_CHAT_MAX);
+        agentChatAppendList(markup, trimCount, agentChatRenderState.prefixCount);
+        agentChatRenderState.renderedCount = Math.min(AGENT_CHAT_MAX, agentChatRenderState.renderedCount + newItems.length);
+        agentChatRenderState.lastDay = dayCursor;
+        agentChatRenderState.roomFirstSeq = visibleFirstSeq;
+        if (newItems.length) agentChatRenderState.roomLastSeq = Number(newItems[newItems.length - 1].seq || lastSeq);
+        didIncremental = true;
+      }
+    }
+    if (!didIncremental) {
+      agentChatPaintList(agentRoomHTML());
+      agentChatResetRenderState();
+      agentChatRenderState.mode = "room";
+      agentChatRenderState.listEl = list;
+      agentChatRenderState.clearedAt = agentChatClearedAt;
+      agentChatRenderState.hasError = Boolean(agentRoom.error);
+      agentChatRenderState.hiddenCount = hiddenCount;
+      if (list && agentRoom.loaded && !agentRoom.error && visible.length) {
+        agentChatRenderState.renderedCount = visible.length;
+        agentChatRenderState.prefixCount = agentChatDetectPrefixCount(list, visible.length);
+        agentChatRenderState.lastDay = agentChatDayKeyIso(visible[visible.length - 1].created_at);
+        agentChatRenderState.roomFirstSeq = Number(visible[0].seq || 0);
+        agentChatRenderState.roomLastSeq = Number(visible[visible.length - 1].seq || 0);
+      }
+    }
     var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
     var tag = document.getElementById("agent-chat-tag");
     if (tag) tag.textContent = visible.length ? "대화 " + visible.length + "건 · 실시간" : ((agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기");
@@ -598,6 +789,7 @@
   }
 
   function setAgentChatMode(mode) {
+    agentChatResetRenderState();
     agentChatMode = mode === "hotdeal" ? "hotdeal" : "room";
     agentChatSendNote("");
     agentChatListForceBottom = true;
@@ -607,7 +799,120 @@
   }
 
   function paintAgentChat() {
-    agentChatPaintList(agentChatHTML());
+    var list = document.getElementById("agent-chat-list");
+    var entries = agentChatMergedHotdealEntries();
+    var hiddenCount = agentChatHiddenCount(agentChat.items);
+    var cap = AGENT_CHAT_MAX + AGENT_CHAT_MSG_MAX;
+    var didIncremental = false;
+    var canIncremental = Boolean(list) &&
+      agentChatRenderState.mode === "hotdeal" &&
+      agentChatRenderState.listEl === list &&
+      agentChatRenderState.clearedAt === agentChatClearedAt &&
+      !agentChatRenderState.hasError &&
+      !agentChat.error &&
+      agentChat.loaded &&
+      hiddenCount === agentChatRenderState.hiddenCount &&
+      agentChatRenderState.renderedCount > 0 &&
+      entries.length > 0 &&
+      list.children.length > 0;
+    if (canIncremental) {
+      var oldKeys = agentChatRenderState.hotdealKeys;
+      var oldSet = agentChatRenderState.hotdealKeySet;
+      var oldSig = agentChatRenderState.hotdealLocalSig;
+      var maxTs = agentChatRenderState.hotdealMaxTs;
+      var existingKeys = [];
+      var added = [];
+      var mustRebuild = false;
+      var i;
+      for (i = 0; i < entries.length; i++) {
+        var e = entries[i];
+        if (oldSet[e.key]) {
+          if (e.kind === "local" && oldSig[e.key] !== e.sig) { mustRebuild = true; break; }
+          existingKeys.push(e.key);
+        } else {
+          if (e.ts < maxTs) { mustRebuild = true; break; }
+          added.push(e);
+        }
+      }
+      if (!mustRebuild) {
+        var expectedKeep = Math.min(oldKeys.length, Math.max(0, cap - added.length));
+        if (added.length >= cap || existingKeys.length !== expectedKeep) {
+          mustRebuild = true;
+        } else {
+          var tailStart = oldKeys.length - expectedKeep;
+          var k;
+          for (k = 0; k < expectedKeep; k++) {
+            if (existingKeys[k] !== oldKeys[tailStart + k]) { mustRebuild = true; break; }
+          }
+          if (!mustRebuild) {
+            var m;
+            for (m = 0; m < added.length; m++) {
+              if (entries[expectedKeep + m].key !== added[m].key) { mustRebuild = true; break; }
+            }
+          }
+        }
+      }
+      if (!mustRebuild) {
+        var markup = "";
+        var dayCursor = agentChatRenderState.lastDay;
+        var j;
+        for (j = 0; j < added.length; j++) {
+          var ent = added[j];
+          var day = ent.kind === "local" ? agentChatDayKeyMs(ent.item.at) : agentChatDayKeyIso(ent.item.created_at);
+          if (day && day !== dayCursor) {
+            markup += '<div class="render-chat-date">' + esc(agentChatDateLabel(day)) + '</div>';
+            dayCursor = day;
+          }
+          markup += ent.kind === "local" ? agentChatLocalTurnHTML(ent.item) : agentChatTurnHTML(ent.item);
+        }
+        var trimCount = Math.max(0, oldKeys.length + added.length - cap);
+        agentChatAppendList(markup, trimCount, agentChatRenderState.prefixCount);
+        var nextKeys = oldKeys.concat(added.map(function (x) { return x.key; })).slice(-cap);
+        var nextSet = {};
+        var nextSig = {};
+        var n;
+        for (n = 0; n < entries.length; n++) {
+          nextSet[entries[n].key] = true;
+          if (entries[n].kind === "local") nextSig[entries[n].key] = entries[n].sig;
+        }
+        agentChatRenderState.renderedCount = nextKeys.length;
+        agentChatRenderState.lastDay = dayCursor;
+        agentChatRenderState.hotdealKeys = nextKeys;
+        agentChatRenderState.hotdealKeySet = nextSet;
+        agentChatRenderState.hotdealLocalSig = nextSig;
+        if (added.length) agentChatRenderState.hotdealMaxTs = added[added.length - 1].ts;
+        didIncremental = true;
+      }
+    }
+    if (!didIncremental) {
+      agentChatPaintList(agentChatHTML());
+      agentChatResetRenderState();
+      agentChatRenderState.mode = "hotdeal";
+      agentChatRenderState.listEl = list;
+      agentChatRenderState.clearedAt = agentChatClearedAt;
+      agentChatRenderState.hasError = Boolean(agentChat.error);
+      agentChatRenderState.hiddenCount = hiddenCount;
+      if (list && agentChat.loaded && !agentChat.error && entries.length) {
+        var fullKeys = [];
+        var fullSet = {};
+        var fullSig = {};
+        var p;
+        for (p = 0; p < entries.length; p++) {
+          fullKeys.push(entries[p].key);
+          fullSet[entries[p].key] = true;
+          if (entries[p].kind === "local") fullSig[entries[p].key] = entries[p].sig;
+        }
+        agentChatRenderState.renderedCount = entries.length;
+        agentChatRenderState.prefixCount = agentChatDetectPrefixCount(list, entries.length);
+        agentChatRenderState.lastDay = entries[entries.length - 1].kind === "local"
+          ? agentChatDayKeyMs(entries[entries.length - 1].item.at)
+          : agentChatDayKeyIso(entries[entries.length - 1].item.created_at);
+        agentChatRenderState.hotdealKeys = fullKeys;
+        agentChatRenderState.hotdealKeySet = fullSet;
+        agentChatRenderState.hotdealLocalSig = fullSig;
+        agentChatRenderState.hotdealMaxTs = entries[entries.length - 1].ts;
+      }
+    }
     var visible = agentChatVisibleItems(agentChat.items);
     var done = visible.filter(function (it) { return it && it.status === "done"; }).length;
     var tag = document.getElementById("agent-chat-tag");
