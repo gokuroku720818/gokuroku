@@ -928,7 +928,7 @@
     if (acInput) {
       var acResize = function () {
         acInput.style.height = "auto";
-        acInput.style.height = Math.min(acInput.scrollHeight, 120) + "px";
+        acInput.style.height = Math.min(acInput.scrollHeight, 180) + "px";
       };
       acInput.addEventListener("input", acResize);
       acInput.addEventListener("keydown", function (ev) {

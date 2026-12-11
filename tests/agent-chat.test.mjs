@@ -456,6 +456,17 @@ test("채팅방은 작고 담백하다 — 최대 560px, 입력창, 390px 내비
   assert.match(css, /@media\(max-width:420px\)\{\s*\.office-nav\{gap:4px/);
 });
 
+test("입력창은 3줄 높이로 크고 탭은 왼쪽 정렬, 맨 밑 설명란은 없다 (gc176)", () => {
+  /* 맨 밑 설명란(#agent-chat-note)은 숨겨 목록 높이를 넘긴다. */
+  assert.match(css, /html\[data-view="agentchat"\] #agent-chat-note\{display:none!important\}/);
+  /* 모드 탭은 가운데 기둥 안에서 왼쪽에 붙고 내용 너비만 쓴다. */
+  assert.match(css, /html\[data-view="agentchat"\] \.agent-chat-modes\{margin:10px 0 0;max-width:none;width:fit-content;grid-template-columns:auto auto\}/);
+  /* 입력창 기본 3줄 높이·16px 유지(iOS 줌 방지)·자동 높이 상한 180px, 버튼은 하단 정렬. */
+  assert.match(css, /\.agent-chat-form textarea\{min-height:90px;max-height:180px;font-size:16px/);
+  assert.match(css, /\.agent-chat-form button\{align-self:flex-end\}/);
+  assert.match(agent, /Math\.min\(acInput\.scrollHeight, 180\)/);
+});
+
 test("HTML 주입은 한 곳뿐이고, 입력창은 id 로만 묶는다", () => {
   const sinks = agent.match(/\.innerHTML\s*=/g) || [];
   assert.equal(sinks.length, 1, `innerHTML 대입이 ${sinks.length}곳입니다 — setAgentChatHTML 하나로 보내야 합니다`);

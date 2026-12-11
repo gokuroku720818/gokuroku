@@ -176,3 +176,25 @@ html[data-view="agentchat"] #agent-chat-note {
 .agent-chat-to-bottom[hidden] {
   display: none;
 }
+/* ==========================================================================
+   agent-chat.css Override Block (gc176) — 대표님 요청(2026-12-11 14:47):
+   보내기 칸이 한 줄이라 작아 보인다 → 입력창을 3줄 높이로 키우고, 맨 밑
+   설명란을 없애고, 모드 탭을 왼쪽 정렬해 채팅 목록이 위아래로 길게 보이게 한다.
+   원래 파일·gc174 블록은 그대로 두고 뒤에 붙이는 오버라이드만 추가한다.
+   ========================================================================== */
+
+/* 1. 맨 밑 설명란(#agent-chat-note) 숨기기 — JS가 textContent를 세팅해도
+   null 체크가 있어 안전하고, 숨긴 자리만큼 목록 높이가 늘어난다. */
+html[data-view="agentchat"] #agent-chat-note{display:none!important}
+
+/* 2. 모드 탭 왼쪽 정렬 — 760px 가운데 기둥 안에서 왼쪽에 붙이고 내용 너비만 쓴다. */
+html[data-view="agentchat"] .agent-chat-modes{margin:10px 0 0;max-width:none;width:fit-content;grid-template-columns:auto auto}
+.agent-mode-btn{padding:7px 14px}
+
+/* 3. 입력창 크게 — 기본 3줄 높이(90px), 16px 유지(iOS 줌 방지), 자동 높이 상한 180px.
+   JS acResize의 상한(120→180)과 짝을 이룬다. 보내기 버튼은 입력창 하단에 맞춘다. */
+.agent-chat-form textarea{min-height:90px;max-height:180px;font-size:16px;line-height:1.5}
+.agent-chat-form button{align-self:flex-end}
+
+/* 4. 세로 공간 확보 — 설명란이 사라진 만큼 폼 위 여백을 줄여 목록에 넘긴다. */
+html[data-view="agentchat"] .agent-chat-form{margin:6px auto 0}
