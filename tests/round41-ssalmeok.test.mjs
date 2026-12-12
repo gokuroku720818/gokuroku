@@ -256,7 +256,8 @@ for (const viewport of VIEWPORTS) {
       /* 🤖 뮤즈 응모 — 이벤트명·경품·마감일·응모일. 날짜가 없으면 '미정'/'확인 불가'. */
       const entries = await readText(page, "#dash-ssal-entries", /수원시 고향사랑기부제 경품/);
       assert.match(entries, /스타벅스 쿠폰/);
-      assert.match(entries, /마감 12\/31/);
+      /* 마감 픽스처는 오늘+21일 상대 날짜 — 기대값도 같은 기준에서 파생한다. */
+      assert.match(entries, new RegExp(`마감 ${kstDayText(21).slice(5).replace("-", "\\/")}`));
       assert.match(entries, /응모 12\/10/);
       assert.match(entries, /농어촌공사 퀴즈/);
       assert.match(entries, /마감 미정/);

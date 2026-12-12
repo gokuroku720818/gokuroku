@@ -191,6 +191,8 @@ async function drain(page) {
     window.dispatchEvent(new Event("office-google-authenticated"));
   });
   await page.waitForFunction(() => !document.documentElement.classList.contains("locked"));
+  /* 경품 패널은 접힌 <details id="dash-ssal-legacy"> 안에 있다 — 펼쳐야 보인다. */
+  await page.evaluate(() => { const d = document.getElementById("dash-ssal-legacy"); if (d) d.open = true; });
 }
 
 async function openOffice(page, port) {
@@ -307,6 +309,7 @@ test("모달에서 제목을 고쳐 접수해도 원본 키가 실려 다른 기
       window.dispatchEvent(new Event("office-google-authenticated"));
     });
     await page2.waitForFunction(() => !document.documentElement.classList.contains("locked"));
+    await page2.evaluate(() => { const d = document.getElementById("dash-ssal-legacy"); if (d) d.open = true; });
     await page2.waitForSelector(".ssal-prize-cal.is-done", { timeout: 8000 });
     const row2 = page2.locator(".ssal-prize-row", { hasText: PRIZE_NAME });
     assert.equal(await row2.locator("[data-prize-cal]").count(), 0, "다른 기기에서 같은 마감이 다시 열렸습니다");

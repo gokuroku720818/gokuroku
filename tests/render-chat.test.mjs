@@ -46,9 +46,10 @@ function makeRender(initial) {
     extractFn("renderChatWon") + "\n" + extractFn("renderChatPct") + "\n" +
     extractFn("renderChatTime") + "\n" + extractFn("renderChatDayKeyIso") + "\n" +
     extractFn("renderChatDateLabel") + "\n" + extractFn("renderChatKind") + "\n" +
-    extractFn("renderChatChatSpeaker") + "\n" + extractFn("renderChatChatBody") + "\n" +
+    extractFn("renderChatChatSpeaker") + "\n" + extractFn("renderChatLineHTML") + "\n" + extractFn("renderChatChatLines") + "\n" + extractFn("renderChatChatBodyHTML") + "\n" +
     extractFn("renderChatTurnHTML") + "\n" + extractFn("renderChatDealTurnHTML") + "\n" +
     extractFn("renderChatChatTurnHTML") + "\n" +
+    "var INSTANT_OFFSET_MAX_MINUTES = 840;\n" + extractFn("stampMs") + "\n" +
     extractFn("renderChatItemTs") + "\n" + extractFn("renderChatIsCleared") + "\n" +
     extractFn("renderChatVisibleItems") + "\n" + extractFn("renderChatHiddenCount") + "\n" +
     extractFn("renderChatClearedHTML") + "\n" + extractFn("renderChatSetClearedAt") + "\n" +

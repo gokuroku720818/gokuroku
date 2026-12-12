@@ -449,7 +449,7 @@
       '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스</span>' +
       '<div class="gc-agent-bubble"><strong>' + esc(item.title || "제목 없음") + '</strong>' +
       (reported.length ? '<span>' + esc(reported.join(" · ")) + '</span>' : "") +
-      (url ? '<span><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
+      (url ? '<span><a href="' + esc(safeUrl(url)) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
       '</div></div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div>';
     if (verdict === "pass" || verdict === "fail") {
       var ok = verdict === "pass";

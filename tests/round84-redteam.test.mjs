@@ -173,7 +173,10 @@ function workerHarness({ coreAddAllError = null, fetchImpl } = {}) {
     entries: new Map(),
     async addAll(urls) {
       if (coreAddAllError) throw coreAddAllError;
-      for (const url of urls) this.entries.set(new URL(url, "https://example.test/app/").toString(), { core: true });
+      for (const url of urls) {
+        const href = typeof url === "string" ? url : url.url;
+        this.entries.set(new URL(href, "https://example.test/app/").toString(), { core: true });
+      }
     },
     async put(request, response) { this.entries.set(typeof request === "string" ? request : request.url, response); },
     async match(request, options) {
@@ -209,7 +212,10 @@ function workerHarness({ coreAddAllError = null, fetchImpl } = {}) {
     fetches.push(String(input));
     return fetchImpl(input, init);
   };
-  vm.runInNewContext(swSource, { self, caches, URL, Headers, Response, Promise, fetch: fetchProxy });
+  class RequestStub {
+    constructor(url, init = {}) { this.url = String(url); this.cache = init.cache || "default"; }
+  }
+  vm.runInNewContext(swSource, { self, caches, URL, Headers, Response, Promise, Request: RequestStub, fetch: fetchProxy });
   return {
     storage, handlers, fetches,
     async dispatch(type, event = {}) {

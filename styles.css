@@ -365,6 +365,7 @@ html[data-theme="light"] .log-list li.fresh time { color: #157542; }
 
 .cmd {
   flex: 0 0 auto;
+  min-width: 0;
   padding: 0 12px 10px;
   display: flex;
   flex-direction: column;
@@ -373,6 +374,7 @@ html[data-theme="light"] .log-list li.fresh time { color: #157542; }
 .cmd[hidden] { display: none; }
 .cmd-form {
   display: flex; align-items: center; gap: 8px;
+  min-width: 0;
   padding: 6px 6px 6px 12px;
   background: var(--card);
   border: 1px solid var(--line-2);
@@ -1255,7 +1257,9 @@ html[data-theme="light"] .dash-kpi { background: rgba(20, 40, 70, .035); }
 .dash-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .dash-card-head h2 { margin: 0; font-size: 12.5px; color: var(--text); letter-spacing: -.01em; }
 .dash-tag {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 3px 7px;
   border-radius: 999px;
   border: 1px solid rgba(127, 212, 255, .22);
@@ -3337,7 +3341,9 @@ html[data-view="dash"] .cmd-form {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   max-width: 1320px;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 6px 6px 6px 12px;
   background: var(--rd-surface);

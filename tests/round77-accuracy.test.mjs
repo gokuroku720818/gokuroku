@@ -82,10 +82,10 @@ test("캐시 버전이 gc150/sw v250 이상이고 세 파일이 같다", async (
   const sw = await read(join(REPO_ROOT, "sw.js"), "utf8");
   const html = await read(join(REPO_ROOT, "index.html"), "utf8");
   const cache = sw.match(/var CACHE = CACHE_PREFIX \+ "(v\d+)";/)[1];
-  const match = sw.match(/styles\.css\?v=20261207gc(\d+)/);
+  const match = sw.match(/styles\.css\?v=(\d{8})gc(\d+)/);
   assert.ok(match, "sw.js 에서 gc 표식을 찾지 못했습니다");
-  const gc = Number(match[1]);
-  const marker = `20261207gc${gc}`;
+  const gc = Number(match[2]);
+  const marker = `${match[1]}gc${gc}`;
   assert.ok(gc >= 150, `gc 번호가 낡았습니다: ${gc}`);
   assert.equal(Number(cache.slice(1)) - gc, 100, "gc+100=sw 쌍 정책");
   for (const source of [sw, html]) {

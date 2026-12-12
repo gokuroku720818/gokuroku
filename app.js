@@ -7702,18 +7702,24 @@
     if (!due) return "";
     var today = kstToday();
     if (due < today) return "마감됨";
-    var diff = Math.round((Date.parse(due + "T00:00:00+09:00") - Date.parse(today + "T00:00:00+09:00")) / 86400000);
+    var diff = Math.round((stampMs(due) - stampMs(today)) / 86400000);
     return diff === 0 ? "D-day" : "D-" + diff;
+  }
+  function prizeEventMetaText(item, deadline) {
+    var parts = [];
+    if (item.organizer) parts.push(String(item.organizer));
+    if (item.category) parts.push(String(item.category));
+    if (deadline) parts.push("마감 " + deadline + " (" + prizeEventDDay(deadline) + ")");
+    else parts.push("마감 미정");
+    if (item.created_at) parts.push("등록 " + String(item.created_at).slice(0, 10));
+    return parts.join(" · ");
   }
   function prizeEventRowHTML(item) {
     var deadline = String(item.deadline || "");
     var expired = !!item.expired || (deadline ? deadline < kstToday() : false);
     var archived = !!item.archived;
     var badge = archived ? "보관됨" : expired ? "마감됨" : "진행중";
-    var meta = [item.organizer || "", item.category || ""].filter(function (x) { return x; }).join(" · ");
-    if (deadline) meta += (meta ? " · " : "") + "마감 " + deadline + " (" + prizeEventDDay(deadline) + ")";
-    else meta += (meta ? " · " : "") + "마감 미정";
-    if (item.created_at) meta += " · 등록 " + String(item.created_at).slice(0, 10);
+    var meta = prizeEventMetaText(item, deadline);
     var url = safeUrl(item.source_url);
     return '<li class="ev-row' + (expired || archived ? " st-기타" : "") + '">' +
       '<span class="ev-status">' + esc(badge) + '</span>' +
@@ -7721,7 +7727,7 @@
       '<span class="ev-meta">' + esc(meta) + '</span>' +
       (item.prize ? '<span class="ev-note">🎁 ' + esc(item.prize) + '</span>' : "") +
       (item.how_to ? '<span class="ev-note">' + esc(item.how_to) + '</span>' : "") + '</div>' +
-      (url ? '<a class="ev-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">출처 ↗</a>' : "") +
+      (url ? '<a class="ev-link" href="' + esc(safeUrl(url)) + '" target="_blank" rel="noopener noreferrer">출처 ↗</a>' : "") +
       '</li>';
   }
   function prizeEventsHTML() {
@@ -7830,21 +7836,30 @@
      "통과"/"실패" 로 바꿔 화면에 fail 이 보이지 않게 한다. 본문은 [질문]·[대화]면
      result.reason(뮤즈가 적는 본문), [답변]이면 note(피클이 적는 본문)가 길다.
      줄바꿈은 유지해 한 줄씩 <span> 으로 나눈다. */
-  function renderChatChatBody(item) {
+  function renderChatLineHTML(line) {
+    return "<span>" + esc(line) + "</span>";
+  }
+  function renderChatChatLines(item) {
     var result = (item && item.result) || {};
     var title = String((item && item.title) || "");
     var reason = String(result.reason || "");
     var note = String((item && item.note) || "");
-    var body = "";
-    if (title.indexOf("[자비스→뮤즈 답변") === 0) body = note || reason;
-    else if (reason) body = reason;
-    else body = note;
-    body = body.replace(/\bfail\b/gi, "실패").replace(/\bpass\b/gi, "통과");
-    var lines = body.split(/\n/).map(function (l) {
-      return l.replace(/[\u0000-\u0020\u007f-\u009f\u2028\u2029\ufeff]+/g, " ").replace(/ {2,}/g, " ").trim();
-    }).filter(function (l) { return l; });
+    var picked = "";
+    if (title.indexOf("[자비스→뮤즈 답변") === 0) picked = note || reason;
+    else if (reason) picked = reason;
+    else picked = note;
+    var body = picked.replace(/\bfail\b/gi, "실패").replace(/\bpass\b/gi, "통과");
+    var lines = [];
+    var rawLines = body.split(/\n/);
+    for (var j = 0; j < rawLines.length; j++) {
+      var cleaned = rawLines[j].replace(/[\u0000-\u0020\u007f-\u009f\u2028\u2029\ufeff]+/g, " ").replace(/ {2,}/g, " ").trim();
+      if (cleaned) lines.push(cleaned);
+    }
     if (!lines.length) lines = [title ? title : "대화 내용 없음"];
-    return lines.map(function (l) { return "<span>" + esc(l) + "</span>"; }).join("");
+    return lines;
+  }
+  function renderChatChatBodyHTML(item) {
+    return renderChatChatLines(item).map(renderChatLineHTML).join("");
   }
   /* 렌더 채팅 한 건 → 종류별로 가른다. 에이전트채팅방 탭의 agentChatTurnHTML 과 같은 규칙이다. */
   function renderChatTurnHTML(item) {
@@ -7860,22 +7875,22 @@
     var when = renderChatTime(item.created_at);
     var url = safeUrl(item.origin_url);
     var reported = [];
-    if (renderChatWon(item.reported_price)) reported.push("신고가 " + renderChatWon(item.reported_price));
+    if (renderChatWon(item.reported_price)) reported.push("신고가 " + esc(renderChatWon(item.reported_price)));
     else if (item.reported_price !== null && item.reported_price !== undefined && item.reported_price !== "") reported.push("신고가 확인 불가");
-    if (renderChatPct(item.reported_discount)) reported.push("신고 할인율 " + renderChatPct(item.reported_discount));
+    if (renderChatPct(item.reported_discount)) reported.push("신고 할인율 " + esc(renderChatPct(item.reported_discount)));
     var html = '<section class="gc-turn render-chat-turn">';
     html += '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">🥒</span><div class="gc-agent-content">' +
       '<span class="gc-agent-name" style="color:#7fd4ff">피클 · 본폰 자비스</span>' +
       '<div class="gc-agent-bubble"><strong>' + esc(item.title || "제목 없음") + '</strong>' +
       (reported.length ? '<span>' + esc(reported.join(" · ")) + '</span>' : "") +
-      (url ? '<span><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
+      (url ? '<span><a href="' + esc(safeUrl(url)) + '" target="_blank" rel="noopener noreferrer">쿠팡에서 보기 ↗</a></span>' : "") +
       '</div></div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div>';
     if (verdict === "pass" || verdict === "fail") {
       var ok = verdict === "pass";
       var bits = [];
-      if (renderChatWon(result.current_price)) bits.push("현재가 " + renderChatWon(result.current_price));
+      if (renderChatWon(result.current_price)) bits.push("현재가 " + esc(renderChatWon(result.current_price)));
       else bits.push("현재가 확인 불가");
-      if (renderChatPct(result.discount_rate)) bits.push("할인율 " + renderChatPct(result.discount_rate));
+      if (renderChatPct(result.discount_rate)) bits.push("할인율 " + esc(renderChatPct(result.discount_rate)));
       var reasonText = String(result.reason || "").replace(/\s+/g, " ").trim();
       var reason = oneLine(reasonText, 140);
       if (reasonText.length > 140) reason += "…";
@@ -7904,14 +7919,14 @@
     return '<section class="gc-turn render-chat-turn render-chat-chat">' +
       '<div class="gc-agent-row"><span class="gc-avatar" aria-hidden="true">' + avatar + '</span><div class="gc-agent-content">' +
       '<span class="gc-agent-name" style="color:' + color + '">' + name + '</span>' +
-      '<div class="gc-agent-bubble">' + renderChatChatBody(item) + '</div>' +
+      '<div class="gc-agent-bubble">' + renderChatChatBodyHTML(item) + '</div>' +
       '</div><span class="gc-time">' + esc(when || "시간 없음") + '</span></div></section>';
   }
   /* 정리 시각과 항목 시각 비교 — created_at 을 못 읽는 항목(ts 0)은 새 것으로
      보고 숨기지 않는다. 에이전트채팅방 탭의 agentChat* 와 같은 규칙이다. */
   function renderChatItemTs(iso) {
-    var ts = Date.parse(String(iso || ""));
-    return isFinite(ts) ? ts : 0;
+    var ts = stampMs(iso);
+    return ts === null ? 0 : ts;
   }
   function renderChatIsCleared(item) {
     if (!renderChatClearedAt) return false;
@@ -7926,9 +7941,9 @@
     (items || []).forEach(function (it) { if (it && renderChatIsCleared(it)) n += 1; });
     return n;
   }
-  function renderChatClearedHTML(hidden) {
-    if (!renderChatClearedAt || !(hidden > 0)) return "";
-    return '<div class="render-chat-cleared">🧹 정리됨 · ' + hidden + '건 숨김 <button type="button" id="dash-render-chat-clear-restore">다시 보기</button></div>';
+  function renderChatClearedHTML(n) {
+    if (!renderChatClearedAt || !(n > 0)) return "";
+    return '<div class="render-chat-cleared">🧹 정리됨 · ' + n + '건 숨김 <button type="button" id="dash-render-chat-clear-restore">다시 보기</button></div>';
   }
   function renderChatSetClearedAt(ms) {
     renderChatClearedAt = ms > 0 ? ms : 0;
