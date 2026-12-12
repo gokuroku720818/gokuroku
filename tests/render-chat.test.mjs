@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
    내용을 비서실에서 말풍선으로 읽기만 한다. 이 파일이 고정하는 계약:
    - 대시보드 카드 자리와 읽기 전용 문구 — 보내기 입력·버튼이 없다.
    - 목록은 `GET /api/muse-hotdeal/feed` 로만 읽고, 브라우저 코드에 키가 없다.
-   - 28초마다 갱신한다(대시보드 5분 캐시와는 다른 주기).
+   - 28초마다 signal 을 확인해 바뀐 경우에만 갱신한다(대시보드 5분 캐시와는 다른 주기).
    - feed 항목은 종류별로 가른다: 진짜 검증(상품 후보, [재검증] 포함)은 피클 후보
      왼쪽 말풍선 + 뮤즈 검증 왼쪽 말풍선(✅/❌ + 현재가·할인율·이유) + 읽음 표시,
      일반 대화(source muse-question·jarvis-reply, 제목 [질문]·[자비스→뮤즈 답변]·
@@ -126,7 +126,7 @@ test("카드 자리가 대시보드에 있고 읽기 전용임을 밝힌다", ()
   assert.match(css, /\.render-chat-read \{/);
 });
 
-test("목록은 feed 로만 읽고 키를 싣지 않으며 28초마다 갱신한다", () => {
+test("목록은 feed 로만 읽고 키를 싣지 않으며 28초 signal-first 로 갱신한다", () => {
   const load = extractFn("loadRenderChat");
   assert.match(load, /\/api\/muse-hotdeal\/feed/);
   assert.match(load, /fetchDashJson\(/);
@@ -134,7 +134,8 @@ test("목록은 feed 로만 읽고 키를 싣지 않으며 28초마다 갱신한
   assert.match(extractFn("paintDashboard"), /loadRenderChat\(false\)/);
   assert.match(extractFn("paintDashboard"), /startRenderChatPolling\(\)/);
   assert.match(app, /var RENDER_CHAT_POLL_MS = 28000;/);
-  assert.match(extractFn("startRenderChatPolling"), /setInterval\(function \(\) \{[\s\S]*?loadRenderChat\(true\)/);
+  assert.match(extractFn("startRenderChatPolling"), /setInterval\(function \(\) \{[\s\S]*?pollRenderChatSignal\(\)/);
+  assert.match(extractFn("pollRenderChatSignal"), /\/api\/muse-hotdeal\/signal/);
   assert.match(extractFn("startRenderChatPolling"), /RENDER_CHAT_POLL_MS/);
   assert.doesNotMatch(app.slice(app.indexOf("function loadRenderChat"), app.indexOf("function startRenderChatPolling")), /muse-chat\/send|postTask/, "렌더 채팅 뷰에서 보내는 경로가 있으면 안 됩니다");
 });

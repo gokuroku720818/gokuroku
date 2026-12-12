@@ -250,7 +250,8 @@ test("카톡 폴링은 화면 생명주기를 따르고 겹친 요청을 한 벌
   assert.match(app, /clearInterval\(ktState\.timer\)/);
   assert.match(app, /if\(name!=="kakao"\)ktStopPolling\(\);/, "다른 화면으로 가면(피클 대화 포함) 카톡 폴링을 멈춥니다");
   assert.match(app, /if \(closed && closed\.type === "kakao"\) ktStopPolling\(\);/, "패널을 닫아도 멈춥니다");
-  assert.match(app, /if \(!sel \|\| sel\.type !== "kakao"\) return;\s*ktLoad/, "패널이 없으면 폴링이 요청하지 않습니다");
+  assert.match(app, /if \(!sel \|\| sel\.type !== "kakao"\) return;\s*ktPollSignal\(\);/, "패널이 없으면 폴링이 요청하지 않습니다");
+  assert.match(app, /kakao_version/, "폴링은 signal-first 다");
   assert.match(app, /if \(ktState\.loading\) \{\s*if \(force\) ktState\.reloadQueued = true;\s*return ktState\.loadPromise \|\| Promise\.resolve\(\);/, "겹친 ktLoad 는 진행 중인 한 벌에 합칩니다");
   assert.match(app, /if \(room === ktState\.room && ktState\.roomLoading\) return;/, "같은 방을 두 번 불러오지 않습니다");
   assert.match(app, /if \(ktState\.timer\) return;\s*ktState\.timer = setInterval/, "폴링 타이머는 한 벌만 겁니다");

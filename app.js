@@ -2451,7 +2451,7 @@
     sent: ktSentFromStore(), summary: ktRead(KT_SUM_KEY, {}),
     summaryBusy: false, timer: 0, waking: false,
     /* 목록 로드 한 벌 — 진행 중 요청/따라붙을 새로고침 예약(online·수동·폴링 경합 방지) */
-    loadPromise: null, reloadQueued: false,
+    loadPromise: null, reloadQueued: false, kakaoVersion: null,
     sending: false  /* 예약 요청이 끝나기 전에 Enter 를 또 눌러도 같은 메시지가 두 번 가지 않게 */
   };
 
@@ -2931,6 +2931,7 @@
     var run = ktStatusOnce()
       .then(function (st) {
         ktState.status = st;
+        if (st && typeof st.kakao_version === "string") ktState.kakaoVersion = st.kakao_version;
         ktState.waking = false;
         return Promise.all([
           ktApi("/api/office/kakao/inbox?limit=200"),
@@ -3508,14 +3509,28 @@
     });
   }
 
-  /* 카톡 화면이 열려 있을 때만 20초마다 조용히 갱신한다(선점 엔드포인트는 부르지 않음). */
+  /* 카톡 화면이 열려 있을 때만 20초마다 status 의 kakao_version 만 확인하고,
+     바뀐 경우에만 전체를 받는다(signal-first, Render 대역폭 절감).
+     버전이 없거나(구서버) 조회가 실패하면 기존처럼 전체 fetch 로 폴백한다. */
+  function ktPollSignal() {
+    if (!ktState.status || ktState.listError || ktState.kakaoVersion === null) {
+      ktLoad({ forceRoom: !!ktState.room });
+      return;
+    }
+    ktApi("/api/office/kakao/status").then(function (st) {
+      if (!st || typeof st.kakao_version !== "string" || st.kakao_version !== ktState.kakaoVersion) {
+        ktLoad({ forceRoom: !!ktState.room });
+      }
+    }).catch(function () { ktLoad({ forceRoom: !!ktState.room }); });
+  }
+
   function ktStartPolling() {
     if (ktState.timer) return;
     ktState.timer = setInterval(function () {
       if (document.hidden || !isUnlocked()) return;
       if (document.documentElement.dataset.view !== "kakao") return;
       if (!sel || sel.type !== "kakao") return;
-      ktLoad({ forceRoom: !!ktState.room });
+      ktPollSignal();
     }, KT_POLL_MS);
   }
 
@@ -7767,13 +7782,13 @@
      feed 항목은 종류별로 가른다: 진짜 검증은 피클 후보(왼쪽) + 뮤즈 검증(왼쪽,
      ✅/❌ + 현재가·할인율·이유) + 읽음 표시, 일반 대화([질문]·[자비스→뮤즈 답변]·
      [대화])는 pass/fail 뱃지 없이 평범한 대화 말풍선 하나로 보인다.
-     날짜 구분선과 말풍선별 시간을 둔다(에이전트채팅방 탭과 같은 규칙). 28초마다 갱신한다.
+     날짜 구분선과 말풍선별 시간을 둔다(에이전트채팅방 탭과 같은 규칙). 28초마다 signal 을 확인해 바뀐 경우에만 갱신한다.
      🧹 정리 버튼을 누르면 누른 시각 이전 항목을 화면에서만 숨긴다(서버 데이터는
      그대로, 다시 보기로 되돌릴 수 있다). 정리 시각은 sessionStorage 에만 남고
      에이전트채팅방 탭과 공유한다. */
   var RENDER_CHAT_POLL_MS = 28000;
   var RENDER_CHAT_MAX = 30;
-  var renderChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
+  var renderChat = { loaded: false, loading: false, at: 0, items: [], error: "", feedVersion: null };
   var renderChatTimer = 0;
   /* 🧹 정리(cutoff) — 버튼을 누른 시각(ms). 에이전트채팅방 탭과 같은 키를 쓴다. */
   var RENDER_CHAT_CLEAR_KEY = "jabis-office-render-chat-cleared-v1";
@@ -8025,11 +8040,21 @@
       paintRenderChat();
     });
   }
+  function pollRenderChatSignal() {
+    if (!renderChat.loaded || renderChat.error || !isUnlocked()) { loadRenderChat(true); return; }
+    fetchDashJson("/api/muse-hotdeal/signal", function (j) {
+      if (!j || typeof j.feed_version !== "string") { loadRenderChat(true); return; }
+      if (j.feed_version !== renderChat.feedVersion) {
+        renderChat.feedVersion = j.feed_version;
+        loadRenderChat(true);
+      }
+    });
+  }
   function startRenderChatPolling() {
     if (renderChatTimer) return;
     renderChatTimer = setInterval(function () {
       if (document.hidden) return;
-      loadRenderChat(true);
+      pollRenderChatSignal();
     }, RENDER_CHAT_POLL_MS);
   }
 
