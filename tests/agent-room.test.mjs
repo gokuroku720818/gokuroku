@@ -61,7 +61,7 @@ test("브라우저 코드에 API 키·비밀값이 없고 agent-room 엔드포�
 });
 
 test("캐시 버전 gc · sw v 쌍 정책이 일치한다", () => {
-  assert.match(html, new RegExp(`agent-chat\\.js\\?v=20261211gc${version.gc}`));
+  assert.match(html, new RegExp(`agent-chat\\.js\\?v=${version.stamp}gc${version.gc}`));
   assert.match(sw, new RegExp(`CACHE_PREFIX \\+ "v${version.gc + 100}"`));
 });
 
