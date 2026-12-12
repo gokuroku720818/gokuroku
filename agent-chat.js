@@ -4,7 +4,7 @@
 
    대시보드 `💬 렌더 채팅 · 핫딜 검증` 카드와 같은 렌더 릴레이(`/api/muse-hotdeal` 큐)
    대화를 말풍선으로 보여 주되, 카드의 최근 30건 상한 없이 최대 200건까지 보여 준다.
-   이 탭이 열려 있을 때만 3초마다 갱신하고, 다른 탭으로 가거나 브라우저 탭이
+   이 탭이 열려 있을 때만 15초마다 signal 을 확인해 바뀐 경우에만 갱신하고, 다른 탭으로 가거나 브라우저 탭이
    숨겨지면 폴링을 멈추고, 다시 열면 재개한다.
 
    feed 항목은 종류별로 가른다(source·제목 기준, 서버 kind 필드 없음):
@@ -37,7 +37,7 @@
    app.js 는 IIFE 라 대시보드 카드의 renderChat* 함수를 밖에서 부를 수 없다.
    그래서 말풍선 렌더링은 같은 규칙으로 이 파일에 둔다(같은 말풍선·같은 문구 —
    왼쪽 🥒 피클 후보, 왼쪽 🤖 메타 뮤즈 검증·대화, 판정 전 대기 문구, 읽음 표시).
-   달라지는 것은 상한뿐이다: 카드 30건 → 탭 200건.
+   달라지는 것은 상한뿐이다: 카드 30건 → 탭 60건.
 
    인증은 office Google 세션 Bearer 토큰만 쓴다. 브라우저 코드에 API 키
    같은 비밀을 넣지 않는다 — 세션 토큰은 `sessionStorage` 에서만 읽는다.
@@ -46,7 +46,7 @@
   "use strict";
 
   var AGENT_CHAT_POLL_MS = 15000;
-  var AGENT_CHAT_MAX = 200;
+  var AGENT_CHAT_MAX = 60;
   var AGENT_CHAT_API = "https://ai-debate-room-us.onrender.com";
   var AGENT_CHAT_SESSION_KEY = "jabis-office-google-session";
   var AGENT_CHAT_CFG_KEY = "jabis-office-brain-cfg-v1";
@@ -64,8 +64,8 @@
   var agentChatClearedAt = 0;
   try { agentChatClearedAt = Number(sessionStorage.getItem(AGENT_CHAT_CLEAR_KEY)) || 0; } catch (e) { agentChatClearedAt = 0; }
 
-  var agentChat = { loaded: false, loading: false, at: 0, items: [], error: "" };
-  var agentRoom = { loaded: false, loading: false, at: 0, items: [], readCursors: {}, error: "" };
+  var agentChat = { loaded: false, loading: false, at: 0, items: [], error: "", feedVersion: null, repliedToken: null };
+  var agentRoom = { loaded: false, loading: false, at: 0, items: [], readCursors: {}, error: "", latestSeq: -1 };
   var agentChatMode = "room";
   var agentRoomTarget = "all";
   var agentChatTargetsFolded = false;
@@ -706,7 +706,7 @@
     var note = document.getElementById("agent-chat-note");
     if (note) note.textContent = agentRoom.error && agentRoom.loaded
       ? "갱신 실패 · 마지막 대화입니다 · 아래에서 직접 말 걸 수 있어요"
-      : "피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 3초마다 자동 갱신";
+      : "피클·메타 뮤즈·아기(AGY) 3자 공용 대화방 · 15초마다 자동 갱신";
   }
 
   function paintActiveAgentChat() {
@@ -740,6 +740,7 @@
       agentRoom.loading = false;
       if (j && j.ok === true && Array.isArray(j.items)) {
         agentRoom.at = Date.now();
+        if (typeof j.latest_seq === "number") agentRoom.latestSeq = j.latest_seq;
         agentRoom.items = j.items;
         agentRoom.readCursors = j.read_cursors || {};
         agentRoom.loaded = true;
@@ -749,6 +750,35 @@
         agentRoom.error = agentChatFailKind(status);
       }
       if (agentChatMode === "room") paintAgentRoom();
+    });
+  }
+
+  /* signal-first 폴링 — 130B signal 로 변경 여부만 보고, 바뀐 경우에만 전체를 받는다.
+     signal 이 실패하면(구서버 등) 기존처럼 전체 fetch 로 폴백해 회귀를 막는다. */
+  function pollAgentRoomSignal() {
+    if (!agentRoom.loaded || agentRoom.error) { loadAgentRoom(true); return; }
+    agentChatFetch("/api/agent-room/signal?agent=muse", function (j) {
+      if (!j || typeof j.latest_seq !== "number") { loadAgentRoom(true); return; }
+      if (j.latest_seq !== agentRoom.latestSeq) loadAgentRoom(true);
+    });
+  }
+
+  function pollAgentChatSignal() {
+    if (!agentChat.loaded || agentChat.error) { loadAgentChat(true); pollAgentChatReplies(); return; }
+    agentChatFetch("/api/muse-hotdeal/signal", function (j) {
+      if (!j || typeof j.feed_version !== "string") { loadAgentChat(true); return; }
+      if (j.feed_version !== agentChat.feedVersion) {
+        agentChat.feedVersion = j.feed_version;
+        loadAgentChat(true);
+      }
+    });
+    agentChatFetch("/api/muse-chat/signal", function (j) {
+      if (!j || typeof j.replied_count !== "number") { pollAgentChatReplies(); return; }
+      var token = j.replied_count + ":" + (j.latest_replied_id || "");
+      if (token !== agentChat.repliedToken) {
+        agentChat.repliedToken = token;
+        pollAgentChatReplies();
+      }
     });
   }
 
@@ -1117,10 +1147,9 @@
       if (document.hidden) return;
       if (!agentChatViewOpen()) { stopAgentChatPolling(); return; }
       if (agentChatMode === "room") {
-        loadAgentRoom(true);
+        pollAgentRoomSignal();
       } else {
-        loadAgentChat(true);
-        pollAgentChatReplies();
+        pollAgentChatSignal();
       }
     }, AGENT_CHAT_POLL_MS);
   }
@@ -1301,8 +1330,8 @@
     }
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && agentChatViewOpen()) {
-        if (agentChatMode === "room") loadAgentRoom(false);
-        else loadAgentChat(false);
+        if (agentChatMode === "room") loadAgentRoom(true);
+        else { loadAgentChat(true); pollAgentChatReplies(); }
       }
     });
     syncAgentChatView();

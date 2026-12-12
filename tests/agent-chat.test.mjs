@@ -15,7 +15,7 @@ import { readFile } from "node:fs/promises";
      스크롤한다. 보드는 세로 flex, 목록은 남은 높이를 차지하는 내부 스크롤
      상자다. 그릴 때 맨 아래 근처에 있었으면 맨 아래에 붙이고, 위를 읽고
      있었으면 스크롤 위치를 유지한다. 보내기·모드 전환·탭 열기는 맨 아래로 간다.
-   - 3초마다 갱신하되, 이 탭이 아닐 때·브라우저 탭이 숨겨졌을 때는 폴링을 멈추고,
+   - 15초마다 signal 을 확인해 바뀐 경우에만 갱신하되, 이 탭이 아닐 때·숨겨졌을 때는 멈추고,
      다시 열면 재개한다. 답 폴링도 같은 주기에 합친다.
    - feed 항목은 종류별로 가른다: 진짜 검증(상품 후보, [재검증] 포함)은 피클 후보
      왼쪽 말풍선 + 뮤즈 검증 왼쪽 말풍선(✅/❌ + 현재가·할인율·이유) + 읽음 표시,
@@ -66,7 +66,7 @@ function makeRender(initial, local) {
     extractFn("agentChatHiddenCount") + "\n" + extractFn("agentChatClearedHTML") + "\n" +
     extractFn("agentChatSetClearedAt") + "\n" +
     extractFn("agentChatListHTML") + "\n" + extractFn("agentChatHTML") + "\n" +
-    "var AGENT_CHAT_MAX = 200;\n" +
+    "var AGENT_CHAT_MAX = 60;\n" +
     "var AGENT_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
     "var AGENT_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
     "var agentChatClearedAt = " + JSON.stringify((initial && initial.clearedAt) || 0) + ";\n" +
@@ -169,15 +169,18 @@ test("대시보드 카드에서 탭으로 이동하는 링크가 있다", () => 
   assert.match(card, /전체 보기 →/);
 });
 
-test("목록은 feed 로만 읽고 키를 싣지 않으며 3초마다 갱신한다", () => {
+test("목록은 feed 로만 읽고 키를 싣지 않으며 15초 signal-first 로 갱신한다", () => {
   const load = extractFn("loadAgentChat");
   assert.match(load, /\/api\/muse-hotdeal\/feed/);
   assert.match(load, /agentChatFetch\(/);
   assert.doesNotMatch(agent, /X-API-Key|OFFICE_STATUS_KEY|BRIDGE_SECRET/, "브라우저 코드에 키가 있으면 안 됩니다");
   assert.match(agent, /var AGENT_CHAT_POLL_MS = 15000;/);
-  assert.match(extractFn("startAgentChatPolling"), /setInterval\(function \(\) \{[\s\S]*?loadAgentChat\(true\)/);
+  assert.match(extractFn("startAgentChatPolling"), /setInterval\(function \(\) \{[\s\S]*?pollAgentChatSignal\(\)/);
+  assert.match(extractFn("startAgentChatPolling"), /pollAgentRoomSignal\(\)/);
   assert.match(extractFn("startAgentChatPolling"), /AGENT_CHAT_POLL_MS/);
-  assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 3초 주기에 합친다");
+  assert.match(extractFn("pollAgentRoomSignal"), /\/api\/agent-room\/signal\?agent=muse/);
+  assert.match(extractFn("pollAgentChatSignal"), /\/api\/muse-hotdeal\/signal/);
+  assert.match(extractFn("pollAgentChatSignal"), /\/api\/muse-chat\/signal/);
   assert.doesNotMatch(agent, /postTask/, "에이전트채팅방에서 시트 작업함으로 보내는 경로는 없다");
   /* 세션 토큰만 Bearer 로 붙인다 — 토큰은 sessionStorage 에서만 읽는다. */
   assert.match(extractFn("agentChatFetch"), /Authorization: "Bearer " \+ token/);
@@ -379,15 +382,15 @@ test("판정 이유는 140자로 접어 두 줄 안에 둔다", () => {
   assert.doesNotMatch(out, /가{141}/);
 });
 
-test("목록은 최근 200건까지만 시간 순으로 그린다 — 카드 30건 상한과 다르다", () => {
+test("목록은 최근 60건까지만 시간 순으로 그린다 — 카드 30건 상한과 다르다", () => {
   const { agentChatListHTML } = makeRender({});
-  const items = Array.from({ length: 205 }, (_, i) => ({ ...PENDING, id: "mh_" + i, title: "상품 " + i }));
+  const items = Array.from({ length: 65 }, (_, i) => ({ ...PENDING, id: "mh_" + i, title: "상품 " + i }));
   const out = agentChatListHTML(items);
   assert.match(out, /상품 5/);
-  assert.match(out, /상품 204/);
+  assert.match(out, /상품 64/);
   assert.doesNotMatch(out, /상품 4<\/strong>/);
-  assert.ok(out.indexOf("상품 5") < out.indexOf("상품 204"));
-  assert.match(agent, /var AGENT_CHAT_MAX = 200;/);
+  assert.ok(out.indexOf("상품 5") < out.indexOf("상품 64"));
+  assert.match(agent, /var AGENT_CHAT_MAX = 60;/);
 });
 
 test("🧹 정리 버튼은 화면에서만 숨기고 다시 보기로 되돌린다", () => {
@@ -499,7 +502,7 @@ test("세팅값 — 폴링 15초(Render 대역폭 절감)·보관 20건·하단 
   assert.match(agent, /var AGENT_CHAT_POLL_MS = 15000;/);
   assert.match(agent, /var AGENT_CHAT_MSG_MAX = 20;/);
   assert.match(agent, /list\.scrollHeight - list\.scrollTop - list\.clientHeight < 80;/);
-  assert.match(agent, /var AGENT_CHAT_MAX = 200;/);
+  assert.match(agent, /var AGENT_CHAT_MAX = 60;/);
   assert.match(agent, /var AGENT_CHAT_TIMEOUT_MS = 12000;/);
   assert.match(agent, /var AGENT_CHAT_MAX_MESSAGE = 4000;/);
 });
@@ -635,7 +638,7 @@ function makeIncrementalHarness() {
     extractFn("agentChatLocalSig") + "\n" + extractFn("agentChatMergedHotdealEntries") + "\n" +
     extractFn("agentChatResetRenderState") + "\n" + extractFn("agentChatPaintList") + "\n" +
     extractFn("paintAgentRoom") + "\n" + extractFn("paintAgentChat") + "\n" +
-    "var AGENT_CHAT_MAX = 200;\n" +
+    "var AGENT_CHAT_MAX = 60;\n" +
     "var AGENT_CHAT_MSG_MAX = 20;\n" +
     "var AGENT_CHAT_CHAT_SOURCES = { \"muse-question\": true, \"jarvis-reply\": true };\n" +
     "var AGENT_CHAT_CHAT_PREFIXES = [\"[질문]\", \"[자비스→뮤즈 답변]\", \"[대화]\"];\n" +
@@ -717,7 +720,7 @@ test("증분 렌더링 스크롤 — 위를 읽으면 위치 유지, 맨 아래�
   assert.equal(btn.hidden, true, "맨 아래면 버튼이 숨는다");
 });
 
-test("증분 렌더링 상한 200 — 오래된 항목을 지우고 고아 날짜 구분선도 지운다 (gc182)", () => {
+test("증분 렌더링 상한 60 — 오래된 항목을 지우고 고아 날짜 구분선도 지운다", () => {
   var h = makeIncrementalHarness();
   h.ctx.agentRoom.loaded = true;
   h.ctx.agentRoom.error = "";
@@ -725,21 +728,21 @@ test("증분 렌더링 상한 200 — 오래된 항목을 지우고 고아 날�
     roomItem(1, "day1-a", "2026-12-09T01:00:00+09:00"),
     roomItem(2, "day1-b", "2026-12-09T02:00:00+09:00"),
   ];
-  for (var seq = 3; seq <= 200; seq++) items.push(roomItem(seq, "day2-" + seq, "2026-12-10T01:00:00+09:00"));
+  for (var seq = 3; seq <= 60; seq++) items.push(roomItem(seq, "day2-" + seq, "2026-12-10T01:00:00+09:00"));
   h.ctx.agentRoom.items = items;
   h.ctx.paintAgentRoom();
   var seq3Node = h.list.children[4];
-  assert.equal(h.list.children.filter(function (c) { return !c.classList.contains("render-chat-date"); }).length, 200);
+  assert.equal(h.list.children.filter(function (c) { return !c.classList.contains("render-chat-date"); }).length, 60);
   assert.equal(h.list.children.filter(function (c) { return c.classList.contains("render-chat-date"); }).length, 2);
   h.ctx.agentRoom.items = items.slice(2).concat([
-    roomItem(201, "day2-201", "2026-12-10T02:00:00+09:00"),
-    roomItem(202, "day2-202", "2026-12-10T03:00:00+09:00"),
+    roomItem(61, "day2-61", "2026-12-10T02:00:00+09:00"),
+    roomItem(62, "day2-62", "2026-12-10T03:00:00+09:00"),
   ]);
   h.ctx.paintAgentRoom();
   assert.equal(h.list._innerHTMLWrites, 1, "상한 정리도 증분 경로로 한다");
   var itemNodes = h.list.children.filter(function (c) { return !c.classList.contains("render-chat-date"); });
   var dividerNodes = h.list.children.filter(function (c) { return c.classList.contains("render-chat-date"); });
-  assert.equal(itemNodes.length, 200, "항목은 200건으로 유지한다");
+  assert.equal(itemNodes.length, 60, "항목은 60건으로 유지한다");
   assert.equal(dividerNodes.length, 1, "남은 항목이 없는 날짜 구분선은 지운다");
   assert.equal(h.list.children[0].classList.contains("render-chat-date"), true, "남은 날짜 구분선이 맨 앞에 온다");
   assert.strictEqual(itemNodes[0], seq3Node, "남은 가장 오래된 노드(seq 3)는 그대로여야 한다");
