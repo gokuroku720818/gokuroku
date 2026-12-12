@@ -12,7 +12,7 @@ const ALLOWED_EXACT = new Set([
   /* Round 80 — 저장소에 **이미** 있는 설정 파일. 변경 검사는 '새로 들어오는 경로'를 막는
    * 목록이었지만, 전체 트리 검사(validateTrackedTree)는 지금 있는 파일도 모두 지나가므로
    * 정당한 기존 파일을 명시한다(없으면 첫 전체 검사가 거짓 실패한다). */
-  ".gitignore", ".nojekyll"
+  ".gitignore", ".nojekyll", ".gitleaks.toml"
 ]);
 const ALLOWED_PATTERNS = [
   /^icon(?:-[a-z0-9]+)*\.(?:png|svg)$/i,

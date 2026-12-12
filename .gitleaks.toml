@@ -1,0 +1,12 @@
+title = "gokuroku gitleaks config"
+
+# localStorage 키 이름(jabis-office-*-v1)과 테스트 픽스처는 비밀이 아니다.
+# 실측(2026-12-12): generic-api-key 오탐 27건 전부 이 두 부류.
+[allowlist]
+description = "localStorage key names and test fixtures"
+regexes = [
+  '''jabis-office-[a-z-]+-v\d+''',
+]
+paths = [
+  '''^tests/.*''',
+]
