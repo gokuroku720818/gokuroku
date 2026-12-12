@@ -14,6 +14,6 @@
     "validate-change-set": "node scripts/validate-change-set.mjs"
   },
   "devDependencies": {
-    "playwright": "^1.52.0"
+    "playwright": "^1.65.2"
   }
 }
