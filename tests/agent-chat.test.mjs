@@ -174,7 +174,7 @@ test("목록은 feed 로만 읽고 키를 싣지 않으며 3초마다 갱신한�
   assert.match(load, /\/api\/muse-hotdeal\/feed/);
   assert.match(load, /agentChatFetch\(/);
   assert.doesNotMatch(agent, /X-API-Key|OFFICE_STATUS_KEY|BRIDGE_SECRET/, "브라우저 코드에 키가 있으면 안 됩니다");
-  assert.match(agent, /var AGENT_CHAT_POLL_MS = 3000;/);
+  assert.match(agent, /var AGENT_CHAT_POLL_MS = 15000;/);
   assert.match(extractFn("startAgentChatPolling"), /setInterval\(function \(\) \{[\s\S]*?loadAgentChat\(true\)/);
   assert.match(extractFn("startAgentChatPolling"), /AGENT_CHAT_POLL_MS/);
   assert.match(extractFn("startAgentChatPolling"), /pollAgentChatReplies\(\)/, "답 폴링은 3초 주기에 합친다");
@@ -495,8 +495,8 @@ test("입력창은 카톡식 맨밑 바 — [+]·이모티콘·화살표 보내�
   assert.match(css, /\.agent-chat-form textarea\{min-height:90px;max-height:180px;font-size:16px/);
 });
 
-test("세팅값은 빡세게 — 폴링 3초·보관 20건·하단 판정 80px, 상한은 유지 (gc179)", () => {
-  assert.match(agent, /var AGENT_CHAT_POLL_MS = 3000;/);
+test("세팅값 — 폴링 15초(Render 대역폭 절감)·보관 20건·하단 판정 80px, 상한은 유지", () => {
+  assert.match(agent, /var AGENT_CHAT_POLL_MS = 15000;/);
   assert.match(agent, /var AGENT_CHAT_MSG_MAX = 20;/);
   assert.match(agent, /list\.scrollHeight - list\.scrollTop - list\.clientHeight < 80;/);
   assert.match(agent, /var AGENT_CHAT_MAX = 200;/);
