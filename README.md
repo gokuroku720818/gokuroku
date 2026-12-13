@@ -110,7 +110,7 @@
 `dashboard`·`events`·`ssalmeok`·`open-memos`·`briefings`·`automations`·`news-analyses`·
 `kakao/*` 입니다(`group-chat`·`market-quotes` 는 화면 호출처가 없습니다).
 인증은 Render 환경변수 `GOOGLE_CLIENT_ID`·`OFFICE_SESSION_SECRET`·`OFFICE_ALLOWED_EMAIL`
-(기본 `jiwoo700@gmail.com`)로 켜는 Google 계정 로그인이고, 브라우저는 `Authorization: Bearer`
+(기본 허용 계정)으로 켜는 Google 계정 로그인이고, 브라우저는 `Authorization: Bearer`
 세션 토큰만 보냅니다(PIN 입력 없음).
 
 ## 작업함 연동 (구글 시트)
