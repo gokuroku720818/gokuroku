@@ -6,7 +6,7 @@
    동작은 그대로다 — `failure.mjs` 가 다시 내보낸다.
 */
 
-export const OFFICE_API_ORIGIN = "https://ai-debate-room-us.onrender.com";
+export const OFFICE_API_ORIGIN = "https://ai-debate-room-sub.onrender.com";
 
 /* 경로 → target(origin·pathname·prefix) → match 함수. Playwright 의 glob 대신 URL 판정을 쓴다.
    `/api/office/events*` 같은 글롭은 `/api/office/events-archive` 까지 삼킨다 — 실패가 엉뚱한

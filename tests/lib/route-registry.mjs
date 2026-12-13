@@ -23,7 +23,7 @@
 */
 
 export { failureTarget, matcherForTarget, targetCovers } from "./route-targets.mjs";
-export const OFFICE_API_ORIGIN = "https://ai-debate-room-us.onrender.com";
+export const OFFICE_API_ORIGIN = "https://ai-debate-room-sub.onrender.com";
 export { patternTarget, undecidableReason, describePattern, scopeLayer } from "./route-pattern.mjs";
 export { instrumentRoutes, trackRoute, routeState, activeRouteTargets } from "./route-ledger.mjs";
 export {

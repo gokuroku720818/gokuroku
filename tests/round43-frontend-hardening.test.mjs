@@ -282,7 +282,7 @@ test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로�
     await page.goto(evil.toString(), { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!(window.__office && window.__office.ready));
     const cfg = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-office-brain-cfg-v1") || "{}"));
-    assert.equal(cfg.apiUrl, "https://ai-debate-room-us.onrender.com", "운영 페이지가 루프백 주소를 저장했습니다");
+    assert.equal(cfg.apiUrl, "https://ai-debate-room-sub.onrender.com", "운영 페이지가 루프백 주소를 저장했습니다");
 
     /* ② 설정 저장도 같은 검증을 거친다 */
     await drain(page);
@@ -294,7 +294,7 @@ test("운영 페이지(비루프백)는 localhost 업무 서버를 저장·로�
     await page.click("#b-cfg-save");
     await page.waitForFunction(() => /이 주소로는 연결할 수 없습니다/.test((document.getElementById("toast") || {}).textContent || ""));
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem("jabis-office-brain-cfg-v1") || "{}"));
-    assert.equal(after.apiUrl, "https://ai-debate-room-us.onrender.com", "설정 저장이 루프백 주소를 통과시켰습니다");
+    assert.equal(after.apiUrl, "https://ai-debate-room-sub.onrender.com", "설정 저장이 루프백 주소를 통과시켰습니다");
   } finally {
     await context.close();
     await browser.close();

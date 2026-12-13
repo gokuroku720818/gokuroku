@@ -217,8 +217,8 @@ test("normalizeSequenceStep — 숫자·pass·객체를 한 모양으로", () =>
 
 test("failureMatcher 는 여전히 경로를 정확히 비교한다", () => {
   const match = failureMatcher("/api/office/events");
-  assert.equal(match(new URL("https://ai-debate-room-us.onrender.com/api/office/events")), true);
-  assert.equal(match(new URL("https://ai-debate-room-us.onrender.com/api/office/events-archive")), false);
+  assert.equal(match(new URL("https://ai-debate-room-sub.onrender.com/api/office/events")), true);
+  assert.equal(match(new URL("https://ai-debate-room-sub.onrender.com/api/office/events-archive")), false);
 });
 
 /* ── 닫힌 페이지 ────────────────────────────────────────────────── */

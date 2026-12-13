@@ -235,7 +235,7 @@ test("route-registry 공개 이름이 Round 65 와 같다(재내보내기)", () 
   for (const [name, value] of Object.entries(publicNames)) {
     assert.ok(value !== undefined, `${name} 이(가) 공개되지 않았습니다`);
   }
-  assert.equal(OFFICE_API_ORIGIN, "https://ai-debate-room-us.onrender.com");
+  assert.equal(OFFICE_API_ORIGIN, "https://ai-debate-room-sub.onrender.com");
   assert.equal(scopeLayer({ goto() {}, route() {} }), "page");
 });
 

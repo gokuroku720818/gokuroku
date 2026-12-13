@@ -65,7 +65,7 @@ test("오피스 origin 전체 목을 손으로 걸지 않는다 — page·contex
     if (name === SELF) continue;
     const code = stripComments(source);
     code.split("\n").forEach((line, index) => {
-      if (/\.route\(\s*["']https:\/\/ai-debate-room-us\.onrender\.com\/\*\*/.test(line)) {
+      if (/\.route\(\s*["']https:\/\/ai-debate-room-sub\.onrender\.com\/\*\*/.test(line)) {
         offenders.push(`${name}:${index + 1} — ${line.trim()}`);
       }
     });

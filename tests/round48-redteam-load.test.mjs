@@ -27,7 +27,7 @@ import { kstDayText } from "./lib/kst-day.mjs";
 const TEST_PASS = "round48-pass";
 const MIN_GC = 125;
 const MIN_SW = 225;
-const API = "https://ai-debate-room-us.onrender.com";
+const API = "https://ai-debate-room-sub.onrender.com";
 
 const XSS_PAYLOADS = [
   '<img src=x onerror="window.__xss=(window.__xss||0)+1">',

@@ -290,7 +290,7 @@ test("넓은 오피스 라우트(/**) 목이 테스트에 다시 생기지 않�
     const code = stripComments(source);
     code.split("\n").forEach((line, index) => {
       /* 경로별 override(`.../api/office/events`)는 허용 — 금지 대상은 origin 전체 목이다. */
-      if (/page\.route\(\s*(?:"https:\/\/ai-debate-room-us\.onrender\.com\/\*\*"|API \+ "\/\*\*")/.test(line)) {
+      if (/page\.route\(\s*(?:"https:\/\/ai-debate-room-sub\.onrender\.com\/\*\*"|API \+ "\/\*\*")/.test(line)) {
         offenders.push(`${name}:${index + 1} — ${line.trim()}`);
       }
     });

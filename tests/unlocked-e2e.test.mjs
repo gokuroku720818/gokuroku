@@ -680,7 +680,7 @@ test("옛 평문 PIN 설정은 청소되고 새 세션은 여전히 잠금 화�
       if (!sessionStorage.getItem("__seeded")) {
         sessionStorage.setItem("__seeded", "1");
         localStorage.setItem("jabis-office-brain-cfg-v1", JSON.stringify({
-          apiUrl: "https://ai-debate-room-us.onrender.com",
+          apiUrl: "https://ai-debate-room-sub.onrender.com",
           pin: "secret-pin"
         }));
       }
@@ -693,7 +693,7 @@ test("옛 평문 PIN 설정은 청소되고 새 세션은 여전히 잠금 화�
       sessionPin: sessionStorage.getItem("jabis-office-brain-pin-v1")
     }));
     assert.equal("pin" in cfg.local, false, "폐기한 PIN 이 설정에 남아 있습니다");
-    assert.equal(cfg.local.apiUrl, "https://ai-debate-room-us.onrender.com", "서버 주소는 보존해야 합니다");
+    assert.equal(cfg.local.apiUrl, "https://ai-debate-room-sub.onrender.com", "서버 주소는 보존해야 합니다");
     assert.equal(cfg.sessionPin, null, "PIN 저장 키가 남아 있습니다");
 
     /* 수동 잠금 버튼은 제거됐다(실수 방지). 잠금 자체는 세션이 없는 새 접속에서 그대로 남는다. */

@@ -15,7 +15,7 @@
 
    Round 55 — 라우트 목. 26개 파일이 같은 세 줄을 저마다 적고 있었다.
 
-   - 오피스 API(`ai-debate-room-us.onrender.com`): 대부분 `status` 하나 + "그 밖에는 not_found".
+   - 오피스 API(`ai-debate-room-sub.onrender.com`): 대부분 `status` 하나 + "그 밖에는 not_found".
    - Apps Script(`script.google.com`): 비밀번호 검문 → `{ok:true,tasks}` 또는 `{ok:true,id}`,
      JSONP `callback` 지원.
    - GSI(`accounts.google.com`): 빈 스텁. 빠뜨리면 테스트 origin 이 OAuth 허용 목록에 없어

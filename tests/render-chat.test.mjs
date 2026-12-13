@@ -99,7 +99,7 @@ const ANSWER = {
 const DIALOG = {
   id: "mh_d1", status: "done", applied: false,
   title: "[대화] 오늘 점심 뭐 먹지",
-  origin_url: "https://ai-debate-room-us.onrender.com/api/muse-hotdeal/feed",
+  origin_url: "https://ai-debate-room-sub.onrender.com/api/muse-hotdeal/feed",
   reported_price: null, reported_discount: null, source: "muse-question",
   note: "오늘 점심 뭐 먹지?",
   result: { verdict: "fail", reason: "Q. 오늘 점심 뭐 먹지? A. 김치찌개가 좋겠어요.", received_at: "2026-12-10T10:06:00+09:00" },

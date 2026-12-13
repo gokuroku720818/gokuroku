@@ -47,7 +47,7 @@
 
   var AGENT_CHAT_POLL_MS = 15000;
   var AGENT_CHAT_MAX = 60;
-  var AGENT_CHAT_API = "https://ai-debate-room-us.onrender.com";
+  var AGENT_CHAT_API = "https://ai-debate-room-sub.onrender.com";
   var AGENT_CHAT_SESSION_KEY = "jabis-office-google-session";
   var AGENT_CHAT_CFG_KEY = "jabis-office-brain-cfg-v1";
   var AGENT_CHAT_TIMEOUT_MS = 12000;

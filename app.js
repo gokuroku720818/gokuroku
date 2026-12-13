@@ -44,9 +44,9 @@
   var STATUS_URL = "data/status.enc.json";   /* 암호화된 현황 — 잠금 해제 후 브라우저에서 복호화 */
   /* 작업함(Google Sheets + Apps Script) — 공개 웹앱 주소만 씁니다. 개인정보·키 없음 */
   var TASKS_API = "https://script.google.com/macros/s/AKfycby5GPU-Vik26Wt9aLykaTXQWblbVOJmiapn8Yeh8bZrddScq60ejc2fNF3aM09Pxeke/exec";
-  var DEFAULT_BRAIN_API = "https://ai-debate-room-us.onrender.com";
+  var DEFAULT_BRAIN_API = "https://ai-debate-room-sub.onrender.com";
   /* 옛 임시 주소(404/Failed to fetch) — 저장된 설정에 남아 있으면 자동으로 새 주소로 이관 */
-  var LEGACY_BRAIN_APIS = ["https://ai-debate-room.onrender.com", "https://ai-debate-room-lm4j.onrender.com"];
+  var LEGACY_BRAIN_APIS = ["https://ai-debate-room-us.onrender.com", "https://ai-debate-room.onrender.com", "https://ai-debate-room-lm4j.onrender.com"];
   var BRAIN_CFG_KEY = "jabis-office-brain-cfg-v1";
   var TASK_POLL_MS = 25000;
   var TASK_LIMIT = 30;

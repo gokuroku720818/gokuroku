@@ -258,7 +258,7 @@ test("마감 연도는 1900~2100 만 읽는다 — 화면과 서버가 같은 �
 
 /* ── 4. 업무 서버 주소·지시 방 정합 (보안·버그 점검) ──────────────────── */
 
-const DEFAULT_BRAIN_API = "https://ai-debate-room-us.onrender.com";
+const DEFAULT_BRAIN_API = "https://ai-debate-room-sub.onrender.com";
 
 function brainApiGuard(hostname = "gokuroku720818.github.io") {
   /* Round 43 — 루프백 허용은 '현재 페이지도 루프백'일 때만. 페이지 호스트를 주입해 두 경우를 본다. */
@@ -279,9 +279,9 @@ test("`?brain_api=` 로는 운영 서버·로컬 주소만 받는다 — 세션 
   assert.equal(production("http://127.0.0.1:5173"), false);
   assert.equal(production(DEFAULT_BRAIN_API), true);
   assert.equal(allowed("https://evil.example"), false, "임의 주소를 받았습니다");
-  assert.equal(allowed("http://ai-debate-room-us.onrender.com"), false, "http 로 내려간 운영 주소");
-  assert.equal(allowed("https://ai-debate-room-us.onrender.com.evil.example"), false, "이름이 비슷한 다른 호스트");
-  assert.equal(allowed("https://ai-debate-room-us.onrender.com@evil.example/"), false, "사용자 정보로 위장한 주소");
+  assert.equal(allowed("http://ai-debate-room-sub.onrender.com"), false, "http 로 내려간 운영 주소");
+  assert.equal(allowed("https://ai-debate-room-sub.onrender.com.evil.example"), false, "이름이 비슷한 다른 호스트");
+  assert.equal(allowed("https://ai-debate-room-sub.onrender.com@evil.example/"), false, "사용자 정보로 위장한 주소");
   assert.equal(allowed("javascript:alert(1)"), false);
   assert.equal(allowed("//evil.example"), false);
   assert.equal(allowed(""), false);
