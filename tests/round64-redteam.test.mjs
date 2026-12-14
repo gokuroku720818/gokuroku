@@ -248,9 +248,11 @@ test("모르는 상태 코드는 상태가 아니라 '응답 모양 오류'로 �
     await run.page.evaluate(() => window.__office.refreshHealth());
     await run.page.waitForFunction(() => /응답 모양이 계약과 다릅니다/.test(document.querySelector("#b-cfg-health")?.textContent || ""));
     const history = await run.page.evaluate(() => window.__office.healthHistory());
-    assert.equal(history.length, 1, JSON.stringify(history));
-    assert.equal(history[0].state, "");
-    assert.equal(history[0].error, "shape");
+    /* 부팅 자동 조회와 수동 refreshHealth() 타이밍에 따라 1~2건이 쌓일 수 있다. */
+    assert.ok(history.length >= 1 && history.length <= 2, JSON.stringify(history));
+    const last = history[history.length - 1];
+    assert.equal(last.state, "");
+    assert.equal(last.error, "shape");
   } finally {
     await run.close();
   }
