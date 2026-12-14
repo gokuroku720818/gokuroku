@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="dark" data-layout="desktop" data-view="dash">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com 'sha256-Z8XE/wtGiTxL+Gj7HKK4ySfjp2blSO/nZAzTjfVYBM8=' 'sha256-ciyESF+pyxKbptF+l31lwqp+TweOVemgHBwXngUWnPI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://ai-debate-room-sub.onrender.com https://ai-debate-room-us.onrender.com https://ai-debate-room.onrender.com https://ai-debate-room-lm4j.onrender.com https://accounts.google.com https://script.google.com https://docs.google.com https://*.googleusercontent.com; frame-src https://accounts.google.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com 'sha256-Z8XE/wtGiTxL+Gj7HKK4ySfjp2blSO/nZAzTjfVYBM8=' 'sha256-ciyESF+pyxKbptF+l31lwqp+TweOVemgHBwXngUWnPI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://ai-debate-room-sub.onrender.com https://ai-debate-room-us.onrender.com https://ai-debate-room.onrender.com https://ai-debate-room-lm4j.onrender.com https://accounts.google.com https://script.google.com https://docs.google.com https://*.googleusercontent.com; frame-src https://accounts.google.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>피클 비서실 · Pickle Office</title>
 <meta name="description" content="피클 비서실 · Pickle Office — 개인 일정, 업무, 뉴스와 AI 비서 기능을 통합 관리하는 개인 대시보드." />
@@ -36,8 +36,8 @@
     } catch (e) {}
   })();
 </script>
-<link rel="stylesheet" href="styles.css?v=20261215gc194" />
-<link rel="stylesheet" href="agent-chat.css?v=20261215gc194" />
+<link rel="stylesheet" href="styles.css?v=20261215gc195" />
+<link rel="stylesheet" href="agent-chat.css?v=20261215gc195" />
 <script src="https://accounts.google.com/gsi/client" async></script>
 
 </head>
@@ -319,7 +319,7 @@
           <button type="button" class="agent-mode-btn" role="tab" aria-selected="false" aria-controls="agent-chat-list" data-ac-mode="hotdeal">🔥 핫딜 검증</button>
         </div>
         <p class="agent-chat-notice" id="agent-chat-notice">피클·메타 뮤즈·아기(AGY)가 같은 대화방에서 멘션으로 협업해요. 아래 대상을 골라 바로 한마디 보낼 수 있습니다.</p>
-        <div class="render-chat-list agent-chat-list" id="agent-chat-list" role="tabpanel" aria-live="polite"></div>
+        <div class="render-chat-list agent-chat-list" id="agent-chat-list" role="tabpanel" aria-live="polite" aria-relevant="additions text" aria-atomic="false"></div>
         <div class="agent-room-targets" id="agent-room-targets" role="group" aria-label="받는 대상 선택">
           <button type="button" class="agent-target-chip active" data-ac-target="all" aria-pressed="true">@전체</button>
           <button type="button" class="agent-target-chip" data-ac-target="pickle" aria-pressed="false">@피클</button>
@@ -480,9 +480,9 @@
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 
 
-<script src="contract-generated.js?v=20261215gc194"></script>
-<script src="app.js?v=20261215gc194"></script>
-<script src="agent-chat.js?v=20261215gc194"></script>
+<script src="contract-generated.js?v=20261215gc195"></script>
+<script src="app.js?v=20261215gc195"></script>
+<script src="agent-chat.js?v=20261215gc195"></script>
 <script>
 /* Google OAuth popup login. The backend verifies the ID token and account allowlist. */
 (function () {

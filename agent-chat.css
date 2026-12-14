@@ -240,3 +240,12 @@ html[data-layout="desktop"] .render-chat-cleared { max-width: 1120px; }
 .agent-chat-emoji-pop[hidden]{display:none}
 .agent-chat-form .agent-chat-emoji-pop button{flex:0 0 auto;width:36px;height:36px;padding:0;border:none;border-radius:10px;background:transparent;font-size:20px;line-height:1;cursor:pointer}
 .agent-chat-form .agent-chat-emoji-pop button:hover{background:rgba(127,127,127,.14)}
+
+/* 긴 URL·코드가 390px 화면을 밀어내지 않게 */
+.agent-chat-list { min-width: 0; overflow-x: clip; }
+.agent-chat-list .render-chat-turn, .agent-chat-list .render-chat-chat {
+  min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word;
+}
+@media (max-width: 480px) {
+  #agent-chat-input { font-size: 16px; }
+}

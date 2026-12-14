@@ -821,3 +821,14 @@ test("증분 수신 병합·dedupe·trim·gap 탐지", () => {
   assert.match(agent, /messages\?since=" \+ encodeURIComponent\(prevLatestSeq\)/);
   assert.match(agent, /muse-hotdeal\/feed\?limit=" \+ HOTDEAL_FEED_LIMIT/);
 });
+
+test("접근성·CSP 보강 핀 (base-uri none, aria-live, 모바일 입력 16px)", async () => {
+  assert.match(html, /base-uri 'none'/);
+  assert.match(html, /object-src 'none'/);
+  assert.match(html, /id="agent-chat-list" role="tabpanel" aria-live="polite" aria-relevant="additions text"/);
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(styles, /overflow-x: clip/);
+  assert.match(styles, /:focus-visible/);
+  assert.match(css, /overflow-wrap: anywhere/);
+  assert.match(css, /#agent-chat-input \{ font-size: 16px; \}/);
+});

@@ -3509,3 +3509,14 @@ html[data-layout="mobile"][data-view="dash"] .cmd-form button {
   padding: 10px 14px;
   font-size: 12px;
 }
+
+/* 접근성·모바일 보강 (Neon Round 2 감독 적용) */
+html, body { overflow-x: clip; }
+img, svg, video, canvas { max-width: 100%; }
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent, #4a9fe0);
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  input, textarea, select { font-size: 16px; }
+}
