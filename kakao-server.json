@@ -1,0 +1,9 @@
+{
+  "active": "main",
+  "switch_epoch": 1,
+  "drain_timeout_sec": 30,
+  "servers": {
+    "main": "https://ai-debate-room-us.onrender.com",
+    "sub": "https://ai-debate-room-sub.onrender.com"
+  }
+}

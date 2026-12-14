@@ -2873,14 +2873,85 @@
     return !status && /Failed to fetch|NetworkError|Load failed/i.test(String(err.message || ""));
   }
 
+  /* ── 카톡 브릿지 서버 선택 (이중화 v2) ─────────────────────────────────────────
+     공기폰 메신저봇R v3 은 `kakao-server.json` 의 `active`(main=us·sub)를 읽어 붙을 서버를 고른다.
+     화면의 카톡 프록시(`/api/office/kakao/*`)도 같은 파일을 따라야 수신함·발신 큐가 한 서버에 모인다.
+     · 30초 메모리 캐시 — 20초 폴링마다 파일을 다시 받지 않는다(파일은 sw.js 가 캐시하지 않는다).
+     · 주소는 **us·sub 두 개만** 받는다 — 설정 파일이 오염돼도 오피스 세션 토큰이 다른 곳으로 가지 않게.
+     · 파일을 못 읽으면 마지막으로 확인된 서버, 한 번도 못 읽었으면 us.
+       (전환 전 카톡 브릿지가 살아 있는 곳이 us 다. 다른 비서실 API 의 기본값 sub 와 다른 이유다 —
+        이 리졸버는 카톡 브릿지 호출에만 붙는다.)
+     ────────────────────────────────────────────────────────────────────────── */
+  var KT_BRIDGE_CFG_URL = "kakao-server.json";
+  var KT_BRIDGE_CFG_TTL_MS = 30000;
+  var KT_BRIDGE_CFG_TIMEOUT_MS = 5000;
+  var KT_BRIDGE_US = "https://ai-debate-room-us.onrender.com";
+  var KT_BRIDGE_SUB = "https://ai-debate-room-sub.onrender.com";
+  var KT_BRIDGE_SERVERS = [KT_BRIDGE_US, KT_BRIDGE_SUB];
+  var ktBridge = { base: "", at: 0, pending: null };
+
+  /* 허용 서버인가 — 값은 목록의 표준 문자열로 돌려준다(대소문자·끝 슬래시·기본 포트만 흡수).
+     `https://ai-debate-room-us.onrender.com.evil.example` 같은 덧붙임은 origin 이 달라 걸린다. */
+  function ktBridgeAllowed(url) {
+    var origin;
+    try { origin = new URL(String(url == null ? "" : url).trim()).origin; } catch (e) { return ""; }
+    for (var i = 0; i < KT_BRIDGE_SERVERS.length; i++) {
+      if (origin.toLowerCase() === KT_BRIDGE_SERVERS[i].toLowerCase()) return KT_BRIDGE_SERVERS[i];
+    }
+    return "";
+  }
+
+  /* 설정 객체 → 쓸 서버 주소. 모양이 어긋나거나 허용 밖 주소면 ""(판단은 부르는 쪽이 한다). */
+  function ktBridgePick(cfg) {
+    if (!cfg || typeof cfg !== "object") return "";
+    var servers = cfg.servers;
+    if (!servers || typeof servers !== "object") return "";
+    var active = String(cfg.active == null ? "" : cfg.active).trim();
+    if (!active) return "";
+    return ktBridgeAllowed(servers[active]);
+  }
+
+  /* 카톡 프록시를 보낼 서버 — 30초 캐시, 동시 호출은 한 번의 읽기를 나눠 쓴다. */
+  function ktBridgeBase() {
+    var now = Date.now();
+    if (ktBridge.base && now - ktBridge.at < KT_BRIDGE_CFG_TTL_MS) return Promise.resolve(ktBridge.base);
+    if (ktBridge.pending) return ktBridge.pending;
+    var lastGood = ktBridge.base || KT_BRIDGE_US;
+    ktBridge.pending = fetchWithTimeout(KT_BRIDGE_CFG_URL, { cache: "no-store", credentials: "same-origin" }, KT_BRIDGE_CFG_TIMEOUT_MS)
+      .then(function (resp) {
+        /* 못 받았으면(404·5xx·오프라인) 지난 확인값을 쓴다 — 전환 직후 일시 실패로 옛 서버에
+           다시 붙어 발신이 두 갈래로 갈라지는 편보다, 마지막으로 맞춘 서버에 붙는 편이 안전하다. */
+        if (!resp || !resp.ok) return { base: lastGood };
+        return resp.text().then(function (raw) {
+          var cfg = null;
+          try { cfg = raw ? JSON.parse(raw) : null; } catch (e) { cfg = null; }
+          var picked = ktBridgePick(cfg);
+          /* 값이 이상하면(파싱 실패·허용 밖 주소) 지난 값을 버리고 기본값 us 로 물러선다. */
+          return picked ? { base: picked } : { base: KT_BRIDGE_US, discard: true };
+        });
+      })
+      .catch(function () { return { base: lastGood }; })
+      .then(function (out) {
+        ktBridge.base = out.discard ? "" : out.base;
+        ktBridge.at = out.discard ? 0 : Date.now();
+        ktBridge.pending = null;
+        return out.base;
+      });
+    return ktBridge.pending;
+  }
+
   function ktApi(path, options, timeoutMs) {
-    var cfg = loadBrainCfg(), opts = options || {};
+    var opts = options || {};
     var headers = { "Accept": "application/json" };
     officeAuthHeaders(headers);
     if (opts.body != null) headers["Content-Type"] = "application/json";
     opts.headers = headers;
     opts.cache = "no-store";
-    return fetchWithTimeout(cfg.apiUrl.replace(/\/+$/, "") + path, opts, timeoutMs || KT_TIMEOUT_MS).then(function (resp) {
+    /* 카톡 브릿지 호출만 `kakao-server.json` 이 고른 서버로 간다. 다른 비서실 API
+       (`/api/office/chat`·에이전트방 등)는 지금처럼 loadBrainCfg().apiUrl 을 쓴다. */
+    return ktBridgeBase().then(function (base) {
+      return fetchWithTimeout(String(base || KT_BRIDGE_US).replace(/\/+$/, "") + path, opts, timeoutMs || KT_TIMEOUT_MS);
+    }).then(function (resp) {
       return resp.text().then(function (raw) {
         var json = null;
         try { json = raw ? JSON.parse(raw) : null; } catch (e) {}

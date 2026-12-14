@@ -160,6 +160,7 @@ data/status.json      쓰이지 않는 옛 placeholder — 커밋 가드가 금�
 tests/                단위 테스트 + Playwright 브라우저 테스트
 manifest.json         PWA 매니페스트
 sw.js                 오프라인 캐시 워커 (캐시 이름·에셋 버전은 index.html 버전과 함께 올립니다)
+kakao-server.json     카톡 브릿지 서버 선택 — active(main=us·sub)·switch_epoch·서버 주소 두 개
 icon*.png, icon.svg   앱 아이콘
 ```
 

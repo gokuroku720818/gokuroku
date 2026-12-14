@@ -263,3 +263,45 @@ test("a cached non-OK status envelope is treated as a miss, not served as data",
   assert.equal(response.status, 503, "오류 응답을 캐시 적중으로 돌려주면 안 됩니다");
   assert.notEqual(response.status, 404);
 });
+
+/* 카톡 브릿지 이중화 v2 — 서버 선택 파일(`kakao-server.json`)은 **캐시하지 않는다**.
+   cache-first 로 잡히면 전환(active: main → sub) 뒤에도 화면이 옛 서버를 붙잡는다. */
+function configRequest(url = "https://example.test/app/kakao-server.json") {
+  return { method: "GET", url, mode: "no-cors" };
+}
+
+test("kakao-server.json 은 캐시를 건너뛰고 매번 네트워크에서 받는다", async () => {
+  const calls = [];
+  let active = "main";
+  const worker = createWorker({
+    fetchImpl: async (request, init) => {
+      calls.push({ url: typeof request === "string" ? request : request.url, cache: init && init.cache });
+      return new Response(JSON.stringify({ active, servers: {} }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+  });
+  await worker.dispatch("install");
+  calls.length = 0;   /* install 이 미리 받는 자산(cache: reload)은 이 계약과 무관하다 */
+  const first = await respond(worker, configRequest());
+  assert.equal(first.status, 200);
+  active = "sub";
+  /* 쿼리(?t=)가 붙어도 같은 파일로 본다 — 주소에 값이 실린 요청이 캐시 길로 새지 않게. */
+  const second = await respond(worker, configRequest("https://example.test/app/kakao-server.json?t=42"));
+
+  assert.deepEqual(calls.map((call) => call.cache), ["no-store", "no-store"],
+    "설정 파일은 no-store(네트워크 전용)로 받아야 합니다");
+  assert.equal(await second.text(), JSON.stringify({ active: "sub", servers: {} }),
+    "전환 뒤 새 값을 그대로 받아야 합니다");
+  const cache = worker.storage.get(ACTIVE_CACHE);
+  const cached = cache ? [...cache.entries.keys()].filter((key) => key.includes("kakao-server.json")) : [];
+  assert.deepEqual(cached, [], "설정 파일을 캐시에 넣으면 전환이 반영되지 않습니다");
+});
+
+test("kakao-server.json 을 못 받으면 캐시 대신 503 (화면 리졸버가 마지막 값·기본값으로 물러선다)", async () => {
+  const worker = createWorker({ fetchImpl: async () => { throw new Error("offline"); } });
+  const response = await respond(worker, configRequest());
+
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("x-office-cache"), "bypass");
+});

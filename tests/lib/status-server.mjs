@@ -39,6 +39,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isKakaoServerPath, kakaoServerBody } from "./kakao-server-fixture.mjs";
+
 export const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const STATUS_PATH = "/data/status.enc.json";
 
@@ -280,6 +282,13 @@ export async function startStatusServer(statusBody = null, options = {}) {
     if (statusText !== null && pathname === statusPath) {
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(statusText);
+      return;
+    }
+    /* 카톡 브릿지 서버 선택 파일은 배포 값 대신 테스트 고정값(sub)을 준다 — 저장소의 active 가
+       바뀌어도 e2e 의 대상 서버가 흔들리지 않게(`tests/lib/kakao-server-fixture.mjs`). */
+    if (isKakaoServerPath(pathname)) {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(kakaoServerBody());
       return;
     }
     const file = resolveInside(root, pathname);

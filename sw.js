@@ -1,15 +1,15 @@
 /* 피클 비서실 · Pickle Office — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v291";
+var CACHE = CACHE_PREFIX + "v292";
 /* 설치를 **실패시켜야 하는** 뼈대 자산 — 이 중 하나라도 404 면 새 워커는 화면을 그릴 수 없다. */
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261213gc191",
-  "./app.js?v=20261213gc191",
-  "./contract-generated.js?v=20261213gc191",
-  "./agent-chat.js?v=20261213gc191",
-  "./agent-chat.css?v=20261213gc191",
+  "./styles.css?v=20261214gc192",
+  "./app.js?v=20261214gc192",
+  "./contract-generated.js?v=20261214gc192",
+  "./agent-chat.js?v=20261214gc192",
+  "./agent-chat.css?v=20261214gc192",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",
@@ -79,6 +79,23 @@ self.addEventListener("fetch", function (event) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  /* 카톡 브릿지 서버 선택 파일(`kakao-server.json`)은 **캐시하지 않는다** — 무조건 network-only.
+     이 파일의 `active`(main=us·sub)가 바뀌면 화면의 카톡 프록시와 공기폰 메신저봇R 이 함께 새
+     서버로 옮겨가야 한다. 아래 정적 자산 규칙(cache-first)에 맡기면 한 번 받은 값이 캐시에 남아
+     전환(epoch) 뒤에도 화면이 옛 서버를 붙잡는다 — 그것이 이중화의 구멍이었다.
+     쿼리(`?t=`)가 붙은 요청도 같은 파일로 보고, 실패하면 캐시 대신 5xx 를 돌려준다(화면 쪽
+     리졸버가 마지막 확인값·기본값으로 안전하게 물러선다). */
+  if (/(^|\/)kakao-server\.json$/.test(url.pathname)) {
+    event.respondWith(fetch(req, { cache: "no-store" }).catch(function () {
+      return new Response(JSON.stringify({ ok: false, error: "kakao_server_config_unavailable" }), {
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "x-office-cache": "bypass" }
+      });
+    }));
+    return;
+  }
 
   /* HTML 은 네트워크 우선. 정상 응답만 캐시하고 5xx·오프라인에는 마지막 정상본을 쓴다.
      주소에 붙는 쿼리(?v=·?pw=)는 캐시 키에서 뺀다 — 같은 index.html 이 이름만 달리해 여러

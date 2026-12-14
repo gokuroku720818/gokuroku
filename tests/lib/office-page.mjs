@@ -10,6 +10,8 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isKakaoServerPath, kakaoServerBody } from "./kakao-server-fixture.mjs";
+
 export const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
 const MIME = {
@@ -31,6 +33,12 @@ export async function startStaticServer(root = REPO_ROOT) {
   const base = normalize(root);
   const server = createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
+    /* 카톡 브릿지 서버 선택 파일은 배포 값 대신 테스트 고정값(sub)을 준다(`kakao-server-fixture.mjs`). */
+    if (isKakaoServerPath(pathname)) {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(kakaoServerBody());
+      return;
+    }
     const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     const file = normalize(join(base, relative));
     if (!file.startsWith(base)) { res.writeHead(403).end(); return; }
