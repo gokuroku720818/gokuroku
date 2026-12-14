@@ -7,6 +7,8 @@ import { checkRepoCacheVersionSync, checkCacheVersion } from "./cache-version.mj
 const ALLOWED_EXACT = new Set([
   "README.md", "index.html", "app.js", "contract-generated.js", "styles.css", "sw.js",
   "agent-chat.js", "agent-chat.css",
+  /* Neon Round 13-18 ES5 모듈 (미연결, 테스트 동반) */
+  "morning-briefing.js", "expiry-board.js", "conn-banner.js", "prize-burn-kit.js",
   "manifest.json", "package.json", "package-lock.json", "version.json",
   "data/status.enc.json",
   /* 카톡 브릿지 서버 선택 파일(이중화 v2) — 서버 주소 두 개와 전환 epoch 뿐이다. 개인정보·시크릿 없음. */
