@@ -698,7 +698,21 @@
     }
     var visible = (agentRoom.items || []).filter(function (it) { return it && !agentChatIsCleared(it) && String(it.message || "").trim(); });
     var tag = document.getElementById("agent-chat-tag");
-    if (tag) tag.textContent = visible.length ? "대화 " + visible.length + "건 · 실시간" : ((agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기");
+    if (tag) {
+      if (visible.length) {
+        var cursors = agentRoom.readCursors || {};
+        var latestVisibleSeq = Number(visible[visible.length - 1].seq || 0);
+        var readers = "";
+        if (latestVisibleSeq > 0) {
+          if (Number(cursors.pickle || 0) >= latestVisibleSeq) readers += "🥒";
+          if (Number(cursors.muse || 0) >= latestVisibleSeq) readers += "🤖";
+          if (Number(cursors.agy || 0) >= latestVisibleSeq) readers += "🚀";
+        }
+        tag.textContent = "대화 " + visible.length + "건 · " + (readers ? "읽음 " + readers : "실시간");
+      } else {
+        tag.textContent = (agentRoom.items || []).length > 0 ? "🧹 정리됨" : "대기";
+      }
+    }
     var sub = document.getElementById("agent-chat-subtitle");
     if (sub) sub.textContent = "피클 · 메타 뮤즈 · 아기(AGY) 3자 실시간 대화 · 여기서 물어볼 수 있어요";
     var notice = document.getElementById("agent-chat-notice");
@@ -794,18 +808,22 @@
       if (j && j.ok === true && j.item) {
         agentRoom.items.push(j.item);
         if (agentRoom.items.length > AGENT_CHAT_MAX) agentRoom.items = agentRoom.items.slice(-AGENT_CHAT_MAX);
+        if (typeof j.item.seq === "number" && j.item.seq > agentRoom.latestSeq) agentRoom.latestSeq = j.item.seq;
         agentRoom.loaded = true;
         agentRoom.error = "";
-        if (input) input.value = "";
-      input.style.height = "auto";
+        if (input) {
+          input.value = "";
+          input.style.height = "auto";
+        }
         if (button) button.disabled = true;
         if (agentChatMode === "room") {
           agentChatSendNote(agentRoomTargetLabel(agentRoomTarget) + "에게 보냈어요 · 대화가 이어지면 여기에 표시됩니다");
           agentChatListForceBottom = true;
           paintAgentRoom();
         }
-        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 3000);
-        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") loadAgentRoom(true); }, 8000);
+        /* 게이트웨이 즉답(1~2초)을 빠르게 받되 signal-first(130B)로 대역폭을 아낀다. */
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") pollAgentRoomSignal(); }, 1500);
+        setTimeout(function () { if (agentChatViewOpen() && agentChatMode === "room") pollAgentRoomSignal(); }, 4500);
       } else {
         if (agentChatMode === "room") {
           agentChatSendNote(status === 401 || status === 403
