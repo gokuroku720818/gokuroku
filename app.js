@@ -7369,7 +7369,9 @@
   function fetchDashJson(path, done) {
     var headers = {};
     officeAuthHeaders(headers);
-    fetchWithTimeout(dashApiUrl() + path, { headers: headers, cache: "no-store" }, DASH_VIEW_TIMEOUT_MS)
+    /* 핫딜 signal/feed 는 ETag/304 재검증, 나머지는 기존대로 no-store. */
+    var cacheMode = path.indexOf("/api/muse-hotdeal/") === 0 ? "default" : "no-store";
+    fetchWithTimeout(dashApiUrl() + path, { headers: headers, cache: cacheMode }, DASH_VIEW_TIMEOUT_MS)
       .then(function (r) { if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; } return r.json(); })
       /* 두 번째 인자는 HTTP 상태(네트워크 실패면 0) — 어느 데이터가 왜 실패했는지 화면이 구분한다. */
       .then(function (j) { done(j || {}, 200); })

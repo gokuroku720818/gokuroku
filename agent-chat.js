@@ -1048,7 +1048,8 @@
     var timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, AGENT_CHAT_TIMEOUT_MS);
     fetch(agentChatApiUrl() + path, {
       headers: { Authorization: "Bearer " + token, Accept: "application/json" },
-      cache: "no-store",
+      /* ETag/304 재검증을 쓰려면 no-store 가 아니어야 한다(서버 Cache-Control: private, no-cache). */
+      cache: "default",
       credentials: "omit",
       signal: ctrl ? ctrl.signal : undefined
     })
