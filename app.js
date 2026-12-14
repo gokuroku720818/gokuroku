@@ -8097,7 +8097,7 @@
     if (renderChat.loading || !isUnlocked()) return;
     if (!force && renderChat.at && Date.now() - renderChat.at < RENDER_CHAT_POLL_MS) return;
     renderChat.loading = true;
-    fetchDashJson("/api/muse-hotdeal/feed", function (j, status) {
+    fetchDashJson("/api/muse-hotdeal/feed?limit=30", function (j, status) {
       renderChat.loading = false;
       if (j && j.ok === true && Array.isArray(j.items)) {
         renderChat.at = Date.now();

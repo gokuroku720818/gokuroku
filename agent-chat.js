@@ -746,16 +746,59 @@
     }
   }
 
-  function loadAgentRoom(force) {
+
+  var HOTDEAL_FEED_LIMIT = 60;
+
+  /* 증분 병합 — seq 기준 dedupe(신규 우선), 오름차순, 최신 max 개 유지. */
+  function mergeAgentRoomItems(existing, incoming, max) {
+    var bySeq = Object.create(null);
+    var i, item;
+    for (i = 0; i < existing.length; i += 1) {
+      item = existing[i];
+      if (item && typeof item.seq === "number") bySeq[item.seq] = item;
+    }
+    for (i = 0; i < incoming.length; i += 1) {
+      item = incoming[i];
+      if (item && typeof item.seq === "number") bySeq[item.seq] = item;
+    }
+    var seqs = Object.keys(bySeq).map(Number).sort(function (a, b) { return a - b; });
+    if (seqs.length > max) seqs = seqs.slice(seqs.length - max);
+    return seqs.map(function (seq) { return bySeq[seq]; });
+  }
+
+  /* 증분 응답이 구간을 건너뛰었는지 — 서버 리셋/상한 절단이면 전체 재수신. */
+  function detectAgentRoomGap(prevLatestSeq, incoming, serverLatestSeq, limit) {
+    if (typeof serverLatestSeq === "number" && serverLatestSeq < prevLatestSeq) return true;
+    if (!incoming.length || incoming.length < limit) return false;
+    var firstSeq = incoming[0] && incoming[0].seq;
+    var lastSeq = incoming[incoming.length - 1] && incoming[incoming.length - 1].seq;
+    if (typeof firstSeq === "number" && firstSeq > prevLatestSeq + 1) return true;
+    if (typeof lastSeq === "number" && typeof serverLatestSeq === "number" && lastSeq < serverLatestSeq) return true;
+    return false;
+  }
+
+  function loadAgentRoom(force, opts) {
     if (agentRoom.loading) return;
     if (!force && agentRoom.at && Date.now() - agentRoom.at < AGENT_CHAT_POLL_MS) return;
+    /* 증분 수신 — 첫 로드 뒤에는 since 이후 새 메시지만 받는다(전체 200건 재다운로드 방지).
+       기본값은 전체 수신이라 수동 새로고침·탭 복귀·오류 복구는 그대로 전체를 받는다. */
+    var useIncremental = !!(opts && opts.incremental === true && agentRoom.loaded && !agentRoom.error &&
+      typeof agentRoom.latestSeq === "number" && agentRoom.latestSeq >= 0);
+    var prevLatestSeq = agentRoom.latestSeq;
+    var url = "/api/agent-room/messages?limit=" + AGENT_CHAT_MAX;
+    if (useIncremental) url = "/api/agent-room/messages?since=" + encodeURIComponent(prevLatestSeq) + "&limit=" + AGENT_CHAT_MAX;
     agentRoom.loading = true;
-    agentChatFetch("/api/agent-room/messages?limit=" + AGENT_CHAT_MAX, function (j, status) {
+    agentChatFetch(url, function (j, status) {
       agentRoom.loading = false;
       if (j && j.ok === true && Array.isArray(j.items)) {
+        if (useIncremental && detectAgentRoomGap(prevLatestSeq, j.items, j.latest_seq, AGENT_CHAT_MAX)) {
+          agentRoom.at = 0;
+          loadAgentRoom(true);
+          return;
+        }
         agentRoom.at = Date.now();
         if (typeof j.latest_seq === "number") agentRoom.latestSeq = j.latest_seq;
-        agentRoom.items = j.items;
+        agentRoom.items = useIncremental ? mergeAgentRoomItems(agentRoom.items || [], j.items, AGENT_CHAT_MAX) : j.items;
         agentRoom.readCursors = j.read_cursors || {};
         agentRoom.loaded = true;
         agentRoom.error = "";
@@ -773,7 +816,8 @@
     if (!agentRoom.loaded || agentRoom.error) { loadAgentRoom(true); return; }
     agentChatFetch("/api/agent-room/signal?agent=muse", function (j) {
       if (!j || typeof j.latest_seq !== "number") { loadAgentRoom(true); return; }
-      if (j.latest_seq !== agentRoom.latestSeq) loadAgentRoom(true);
+      if (j.latest_seq < agentRoom.latestSeq) { loadAgentRoom(true); return; }
+      if (j.latest_seq > agentRoom.latestSeq) loadAgentRoom(true, { incremental: true });
     });
   }
 
@@ -1140,7 +1184,7 @@
     if (agentChat.loading) return;
     if (!force && agentChat.at && Date.now() - agentChat.at < AGENT_CHAT_POLL_MS) return;
     agentChat.loading = true;
-    agentChatFetch("/api/muse-hotdeal/feed", function (j, status) {
+    agentChatFetch("/api/muse-hotdeal/feed?limit=" + HOTDEAL_FEED_LIMIT, function (j, status) {
       agentChat.loading = false;
       if (j && j.ok === true && Array.isArray(j.items)) {
         agentChat.at = Date.now();

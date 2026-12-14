@@ -796,3 +796,28 @@ test("핫딜 증분 렌더링 — 내 메시지를 중복하지 않고, 순서�
   h.ctx.paintAgentChat();
   assert.equal(h.list._innerHTMLWrites, 2, "시간이 거꾸로 오는 항목은 전체 다시 그리기로 순서를 맞춘다");
 });
+
+test("증분 수신 병합·dedupe·trim·gap 탐지", () => {
+  const src = extractFn("mergeAgentRoomItems") + "\n" + extractFn("detectAgentRoomGap") +
+    "\nreturn { mergeAgentRoomItems, detectAgentRoomGap };";
+  const { mergeAgentRoomItems, detectAgentRoomGap } = new Function(src)();
+  const items = (seqs) => seqs.map((seq) => ({ seq, message: "m" + seq }));
+  assert.deepEqual(mergeAgentRoomItems(items([1, 2, 3]), items([4, 5]), 200).map((i) => i.seq), [1, 2, 3, 4, 5]);
+  const deduped = mergeAgentRoomItems(items([1, 2, 3]), [{ seq: 3, message: "new" }, { seq: 4, message: "m4" }], 200);
+  assert.equal(deduped.length, 4);
+  assert.equal(deduped[2].message, "new");
+  const many = Array.from({ length: 198 }, (_, i) => ({ seq: i + 1 }));
+  const trimmed = mergeAgentRoomItems(many, items([199, 200, 201, 202, 203]), 200);
+  assert.equal(trimmed.length, 200);
+  assert.equal(trimmed[0].seq, 4);
+  assert.equal(trimmed[199].seq, 203);
+  // gap: 상한 절단/서버 리셋이면 true, 연속·결번(삭제)이면 false
+  assert.equal(detectAgentRoomGap(100, items(Array.from({ length: 200 }, (_, i) => 151 + i)), 350, 200), true);
+  assert.equal(detectAgentRoomGap(100, items(Array.from({ length: 200 }, (_, i) => 101 + i)), 350, 200), true);
+  assert.equal(detectAgentRoomGap(100, items(Array.from({ length: 200 }, (_, i) => 101 + i)), 300, 200), false);
+  assert.equal(detectAgentRoomGap(100, items([102]), 102, 200), false);
+  assert.equal(detectAgentRoomGap(500, items([1, 2, 3]), 3, 200), true);
+  // 계약 핀: 증분 URL + feed limit
+  assert.match(agent, /messages\?since=" \+ encodeURIComponent\(prevLatestSeq\)/);
+  assert.match(agent, /muse-hotdeal\/feed\?limit=" \+ HOTDEAL_FEED_LIMIT/);
+});
