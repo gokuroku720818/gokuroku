@@ -6601,7 +6601,13 @@
     }
     function applyChrome() {
       if (!nav) return;
-      var rect = nav.getBoundingClientRect();
+      /* gc198 데스크톱 사이드바는 전체 높이라 nav.bottom 이 뷰포트 바닥이다.
+         패널 시작점은 헤더 아래로 잡아야 화면 밖으로 밀리지 않는다. */
+      var anchor = nav;
+      if (root.getAttribute("data-layout") === "desktop") {
+        anchor = document.querySelector(".hud") || nav;
+      }
+      var rect = anchor.getBoundingClientRect();
       if (rect.height <= 0) return;
       root.style.setProperty("--chrome-h", Math.round(rect.bottom + 6) + "px");
     }
