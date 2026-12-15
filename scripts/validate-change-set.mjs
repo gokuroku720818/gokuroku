@@ -13,6 +13,7 @@ const ALLOWED_EXACT = new Set([
   "poll-backoff.js",
   "since-cursor-store.js",
   "poll-scheduler.js",
+  "expiry-print.css",
   "dashboard-wire.js",
   "manifest.json", "package.json", "package-lock.json", "version.json",
   "data/status.enc.json",
