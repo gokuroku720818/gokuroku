@@ -11,6 +11,7 @@ const ALLOWED_EXACT = new Set([
   "morning-briefing.js", "expiry-board.js", "conn-banner.js", "prize-burn-kit.js",
   "grocery-watchlist.js",
   "poll-backoff.js",
+  "since-cursor-store.js",
   "dashboard-wire.js",
   "manifest.json", "package.json", "package-lock.json", "version.json",
   "data/status.enc.json",
