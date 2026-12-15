@@ -10,6 +10,7 @@ const ALLOWED_EXACT = new Set([
   /* Neon Round 13-18 ES5 모듈 (미연결, 테스트 동반) */
   "morning-briefing.js", "expiry-board.js", "conn-banner.js", "prize-burn-kit.js",
   "grocery-watchlist.js",
+  "poll-backoff.js",
   "dashboard-wire.js",
   "manifest.json", "package.json", "package-lock.json", "version.json",
   "data/status.enc.json",
