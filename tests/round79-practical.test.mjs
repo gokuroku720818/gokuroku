@@ -48,8 +48,8 @@ test("지금 파일 11곳이 모두 version.json 과 같다", () => {
   assert.equal(result.ok, true);
   const { token } = result.version;
   const tokens = (name) => [...files[name].matchAll(/\?v=([0-9A-Za-z]+)/g)].map((m) => m[1]);
-  assert.deepEqual(tokens("index.html"), [token, token, token, token, token]);
-  assert.deepEqual(tokens("sw.js"), [token, token, token, token, token]);
+  assert.deepEqual(tokens("index.html"), Array(8).fill(token));
+  assert.deepEqual(tokens("sw.js"), Array(8).fill(token));
   assert.match(files["sw.js"], new RegExp(`CACHE_PREFIX \\+ "v${result.version.sw}"`));
 });
 
@@ -91,7 +91,7 @@ test("자리 수가 모자라거나 남아도 잡힌다", () => {
   ) };
   const result = checkCacheVersion({ record, files: extra });
   assert.equal(result.ok, false);
-  assert.ok(result.errors.some((line) => line.includes("6곳") || line.includes("4곳")), result.errors.join("\n"));
+  assert.ok(result.errors.some((line) => line.includes("9곳") || line.includes("8곳")), result.errors.join("\n"));
 });
 
 test("잘못된 기준 값은 조용히 통과하지 않는다", () => {
