@@ -34,11 +34,11 @@ export const VERSION_FILE = "version.json";
 export const MIN_GC = 152;
 export const MAX_GC = 99999;
 /* 파생 값이 들어가는 파일과 그 안의 `?v=` 자리 수 — 파일이 늘면 여기만 고친다. */
-export const VERSIONED_FILES = { "index.html": 5, "sw.js": 5 };
+export const VERSIONED_FILES = { "index.html": 8, "sw.js": 8 };
 /* 각 파일이 반드시 같은 버전으로 가리켜야 하는 자산 — 화면 태그·서비스워커 캐시 목록. */
 export const VERSIONED_ASSETS = {
-  "index.html": ["styles.css", "contract-generated.js", "app.js", "agent-chat.js", "agent-chat.css"],
-  "sw.js": ["styles.css", "app.js", "contract-generated.js", "agent-chat.js", "agent-chat.css"]
+  "index.html": ["styles.css", "contract-generated.js", "app.js", "agent-chat.js", "agent-chat.css", "morning-briefing.js", "conn-banner.js", "dashboard-wire.js"],
+  "sw.js": ["styles.css", "app.js", "contract-generated.js", "agent-chat.js", "agent-chat.css", "morning-briefing.js", "conn-banner.js", "dashboard-wire.js"]
 };
 const TOKEN_RE = /\?v=([0-9A-Za-z]+)/g;
 const GC_ANY_RE = /gc(\d+)/g;

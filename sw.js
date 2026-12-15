@@ -1,15 +1,18 @@
 /* 피클 비서실 · Pickle Office — 오프라인 캐시. 새 버전은 사용자 승인 후 교체 */
 var CACHE_PREFIX = "jabis-office-";
-var CACHE = CACHE_PREFIX + "v296";
+var CACHE = CACHE_PREFIX + "v297";
 /* 설치를 **실패시켜야 하는** 뼈대 자산 — 이 중 하나라도 404 면 새 워커는 화면을 그릴 수 없다. */
 var ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261215gc196",
-  "./app.js?v=20261215gc196",
-  "./contract-generated.js?v=20261215gc196",
-  "./agent-chat.js?v=20261215gc196",
-  "./agent-chat.css?v=20261215gc196",
+  "./styles.css?v=20261215gc197",
+  "./app.js?v=20261215gc197",
+  "./contract-generated.js?v=20261215gc197",
+  "./agent-chat.js?v=20261215gc197",
+  "./agent-chat.css?v=20261215gc197",
+  "./morning-briefing.js?v=20261215gc197",
+  "./conn-banner.js?v=20261215gc197",
+  "./dashboard-wire.js?v=20261215gc197",
   "./manifest.json",
   "./icon.svg",
   "./icon-180.png",

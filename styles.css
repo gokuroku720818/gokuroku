@@ -3520,3 +3520,22 @@ img, svg, video, canvas { max-width: 100%; }
 @media (max-width: 480px) {
   input, textarea, select { font-size: 16px; }
 }
+
+/* 아침 브리핑·연결 배너 (Round 25) */
+#conn-banner-root:empty { display: none; }
+.cb-banner { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center;
+  margin-bottom:10px; padding:10px 12px; border-radius:8px; border:1px solid #9e6a03;
+  font-size:13px; }
+.cb-retry-btn { margin-left:auto; padding:5px 10px; border-radius:6px; cursor:pointer; }
+.mb-card { margin-bottom:12px; padding:12px 14px; border-radius:10px;
+  border:1px solid var(--border, #30363d); }
+.mb-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;
+  margin:0; padding:0; list-style:none; }
+.mb-slot { display:flex; flex-direction:column; gap:3px; padding:8px 10px;
+  border-radius:8px; min-width:0; overflow-wrap:anywhere; }
+.mb-slot-label { font-size:11px; opacity:.75; }
+.mb-slot-text { font-size:13px; font-weight:600; }
+@media (max-width: 390px) {
+  .mb-list { grid-template-columns:1fr; }
+  .cb-retry-btn { margin-left:0; width:100%; min-height:36px; }
+}
