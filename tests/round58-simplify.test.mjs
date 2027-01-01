@@ -196,8 +196,8 @@ test("여러 경로를 한 번에 걸고 한 번에 되돌린다", async () => {
   assert.equal((await page.request(statusOrigin)).status, 500);
   assert.equal((await page.request(`${APPS_SCRIPT_ORIGIN}/macros/s/x/exec`)).status, 500);
   await failures.restore();
-  /* 공용 목은 origin 세 곳(오피스·Apps Script·GSI)에 한 벌씩 — 주입 두 개가 사라졌는지만 본다. */
-  assert.equal(page.routes.length, 3, "주입 라우트가 남았습니다");
+  /* 공용 목은 origin 네 곳(오피스 본체·카톡 서브·Apps Script·GSI)에 한 벌씩 — 주입 두 개가 사라졌는지만 본다. */
+  assert.equal(page.routes.length, 4, "주입 라우트가 남았습니다");
 });
 
 /* ── 2. 자산 목록 파서 ─────────────────────────────────────────────── */

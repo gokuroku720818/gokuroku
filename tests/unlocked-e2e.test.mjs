@@ -1,6 +1,7 @@
 import test, { before, after } from "node:test";
 import { APPS_SCRIPT_ORIGIN, OFFICE_API_ORIGIN, encryptStatusEnvelope, mockOfficeRoutes, httpReply } from "./lib/office-mocks.mjs";
 import { injectFailure, injectFailures } from "./lib/failure.mjs";
+import { KAKAO_BRIDGE_SUB } from "./lib/kakao-server-fixture.mjs";
 import assert from "node:assert/strict";
 import { readText, expectText, expectTextGone } from "./lib/stable-text.mjs";
 import { waitForArrival } from "./lib/server-arrival.mjs";
@@ -1692,7 +1693,7 @@ test("오프라인이 되면 카톡 머리가 '연결됨'을 내리고 원인·�
     assert.match(await page.locator("#kt-chip").textContent(), /연결됨/);
 
     /* 목(mock) 라우트는 오프라인에서도 응답하므로, 끊긴 회선처럼 요청 자체를 실패시킨다. */
-    const kakaoOffline = await injectFailure(page, `${OFFICE_API_ORIGIN}/api/office/kakao/`, {
+    const kakaoOffline = await injectFailure(page, `${KAKAO_BRIDGE_SUB}/api/office/kakao/`, {
       abort: "internetdisconnected", prefix: true
     });
     await context.setOffline(true);
@@ -1987,7 +1988,7 @@ test("online 복귀와 수동 새로고침이 겹쳐도 카톡 요청은 한 벌
     await page.waitForFunction(() => /연결됨/.test(document.getElementById("kt-chip").textContent));
 
     /* 끊긴 회선: 목 라우트도 응답하지 못하게 막고 오프라인으로 만든다. */
-    const kakaoOffline = await injectFailure(page, `${OFFICE_API_ORIGIN}/api/office/kakao/`, {
+    const kakaoOffline = await injectFailure(page, `${KAKAO_BRIDGE_SUB}/api/office/kakao/`, {
       abort: "internetdisconnected", prefix: true
     });
     await context.setOffline(true);
