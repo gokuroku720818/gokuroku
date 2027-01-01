@@ -75,6 +75,7 @@ import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 
 import { settleRoute } from "./page-gone.mjs";
 import { OFFICE_API_ORIGIN, trackRoute } from "./route-registry.mjs";
+import { KAKAO_BRIDGE_SUB } from "./kakao-server-fixture.mjs";
 
 /* 오피스 origin 은 라우트 장부(`route-registry.mjs`)와 같은 값이어야 하므로 그쪽이 정본이다. */
 export { OFFICE_API_ORIGIN };
@@ -404,7 +405,9 @@ export async function mockOfficeRoutes(page, options = {}) {
   const kakao = [];
   const control = { calls, posts, postCalls, gets, kakao, flaky: 0, options };
 
-  await trackRoute(page, `${OFFICE_API_ORIGIN}/**`, (route) => settleRoute(route, async () => {
+  /* Render 분담 전환(2027-01-01) 뒤 오피스 기본 API 는 본체(us), 카톡 프록시는 서브(sub)로
+     갈라졌다. 같은 핸들러를 두 origin 에 걸어 카톡 목이 서브 쪽에서도 답하게 한다. */
+  const officeHandler = (route) => settleRoute(route, async () => {
     const request = route.request();
     const url = new URL(request.url());
     const pathname = url.pathname;
@@ -453,7 +456,9 @@ export async function mockOfficeRoutes(page, options = {}) {
       route,
       replyOf(options.fallback === undefined ? { ok: false, error: "not_found" } : options.fallback, ctx)
     );
-  }));
+  });
+  await trackRoute(page, `${OFFICE_API_ORIGIN}/**`, officeHandler);
+  await trackRoute(page, `${KAKAO_BRIDGE_SUB}/**`, officeHandler);
 
   if (options.appsScript !== false) {
     await trackRoute(page, `${APPS_SCRIPT_ORIGIN}/**`, (route) => settleRoute(route, async () => {

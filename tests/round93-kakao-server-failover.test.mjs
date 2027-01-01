@@ -83,7 +83,7 @@ test("공개 저장소 변경 검사가 kakao-server.json 을 허용 목록에 �
 test("ktApi 는 카톡 전용 리졸버(ktBridgeBase)를 거치고 브레인 주소를 직접 쓰지 않는다", () => {
   const ktApi = bodyOf(app, "function ktApi(");
   assert.match(ktApi, /ktBridgeBase\(\)/, "카톡 프록시가 kakao-server.json 리졸버를 거치지 않습니다");
-  assert.doesNotMatch(ktApi, /fetchWithTimeout\(cfg\.apiUrl/, "카톡 프록시가 브레인 기본 주소(sub)를 직접 쓰면 이중화가 무력화됩니다");
+  assert.doesNotMatch(ktApi, /fetchWithTimeout\(cfg\.apiUrl/, "카톡 프록시가 브레인 기본 주소(us)를 직접 쓰면 이중화가 무력화됩니다");
   assert.match(app, /var KT_BRIDGE_CFG_URL = "kakao-server\.json";/);
   assert.match(app, /var KT_BRIDGE_CFG_TTL_MS = 30000;/, "30초 메모리 캐시가 계약입니다 — 폴링마다 파일을 받으면 안 됩니다");
   assert.match(app, /var KT_BRIDGE_US = "https:\/\/ai-debate-room-us\.onrender\.com";/);
@@ -103,7 +103,7 @@ test("리졸버는 값이 이상하면 us 로, 못 읽으면 마지막 확인값
   assert.match(allowed, /KT_BRIDGE_SERVERS\[i\]/, "허용 목록과 비교하지 않습니다");
 });
 
-test("카톡이 아닌 비서실 API 는 그대로 브레인 주소(sub)를 쓴다 — 방 요약 등", () => {
+test("카톡이 아닌 비서실 API 는 그대로 브레인 주소(us)를 쓴다 — 방 요약 등", () => {
   assert.match(app, /cfg\.apiUrl\.replace\(\/\\\/\+\$\/, ""\) \+ "\/api\/office\/chat"/, "방 요약은 기존 브레인 API 를 써야 합니다");
 });
 
@@ -157,6 +157,8 @@ async function trackOrigin(page, origin, seen) {
   await page.route(`${origin}/**`, (route) => {
     const url = new URL(route.request().url());
     seen.push({ origin, path: url.pathname, method: route.request().method() });
+    /* 분담 전환 뒤 오피스 기본 API 도 us 라, 카톡이 아닌 호출은 공용 목으로 넘긴다. */
+    if (!url.pathname.startsWith(KAKAO_PREFIX)) return route.fallback();
     return route.fulfill({
       status: 200,
       contentType: "application/json; charset=utf-8",
@@ -180,7 +182,7 @@ async function openKakao(run) {
   await run.page.waitForFunction(() => document.documentElement.dataset.view === "kakao");
 }
 
-test("active=main — 카톡 프록시만 us 로 가고, 카톡 밖 비서실 API 는 sub 에 그대로 남는다", async () => {
+test("active=main — 카톡 프록시도 us 로 가고, 비서실 기본 API 도 us(본체)를 본다", async () => {
   const run = await startOfficeRun();
   const us = [];
   try {
@@ -192,16 +194,14 @@ test("active=main — 카톡 프록시만 us 로 가고, 카톡 밖 비서실 AP
     await openKakao(run);
 
     assert.ok(await until(() => us.some((item) => item.path.startsWith(KAKAO_PREFIX))), "us 로 카톡 프록시가 가지 않았습니다");
-    assert.ok(us.every((item) => item.path.startsWith(KAKAO_PREFIX)),
-      `카톡 말고 다른 호출이 us 로 샜습니다: ${us.map((item) => item.path).join(", ")}`);
-    assert.ok(control.calls.some((item) => item.pathname === "/api/office/status"), "비서실 기본 API 가 sub 로 가지 않았습니다");
+    assert.ok(control.calls.some((item) => item.pathname === "/api/office/status"), "비서실 기본 API 가 us 로 가지 않았습니다");
     assert.equal(control.kakao.length, 0, `active=main 인데 sub 로 카톡 프록시가 나갔습니다: ${JSON.stringify(control.kakao)}`);
   } finally {
     await run.close();
   }
 });
 
-test("active=sub — 전환(epoch 2) 뒤에는 카톡 프록시도 sub 로 가고 us 는 부르지 않는다", async () => {
+test("active=sub — 카톡 프록시는 sub 로 가고, us 에는 카톡 호출이 가지 않는다", async () => {
   const run = await startOfficeRun();
   const us = [];
   try {
@@ -214,7 +214,8 @@ test("active=sub — 전환(epoch 2) 뒤에는 카톡 프록시도 sub 로 가�
 
     assert.ok(await until(() => control.kakao.some((item) => /\/api\/office\/kakao\/(status|inbox)/.test(item.url))),
       "active=sub 인데 카톡 프록시가 sub 로 가지 않았습니다");
-    assert.equal(us.length, 0, `active=sub 인데 us 를 불렀습니다: ${us.map((item) => item.path).join(", ")}`);
+    assert.ok(us.every((item) => !item.path.startsWith(KAKAO_PREFIX)),
+      `active=sub 인데 카톡 프록시가 us 로 나갔습니다: ${us.map((item) => item.path).join(", ")}`);
   } finally {
     await run.close();
   }
